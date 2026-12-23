@@ -636,3 +636,47 @@ body.using-mouse #rotate {
   white-space: nowrap;
 }
 .crewbtn.no { opacity: 0.4; }
+
+/* --- town: money, power, weather, charter ---------------------------------- */
+#town {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left));
+  top: calc(94px + env(safe-area-inset-top));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  font-size: 12px;
+  color: #f2ead8;
+  pointer-events: none;
+}
+#town > div { padding: 2px 8px; border-radius: 7px; background: rgba(20, 17, 14, 0.62); }
+#town .low { background: rgba(140, 40, 30, 0.8); }
+#town .goal::before { content: '○ '; }
+#town .goal.done { color: #9be27f; }
+#town .goal.done::before { content: '● '; }
+#market {
+  position: absolute;
+  z-index: 40;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: none;
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(24, 20, 16, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f2ead8;
+  font-size: 14px;
+  pointer-events: auto;
+}
+#market.show { display: block; }
+.mh, .mr { display: grid; align-items: center; gap: 6px; margin-bottom: 5px; }
+.mh { grid-template-columns: 1fr auto 70px; }
+.mr { grid-template-columns: 1fr 28px 78px 48px 78px; }
+.mb { min-height: 36px; display: grid; place-items: center; border-radius: 8px; background: #4a3b2a; font-weight: 600; font-size: 13px; cursor: pointer; }
+.mb.no { opacity: 0.35; }
+@media (max-height: 420px) { .mb { min-height: 32px; } #market { font-size: 13px; } }

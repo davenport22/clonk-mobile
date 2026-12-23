@@ -52,6 +52,7 @@ uniform usampler2D uBg;
 uniform usampler2D uSurf;
 uniform vec3 uPalette[${MAT_COUNT}];
 uniform float uTime;
+uniform float uRain;
 uniform vec2 uGrid;
 uniform vec2 uCam;
 uniform vec2 uView;
@@ -675,6 +676,21 @@ void main() {
     col = mix(col, flame, 0.55 + 0.45 * flick);
   }
 
+  // Rain: the light goes grey, and streaks fall wherever there is open sky.
+  if (uRain > 0.01) {
+    float open = 1.0 - smoothstep(0.0, 30.0, float(c.y) - surf);
+    float grey = dot(col, vec3(0.3, 0.59, 0.11));
+    col = mix(col, vec3(grey) * vec3(0.72, 0.78, 0.86), 0.5 * uRain * open);
+    if (isVoid(m) && float(c.y) < surf + 2.0) {
+      vec2 r = vec2(vWorld.x + vWorld.y * 0.16, vWorld.y);
+      float lane = floor(r.x * 0.8);
+      float h = hash1(ivec2(int(lane), 91));
+      float drop = fract(r.y * 0.022 - uTime * (1.5 + h) + h * 7.0);
+      float streak = step(0.72, h) * smoothstep(0.86, 0.98, drop) * step(abs(fract(r.x * 0.8) - 0.5), 0.22);
+      col += vec3(0.30, 0.36, 0.42) * streak * uRain;
+    }
+  }
+
   oColor = vec4(col, 1.0);
 }
 `;
@@ -734,6 +750,7 @@ export class TerrainRenderer {
       'uSurf',
       'uPalette',
       'uTime',
+      'uRain',
       'uGrid',
       'uSea',
       'uLights',
@@ -913,6 +930,7 @@ export class TerrainRenderer {
     viewH: number,
     time: number,
     lights: Light[],
+    rain: number,
   ): void {
     const gl = this.gl;
     gl.useProgram(this.prog);
@@ -928,6 +946,7 @@ export class TerrainRenderer {
     gl.uniform2f(this.u.uCam, camX, camY);
     gl.uniform2f(this.u.uView, viewW, viewH);
     gl.uniform1f(this.u.uTime, time);
+    gl.uniform1f(this.u.uRain, rain);
 
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {

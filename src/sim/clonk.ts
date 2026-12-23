@@ -35,12 +35,11 @@ import {
   canAfford,
   elevatorAt,
   payCost,
-  placeElevator,
-  placeFoundry,
   placeLorry,
 } from './build';
 import { hurt } from './explode';
 import { lorryAt, push } from './lorry';
+import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree } from './tree';
 import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, type World } from './world';
 
@@ -164,7 +163,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     setFlag(w, id, EF.IN_LIFT, true);
     const top = Fx.floor(e.y[lift]);
     e.vx[id] = sx * (WALK >> 1);
-    e.vy[id] = sy * ELEVATOR_SPEED * 3;
+    // Wound by hand it is no faster than a ladder; under power it flies.
+    e.vy[id] = sy * ELEVATOR_SPEED * (powered(w, lift) ? 6 : 3);
     if (py <= top && e.vy[id] < 0) e.vy[id] = 0;
     if (py >= top + ELEVATOR_LEN && e.vy[id] > 0) e.vy[id] = 0;
   } else if (wet) {
@@ -248,12 +248,16 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const actionEdge = actionHeld && (prevBtn & BTN.ACTION) === 0;
   const throwEdge = (inp.buttons & BTN.THROW) !== 0 && (prevBtn & BTN.THROW) === 0;
   if (throwEdge) throwCarried(w, id, sx, sy);
+  if ((inp.buttons & BTN.TAKE) !== 0) takeSupply(w, id);
   if ((inp.buttons & BTN.LADDER) !== 0 && (w.tick & 3) === 0) layLadder(w, id);
 
   if (e.timer[id] > 0) e.timer[id]--;
 
   if (inp.sel === TOOL.SHOVEL) {
-    if (actionHeld) {
+    // In the base with a building waiting, the same button hands out what it needs.
+    if (actionEdge && takeSupply(w, id)) {
+      e.aux[id] = 0;
+    } else if (actionHeld) {
       // Contextual, in order: hit whoever is in reach, chop the tree in
       // front, dig, and failing all three, throw what is being carried.
       const facing = sx !== 0 ? sx : e.facing[id];
@@ -277,8 +281,9 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
     e.aux[id] = 0;
     setFlag(w, id, EF.DIGGING, false);
     if (actionEdge) {
-      if (inp.sel === TOOL.FOUNDRY) placeFoundry(w, id);
-      else if (inp.sel === TOOL.ELEVATOR) placeElevator(w, id);
+      if (inp.sel === TOOL.FOUNDRY) placeSite(w, id, EK.FOUNDRY);
+      else if (inp.sel === TOOL.TURBINE) placeSite(w, id, EK.TURBINE);
+      else if (inp.sel === TOOL.ELEVATOR) placeSite(w, id, EK.ELEVATOR);
       else if (inp.sel === TOOL.DYNAMITE) placeDynamite(w, id);
       else if (inp.sel === TOOL.LORRY) placeLorry(w, id);
       else if (inp.sel === TOOL.LOAM) placeLoam(w, id, sx, sy);
@@ -286,6 +291,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   }
 
   pickup(w, id);
+  supply(w, id);
   deposit(w, id);
   carryFollow(w, id);
   if (e.kind[id] === EK.CLONK) {
@@ -569,7 +575,7 @@ function pickup(w: World, id: number): void {
 function deposit(w: World, id: number): void {
   const e = w.ents;
   const item = e.carry[id];
-  if (item < 0) return;
+  if (item < 0 || e.aux[item] === 1) return;
   const team = e.team[id];
   const flag = w.teamFlag[team];
   if (flag < 0) return;

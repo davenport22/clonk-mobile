@@ -8,6 +8,7 @@ import {
   MAX_ENTITIES,
   MAX_PLAYERS,
   MAX_TEAMS,
+  START_COINS,
 } from '../data/config';
 import { CHUNK_KIND_COUNT } from '../data/materials';
 import { makeInput, type InputFrame } from './input';
@@ -23,6 +24,10 @@ export const EK = {
   DYNAMITE: 6,
   LORRY: 7,
   TREE: 8,
+  /** A building marked out and waiting for material; aux2 is what it will be. */
+  SITE: 9,
+  TURBINE: 10,
+  SAPLING: 11,
 } as const;
 
 export const EF = {
@@ -68,6 +73,8 @@ export const EV = {
   TAKE: 23,
   /** A player sent crew to a spot. */
   ORDER: 24,
+  /** Something was bought or sold at a base. */
+  TRADE: 25,
 };
 
 export interface Entities {
@@ -140,6 +147,8 @@ export interface World {
   teamFlag: Int32Array;
   stock: Int32Array;
   gold: Int32Array;
+  /** Money per team, from selling goods. */
+  coins: Int32Array;
   /** Kills per team, which is the score in Melee. */
   kills: Int32Array;
   /** One of MODE. Decides what ends the round. */
@@ -227,6 +236,7 @@ export function createWorld(seed: number, playerCount: number, teamCount: number
     teamFlag: new Int32Array(MAX_TEAMS).fill(-1),
     stock: new Int32Array(MAX_TEAMS * CHUNK_KIND_COUNT),
     gold: new Int32Array(MAX_TEAMS),
+    coins: new Int32Array(MAX_TEAMS).fill(START_COINS),
     kills: new Int32Array(MAX_TEAMS),
     mode: 0,
     killsToWin: 12,

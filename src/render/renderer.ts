@@ -11,6 +11,8 @@ import { LIQUID, MAT, PALETTE } from "../data/materials";
 import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF } from "./worker";
+import { ROTOR_FRAMES } from "./objects";
+import { costOf, lacks, raining, wind } from "../sim/settle";
 
 /** Shovel stroke: drive in, lever, pull back, lever. */
 const DIG_CYCLE = [0, 1, 2, 1];
@@ -172,6 +174,8 @@ export class Renderer {
           const ang = (k / 14) * Math.PI * 2;
           this.particles.spawn(x, y, Math.cos(ang) * 26, Math.sin(ang) * 26, 0.45, 2.2, tc, 0);
         }
+      } else if (type === EV.TRADE) {
+        this.particles.burst(x, y - 8, 10, 34, 0.8, 2.4, GOLD_RGB, 40);
       } else if (type === EV.TAKE) {
         this.particles.burst(x, y - 8, 8, 24, 0.5, 2.2, WHITE, -20);
       } else if (type === EV.STEAM) {
@@ -321,7 +325,32 @@ export class Renderer {
     }
   }
 
+  /** Rain, 0 to 1, easing in and out behind the simulation's on and off. */
+  private rain = 0;
   private glowTiles: { x: number; y: number; lava: number; fire: number }[] = [];
+
+  /** A building going up: its ghost, scaffolding, and what is still missing over it. */
+  private drawSite(w: World, i: number, x: number, y: number): void {
+    const kind = w.ents.aux2[i];
+    let need = 0;
+    let total = 0;
+    const missing: number[] = [];
+    for (const c of costOf(kind)) {
+      const left = lacks(w, i, c.kind);
+      need += left;
+      total += c.n;
+      for (let k = 0; k < left; k++) missing.push(c.kind);
+    }
+    const a = 70 + Math.round((150 * (total - need)) / Math.max(1, total));
+    if (kind === EK.FOUNDRY) this.batch.named("foundry", x, y - 4, 1, 255, 255, 255, a);
+    else if (kind === EK.TURBINE) this.batch.named("turbine", x, y - 1, 1, 255, 255, 255, a);
+    else this.batch.named("lift", x, y + 10, 1, 255, 255, 255, a);
+    const tall = kind === EK.TURBINE ? 17 : kind === EK.FOUNDRY ? 10 : 0;
+    this.batch.named(`scaffold${kind}`, x, y + (kind === EK.ELEVATOR ? 2 : 0), 1);
+    missing.forEach((k, n) => {
+      this.batch.named(`item${k}`, x + (n - (missing.length - 1) / 2) * 8, y - tall - 9 + Math.sin(this.time * 3 + n) * 0.7, 1);
+    });
+  }
 
   /**
    * Soft contact shadows on the ground under every entity.
@@ -335,7 +364,7 @@ export class Renderer {
     if (!rect) return;
     for (let i = 0; i < w.entCount; i++) {
       const kind = e.kind[i];
-      if (kind === EK.NONE || kind === EK.ELEVATOR) continue;
+      if (kind === EK.NONE || kind === EK.ELEVATOR || kind >= EK.SITE) continue;
       const isLocal = i === view.localEnt && view.usePredicted;
       const x = isLocal ? view.predictX : Fx.floor(e.x[i]);
       const y = isLocal ? view.predictY : Fx.floor(e.y[i]);
@@ -403,6 +432,7 @@ export class Renderer {
     this.time += dt;
     this.resize();
     this.particles.update(dt);
+    this.rain += ((raining(w) ? 1 : 0) - this.rain) * Math.min(1, dt * 0.8);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 22);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.4);
 
@@ -451,7 +481,7 @@ export class Renderer {
     this.terrain.sync(w);
     this.collectLights(w, focusX, focusY);
     this.post.begin(this.canvas.width, this.canvas.height);
-    this.terrain.draw(camX, camY, this.camera.viewW, this.camera.viewH, this.time, this.lights);
+    this.terrain.draw(camX, camY, this.camera.viewW, this.camera.viewH, this.time, this.lights, this.rain);
 
     this.batch.begin();
 
@@ -481,6 +511,14 @@ export class Renderer {
 
         if (kind === EK.FLAG) {
           this.batch.named(`base${e.team[i]}_${wave}`, x, y - 5, 1);
+        } else if (kind === EK.SITE) {
+          this.drawSite(w, i, x, y);
+        } else if (kind === EK.TURBINE) {
+          this.batch.named("turbine", x, y - 1, 1);
+          const f = Math.floor(this.time * (2 + wind(w) * 0.16) + i) % ROTOR_FRAMES;
+          this.batch.named(`rotor${f}`, x, y - 14, 1);
+        } else if (kind === EK.SAPLING) {
+          if (e.aux[i] < 2) this.batch.named("tuft0", x, y - 2, 1);
         } else if (kind === EK.FOUNDRY) {
           this.batch.named("foundry", x, y - 4, 1);
           // Chimney smoke while it has something to smelt.

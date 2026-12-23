@@ -21,8 +21,6 @@ import { Lockstep } from '../net/lockstep';
 import type { Bundle, ServerMsg } from '../net/protocol';
 import {
   DYNAMITE_COST,
-  ELEVATOR_COST,
-  FOUNDRY_COST,
   LORRY_COST,
   canAfford,
 } from '../sim/build';
@@ -30,7 +28,8 @@ import { TEAM_COLORS } from '../render/atlas';
 import { stateHash } from '../sim/hash';
 import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
-import { EV, type World } from '../sim/world';
+import { BUY, CHARTER, SELL, charter, countOf, openSite, powerOf, raining, wind } from '../sim/settle';
+import { EK, EV, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
 import type { GameOverlay } from '../ui/gameui';
 import { predictLocal, type Predicted } from './predict';
@@ -153,6 +152,7 @@ export class Game {
     };
     this.overlay.onTake = (k) => this.controls.issue(CMD.TAKE, k);
     this.overlay.onCall = () => this.controls.issue(CMD.FOLLOW);
+    this.overlay.onTrade = (selling, kind, n) => this.controls.issue(selling ? CMD.SELL : CMD.BUY, kind, n);
     this.overlay.onWork = () => this.controls.issue(CMD.WORK);
     this.overlay.onLadder = (down) => (this.controls.ladder = down);
     this.overlay.onHire = () => this.controls.issue(CMD.HIRE);
@@ -419,6 +419,8 @@ export class Game {
       } else if (type === EV.LOAD || type === EV.UNLOAD) {
         if (type === EV.UNLOAD) this.sfx.deposit();
         else this.sfx.load();
+      } else if (type === EV.TRADE) {
+        this.sfx.deposit();
       } else if (type === EV.PLACE) {
         this.sfx.place();
       } else if (type === EV.WRECK) {
@@ -456,16 +458,34 @@ export class Game {
           hp: (w.ents.hp[c] * 100) / CLONK_HP,
           order: w.ents.order[c],
         })),
-        w.gold[team] >= HIRE_COST && crew.length < CREW_MAX,
+        w.coins[team] >= HIRE_COST && crew.length < CREW_MAX,
       );
       const id = w.playerEnt[this.opts.you];
       const carry = id >= 0 && w.ents.carry[id] >= 0 ? w.ents.item[w.ents.carry[id]] : -1;
-      this.overlay.setTimer(ticksRemaining(w) / TICK_HZ);
+      const settling = w.mode === MODE.SETTLE;
+      // A settlement has no deadline, so its clock counts up.
+      this.overlay.setTimer(settling ? w.tick / TICK_HZ : ticksRemaining(w) / TICK_HZ);
+      const used = countOf(w, team, EK.FOUNDRY) + countOf(w, team, EK.ELEVATOR);
+      const met = settling ? charter(w, team) : [];
+      this.overlay.setTown(
+        w.coins[team],
+        powerOf(w, team),
+        used,
+        wind(w),
+        raining(w),
+        met.map((done, i) => [CHARTER[i], done]),
+      );
+      this.overlay.setMarket(
+        Array.from(w.stock.subarray(team * CHUNK_KIND_COUNT, (team + 1) * CHUNK_KIND_COUNT)),
+        w.coins[team],
+        SELL,
+        BUY,
+      );
       const melee = w.mode === MODE.MELEE;
       this.overlay.setScores(
-        melee ? w.kills : w.gold,
+        settling ? Int32Array.of(met.filter(Boolean).length) : melee ? w.kills : w.gold,
         w.teamCount,
-        melee ? w.killsToWin : w.goldToWin,
+        settling ? met.length : melee ? w.killsToWin : w.goldToWin,
         melee,
       );
       this.overlay.setStock(w.stock, team);
@@ -480,9 +500,11 @@ export class Game {
         true,
         w.stock[team * CHUNK_KIND_COUNT + CHUNK_KIND.LOAM] > 0,
         canAfford(w, team, DYNAMITE_COST),
-        canAfford(w, team, FOUNDRY_COST),
-        canAfford(w, team, ELEVATOR_COST),
+        // Marking out a building is free; one at a time.
+        openSite(w, team) < 0,
+        openSite(w, team) < 0,
         canAfford(w, team, LORRY_COST),
+        openSite(w, team) < 0,
       ]);
       this.overlay.debug(
         `${this.renderer.frameMs.toFixed(1)} ms/frame  tick ${w.tick}  ` +

@@ -104,9 +104,11 @@ export const HASH_PERIOD = 30;
 export const MODE = {
   GOLD: 0,
   MELEE: 1,
+  /** One team, no rivals, no clock: found a settlement and meet its charter. */
+  SETTLE: 2,
 } as const;
 
-export const MODE_NAMES = ['Gold Rush', 'Melee'];
+export const MODE_NAMES = ['Gold Rush', 'Melee', 'Settlement'];
 
 /** Kills a team needs in Melee, or the lead at the final whistle. */
 export const KILLS_TO_WIN = 12;
@@ -141,7 +143,12 @@ export const THROWN_DAMAGE = 26;
  *  high enough that four of them cost nothing. */
 export const BOT_THINK = 15;
 
-/** Workers each player starts with, the most they can have, and what hiring one costs in gold. */
+/** Workers each player starts with, the most they can have, and what hiring one costs. */
 export const CREW_START = 2;
 export const CREW_MAX = 6;
-export const HIRE_COST = 1;
+/** In coins. */
+export const HIRE_COST = 8;
+export const START_COINS = 10;
+
+export const TURBINE_W = 12;
+export const TURBINE_H = 34;

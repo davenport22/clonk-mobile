@@ -13,6 +13,9 @@ import type { Rect } from './atlas';
 /** Atlas pixels per world pixel for objects. */
 export const OS = 6;
 
+/** Frames of rotor turn before the picture repeats. */
+export const ROTOR_FRAMES = 8;
+
 const OUTLINE = 'rgba(20,16,13,0.9)';
 
 export function shadeHex(hex: string, f: number): string {
@@ -131,6 +134,78 @@ function base(g: CanvasRenderingContext2D, team: string, wave: number): void {
   g.quadraticCurveTo(23, 3.4 + (wave ? 0.8 : 0), 19.3, 4.4);
   g.closePath();
   g.fill();
+}
+
+/**
+ * Wind power: a lattice mast on a concrete foot with a nacelle on top. The
+ * rotor is its own sprite, so it can turn with the wind.
+ */
+function turbine(g: CanvasRenderingContext2D): void {
+  g.fillStyle = lin(g, 0, 32, 0, 36, [[0, '#a7a5a0'], [1, '#64625f']]);
+  rrect(g, 3, 32.4, 10, 3.6, 0.8);
+  g.fill();
+  g.strokeStyle = '#6f7b87';
+  g.lineWidth = 0.9;
+  g.beginPath();
+  g.moveTo(4.6, 32.6);
+  g.lineTo(7.1, 6);
+  g.moveTo(11.4, 32.6);
+  g.lineTo(8.9, 6);
+  g.stroke();
+  g.lineWidth = 0.45;
+  g.strokeStyle = '#94a0ab';
+  for (let i = 0; i < 6; i++) {
+    const y0 = 31 - i * 4.2;
+    const y1 = y0 - 4.2;
+    const h0 = 3.3 * ((y0 - 6) / 26.6) + 0.9;
+    const h1 = 3.3 * ((y1 - 6) / 26.6) + 0.9;
+    g.beginPath();
+    g.moveTo(8 - h0, y0);
+    g.lineTo(8 + h1, y1);
+    g.moveTo(8 + h0, y0);
+    g.lineTo(8 - h1, y1);
+    g.stroke();
+  }
+  g.fillStyle = lin(g, 0, 3, 0, 7, [[0, '#f2efe6'], [1, '#aaa79d']]);
+  rrect(g, 5, 3.4, 7.4, 3.2, 1.3);
+  g.fill();
+}
+
+function rotor(g: CanvasRenderingContext2D, turn: number): void {
+  g.translate(12, 12);
+  g.rotate(turn);
+  for (let k = 0; k < 3; k++) {
+    g.save();
+    g.rotate((k / 3) * Math.PI * 2);
+    g.fillStyle = lin(g, -1, 0, 1, 0, [[0, '#ffffff'], [1, '#b9bfc4']]);
+    g.beginPath();
+    g.moveTo(-0.5, 0);
+    g.quadraticCurveTo(-1.5, -4, -0.3, -11);
+    g.lineTo(0.3, -11);
+    g.quadraticCurveTo(0.9, -4, 0.5, 0);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#e2603a';
+    g.fillRect(-0.55, -9.6, 1.1, 1.3);
+    g.restore();
+  }
+  g.fillStyle = '#59636d';
+  g.beginPath();
+  g.arc(0, 0, 1.2, 0, Math.PI * 2);
+  g.fill();
+}
+
+/** Scaffolding round a building going up, drawn over its ghost. */
+function scaffold(g: CanvasRenderingContext2D, w: number, h: number): void {
+  g.fillStyle = '#b98a50';
+  for (const x of [0.4, w - 1.2]) g.fillRect(x, 0.4, 0.8, h - 0.4);
+  for (let y = h - 6; y > 0; y -= 7) g.fillRect(0, y, w, 0.7);
+  g.strokeStyle = '#8f6838';
+  g.lineWidth = 0.5;
+  g.beginPath();
+  g.moveTo(0.8, h - 0.5);
+  g.lineTo(w - 0.8, h - 6);
+  g.stroke();
 }
 
 function foundry(g: CanvasRenderingContext2D): void {
@@ -465,6 +540,13 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
     }
   }
   specs.push({ name: 'foundry', w: 28, h: 21.33, draw: foundry });
+  specs.push({ name: 'turbine', w: 16, h: 36, draw: turbine });
+  for (let f = 0; f < ROTOR_FRAMES; f++) {
+    specs.push({ name: `rotor${f}`, w: 24, h: 24, draw: (g) => rotor(g, (f / ROTOR_FRAMES) * ((Math.PI * 2) / 3)) });
+  }
+  specs.push({ name: 'scaffold4', w: 30, h: 20, draw: (g) => scaffold(g, 30, 20) });
+  specs.push({ name: 'scaffold10', w: 16, h: 34, draw: (g) => scaffold(g, 16, 34) });
+  specs.push({ name: 'scaffold5', w: 14, h: 20, draw: (g) => scaffold(g, 14, 20) });
   specs.push({ name: 'lift', w: 15.33, h: 8.67, draw: lift });
   for (let l = 0; l < 2; l++) specs.push({ name: `lorry${l}`, w: 18, h: 14.67, draw: (g) => lorry(g, l) });
   specs.push({ name: 'rail', w: 1.33, h: 32, draw: (g) => rail(g, 32), outline: false });

@@ -26,7 +26,7 @@ export function serialize(w: World): Uint8Array {
 
   const scalarBytes = 80;
   const arrays =
-    MAX_TEAMS * 4 + // gold
+    MAX_TEAMS * 8 + // gold, coins
     MAX_TEAMS * CHUNK_KIND_COUNT * 4 + // stock
     CHUNK_KIND_COUNT * 4 + // digRemainder
     MAX_TEAMS * 4 + // teamFlag
@@ -79,6 +79,7 @@ export function serialize(w: World): Uint8Array {
   };
 
   wi(w.gold, 4, true);
+  wi(w.coins, 4, true);
   wi(w.kills, 4, true);
   wi(w.lorryStore, 4, true);
   wi(w.isBot, 1, false);
@@ -190,6 +191,7 @@ export function deserialize(data: Uint8Array): World {
   };
 
   ri(w.gold, 4, true);
+  ri(w.coins, 4, true);
   ri(w.kills, 4, true);
   ri(w.lorryStore, 4, true);
   ri(w.isBot, 1, false);

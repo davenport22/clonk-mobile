@@ -46,6 +46,7 @@ export function stateHash(w: World): number {
   h = hashBytes(h, bytesOf(w.dirtyQueue));
 
   h = hashBytes(h, bytesOf(w.gold));
+  h = hashBytes(h, bytesOf(w.coins));
   h = hashBytes(h, bytesOf(w.kills));
   h = hashBytes(h, bytesOf(w.lorryStore));
   h = hashBytes(h, w.isBot);

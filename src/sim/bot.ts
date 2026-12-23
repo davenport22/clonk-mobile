@@ -1,11 +1,12 @@
 import * as Fx from '../fx/fx';
-import { BOT_THINK, CLONK_H, FOUNDRY_W, GRID_H, GRID_W, MODE } from '../data/config';
+import { BOT_THINK, CLONK_H, GRID_H, GRID_W, HIRE_COST, MODE } from '../data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
-import { FOUNDRY_COST, canAfford } from './build';
 import { at } from './grid';
 import { TOOL, BTN, type InputFrame } from './input';
 import { navigate } from './nav';
-import { EF, EK, teamStock, type World } from './world';
+import { hire } from './crew';
+import { SELL, costOf, countOf, drawable, lacks, openSite, plotTrouble, sell } from './settle';
+import { EF, EK, atHome, teamStock, type World } from './world';
 
 /**
  * Workers that find their own work.
@@ -25,6 +26,9 @@ const JOB = {
   FIGHT: 3,
   FETCH: 4,
   BUILD: 5,
+  /** Fetch from the base what a site lacks, and carry it there. */
+  DRAW: 6,
+  SUPPLY: 7,
 };
 
 const SIGHT = 420;
@@ -89,50 +93,54 @@ function looseChunk(w: World, id: number, reach: number): number {
   return best;
 }
 
-function hasFoundry(w: World, team: number): boolean {
-  const e = w.ents;
-  for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.FOUNDRY && e.team[i] === team) return true;
-  return false;
-}
-
-/** Open, level ground wide enough for a foundry, nearest the base, or -1. */
-function buildSite(w: World, team: number): number {
+/** A plot for a building, nearest the base, as the cell its floor goes on, or -1. */
+function buildSite(w: World, team: number, kind: number): number {
   const flag = w.teamFlag[team];
   const bx = Fx.floor(w.ents.x[flag]);
   const by = Fx.floor(w.ents.y[flag]);
-  const hw = (FOUNDRY_W >> 1) + 1;
-  for (let off = 34; off < 200; off += 4) {
+  for (let off = 32; off < 260; off += 6) {
     for (let s = -1; s <= 1; s += 2) {
       const x = bx + off * s;
-      if (x < hw + 4 || x > GRID_W - hw - 4) continue;
-      let y = by - 40;
-      while (y < by + 60 && SOLID[at(w, x, y)] === 0) y++;
-      if (y <= by - 39 || y >= by + 60) continue;
-      let good = true;
-      for (let dx = -hw; dx <= hw && good; dx++) {
-        for (let up = 1; up <= 18; up++) if (SOLID[at(w, x + dx, y - up)] === 1) good = false;
-      }
-      let ground = 0;
-      for (let dx = -hw; dx <= hw; dx++) if (SOLID[at(w, x + dx, y)] === 1) ground++;
-      if (good && ground * 10 > hw * 14) return (y - 1) * GRID_W + x;
+      if (x < 20 || x > GRID_W - 20) continue;
+      let y = Math.max(3, by - 70);
+      while (y < by + 90 && (SOLID[at(w, x, y)] === 0 || at(w, x, y) === MAT.WOOD)) y++;
+      if (y < by + 90 && plotTrouble(w, x, y - 1, kind) === 0) return (y - 1) * GRID_W + x;
     }
   }
   return -1;
 }
 
-/** What this team is short of, as the material to go and dig. */
-function wanted(w: World, id: number, team: number): number[] {
-  const wood = teamStock(w, team, CHUNK_KIND.WOOD);
-  const coal = teamStock(w, team, CHUNK_KIND.COAL);
-  const ore = teamStock(w, team, CHUNK_KIND.ORE);
-  // Every second worker sees to supplies while there is something to build.
-  if ((id & 1) === 1) {
-    if (!hasFoundry(w, team)) {
-      if (wood < FOUNDRY_COST[0].n) return [MAT.WOOD, MAT.GOLD];
-    } else if (coal < 2) return [MAT.COAL, MAT.GOLD];
-    else if (ore < 2) return [MAT.ORE, MAT.GOLD];
+/** Which material to dig for each kind of chunk. Metal comes out of ore and coal. */
+const SOURCE = [MAT.COAL, MAT.ORE, MAT.GOLD, MAT.ORE, MAT.WOOD, MAT.LOAM];
+
+/** What to go and dig, best first. */
+function wanted(w: World, id: number, team: number, site: number): number[] {
+  // Every second worker sees to supplies, the rest to gold.
+  if ((id & 1) === 1 || w.mode === MODE.SETTLE) {
+    if (site >= 0) {
+      for (const c of costOf(w.ents.aux2[site])) {
+        if (lacks(w, site, c.kind) <= teamStock(w, team, c.kind)) continue;
+        if (c.kind === CHUNK_KIND.METAL && teamStock(w, team, CHUNK_KIND.ORE) >= 2) return [MAT.COAL, MAT.GOLD];
+        return [SOURCE[c.kind], MAT.GOLD];
+      }
+    }
+    if (teamStock(w, team, CHUNK_KIND.COAL) < 3) return [MAT.COAL, MAT.GOLD];
+    if (teamStock(w, team, CHUNK_KIND.ORE) < 3) return [MAT.ORE, MAT.GOLD];
+    if (teamStock(w, team, CHUNK_KIND.WOOD) < 4) return [MAT.WOOD, MAT.GOLD];
   }
-  return [MAT.GOLD, MAT.ORE, MAT.COAL];
+  return w.mode === MODE.SETTLE ? [MAT.ORE, MAT.COAL, MAT.GOLD] : [MAT.GOLD, MAT.ORE, MAT.COAL];
+}
+
+/** A bot's housekeeping: sell what piles up, spend it on hands. */
+export function botTrade(w: World, p: number): void {
+  const team = w.playerTeam[p];
+  for (let k = 0; k < SELL.length; k++) {
+    const spare = teamStock(w, team, k) - 5;
+    if (SELL[k] > 0 && spare > 0) sell(w, team, k, spare);
+  }
+  let crew = 0;
+  for (let i = 0; i < w.entCount; i++) if (w.ents.kind[i] === EK.CLONK && w.ents.player[i] === p) crew++;
+  if (crew < 4 && w.coins[team] >= HIRE_COST) hire(w, p);
 }
 
 function think(w: World, id: number, bot: boolean): void {
@@ -147,15 +155,27 @@ function think(w: World, id: number, bot: boolean): void {
     e.ordT[id] = t;
   };
 
-  if (e.carry[id] >= 0) return set(JOB.HAUL, 0, 0, -1);
+  const site = openSite(w, team);
+  if (e.carry[id] >= 0) {
+    if (site >= 0 && lacks(w, site, e.item[e.carry[id]]) > 0) return set(JOB.SUPPLY, 0, 0, site);
+    return set(JOB.HAUL, 0, 0, -1);
+  }
 
   if (bot) {
     const foe = nearestEnemy(w, id, w.mode === MODE.MELEE ? 2000 : 40);
     if (foe >= 0) return set(JOB.FIGHT, 0, 0, foe);
-    if (w.mode !== MODE.MELEE && w.playerEnt[e.player[id]] === id && canAfford(w, team, FOUNDRY_COST) && !hasFoundry(w, team)) {
-      const site = buildSite(w, team);
-      if (site >= 0) return set(JOB.BUILD, site % GRID_W, site >> 10, -1);
+    // The bot's own figure does the marking out; its crew does the carrying.
+    if (w.mode !== MODE.MELEE && site < 0 && w.playerEnt[e.player[id]] === id && w.tick > 450) {
+      const next = countOf(w, team, EK.FOUNDRY) === 0 ? EK.FOUNDRY : countOf(w, team, EK.TURBINE) === 0 ? EK.TURBINE : -1;
+      const spot = next < 0 ? -1 : buildSite(w, team, next);
+      if (spot >= 0) return set(JOB.BUILD, spot % GRID_W, spot >> 10, next);
     }
+  }
+  if (site >= 0 && drawable(w, team, site) >= 0) {
+    // One carrier per chunk: whoever else is already on the way counts.
+    let others = 0;
+    for (let i = 0; i < w.entCount; i++) if (i !== id && e.kind[i] === EK.CLONK && e.team[i] === team && e.aux2[i] === JOB.DRAW) others++;
+    if (others < 2) return set(JOB.DRAW, 0, 0, site);
   }
 
   const item = looseChunk(w, id, 110);
@@ -163,7 +183,7 @@ function think(w: World, id: number, bot: boolean): void {
 
   // Stay with a seam until it is worked out.
   if (e.aux2[id] === JOB.MINE && at(w, e.ordX[id], e.ordY[id]) === e.ordT[id]) return;
-  for (const m of wanted(w, id, team)) {
+  for (const m of wanted(w, id, team, site)) {
     const cell = findMaterial(w, cx, cy, m, SIGHT);
     if (cell >= 0) return set(JOB.MINE, cell % GRID_W, cell >> 10, m);
   }
@@ -213,12 +233,18 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
         out.buttons |= BTN.ACTION;
       }
     }
+  } else if (job === JOB.DRAW) {
+    const flag = w.teamFlag[e.team[id]];
+    if (atHome(w, e.team[id], cx, cy)) out.buttons |= BTN.TAKE;
+    else if (flag >= 0) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+  } else if (job === JOB.SUPPLY) {
+    if (t >= 0 && e.kind[t] === EK.SITE) navigate(w, id, e.ordX[t], e.ordY[t], false, out);
   } else if (job === JOB.BUILD) {
     const x = e.ordX[id];
     const y = e.ordY[id] - (CLONK_H >> 1);
     if (Math.abs(cx - x) <= 2 && Math.abs(cy - y) <= 6) {
       if ((e.flags[id] & EF.GROUNDED) !== 0) {
-        out.sel = TOOL.FOUNDRY;
+        out.sel = t === EK.TURBINE ? TOOL.TURBINE : TOOL.FOUNDRY;
         // A fresh press each time, or a refusal would never be retried.
         if ((w.tick & 15) === 0) out.buttons |= BTN.ACTION;
       }

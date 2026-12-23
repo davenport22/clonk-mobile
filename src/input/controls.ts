@@ -1,6 +1,6 @@
 import { CMD } from '../sim/crew';
 import { BTN, TOOL_COUNT, makeInput, type InputFrame } from '../sim/input';
-import { RADIAL_BOX, type GameOverlay } from '../ui/gameui';
+import { RADIAL_BOX, RADIAL_STEP, type GameOverlay } from '../ui/gameui';
 
 const STICK_RADIUS = 46;
 
@@ -256,8 +256,7 @@ export class Controls {
       if (Math.hypot(dx, dy) > 26) {
         let ang = (Math.atan2(dy, dx) * 180) / Math.PI;
         if (ang > 60) ang -= 360;
-        // Slices run from -205 deg to -70 deg, 27 deg apart.
-        const idx = Math.round((ang + 205) / 27);
+        const idx = Math.round((ang + 210) / RADIAL_STEP);
         this.radialSel = Math.max(0, Math.min(TOOL_COUNT - 1, idx));
         this.paintRadial();
       }
@@ -313,7 +312,7 @@ export class Controls {
     this.frame.sel = tool;
     this.radialSel = tool;
     this.paintRadial();
-    const label = ['DIG', 'LOAM', 'BLAST', 'BUILD', 'LIFT', 'LORRY'];
+    const label = ['DIG', 'LOAM', 'BLAST', 'BUILD', 'LIFT', 'LORRY', 'WIND'];
     this.ui.btnA.textContent = label[tool] ?? 'USE';
     this.onToolChange(tool);
   }
@@ -328,7 +327,7 @@ export class Controls {
     else this.keys.delete(k);
 
     if (down) {
-      if (k >= '1' && k <= '6') this.selectTool(Number(k) - 1);
+      if (k >= '1' && k <= '7') this.selectTool(Number(k) - 1);
       if (k === 'q') this.selectTool((this.frame.sel + TOOL_COUNT - 1) % TOOL_COUNT);
       if (k === 'e') this.selectTool((this.frame.sel + 1) % TOOL_COUNT);
       if (k === 'tab') {
@@ -339,6 +338,7 @@ export class Controls {
       if (k === 'f') void toggleFullscreen();
       if (k === 'x') this.issue(CMD.NEXT);
       if (k === 'c') this.issue(CMD.FOLLOW);
+      if (k === 't') this.ui.toggleMarket();
       if (k === 'b') this.issue(CMD.WORK);
       if (k === 'v') this.issue(CMD.STOP);
       if (k === 'r') this.issue(CMD.HIRE);

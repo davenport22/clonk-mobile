@@ -136,7 +136,10 @@ describe('the core loop', () => {
     // The build consumed the wood, not the ingredients.
     expect(teamStock(world, 0, CHUNK_KIND.WOOD)).toBe(0);
     expect(teamStock(world, 0, CHUNK_KIND.METAL)).toBe(0);
+    // Without power it takes four times as long.
     run(world, FOUNDRY_PERIOD + 2);
+    expect(teamStock(world, 0, CHUNK_KIND.METAL)).toBe(0);
+    run(world, FOUNDRY_PERIOD * 3);
     expect(teamStock(world, 0, CHUNK_KIND.METAL)).toBe(1);
     expect(teamStock(world, 0, CHUNK_KIND.COAL)).toBe(1);
   });

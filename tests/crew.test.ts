@@ -97,19 +97,20 @@ describe('crew', () => {
     expect(teamStock(w, 0, CHUNK_KIND.COAL)).toBeGreaterThan(before);
   });
 
-  it('hires a worker for gold, and refuses without it', () => {
+  it('hires a worker for coins, and refuses without it', () => {
     const w = solo();
+    w.coins[0] = HIRE_COST - 1;
     run(w, 1, cmd(CMD.HIRE, 1));
     expect(crewOf(w, 0, [])).toBe(CREW_START);
-    w.gold[0] = HIRE_COST * 2;
+    w.coins[0] = HIRE_COST * 2;
     run(w, 1, cmd(CMD.HIRE, 2));
     expect(crewOf(w, 0, [])).toBe(CREW_START + 1);
-    expect(w.gold[0]).toBe(HIRE_COST);
+    expect(w.coins[0]).toBe(HIRE_COST);
   });
 
   it('never hires past the crew limit', () => {
     const w = solo();
-    w.gold[0] = 99;
+    w.coins[0] = 99;
     for (let s = 1; s <= CREW_MAX + 3; s++) run(w, 1, cmd(CMD.HIRE, s));
     expect(crewOf(w, 0, [])).toBe(CREW_MAX);
   });

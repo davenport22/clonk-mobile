@@ -1,0 +1,386 @@
+import * as Fx from '../fx/fx';
+import {
+  CLONK_H, CREW_MAX, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAND_LEVEL,
+  TURBINE_H, TURBINE_W,
+} from '../data/config';
+import { CHUNK_KIND, CHUNK_KIND_COUNT, DIGGABLE, LIQUID, MAT, SOLID } from '../data/materials';
+import { ELEVATOR_COST, FOUNDRY_COST, TURBINE_COST, type Cost } from './costs';
+import { at, setCell } from './grid';
+import { hash2 } from './rng';
+import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type World } from './world';
+
+/**
+ * Settling: construction sites, trade, power, weather and the forest.
+ *
+ * A building is not bought, it is put up. Marking one out costs nothing and
+ * leaves a site; whoever is free carries the material there from the base, a
+ * chunk at a time, and when the last piece arrives the building stands.
+ */
+
+export function costOf(kind: number): Cost[] {
+  return kind === EK.FOUNDRY ? FOUNDRY_COST : kind === EK.TURBINE ? TURBINE_COST : ELEVATOR_COST;
+}
+
+/** How many of a kind a site still lacks. */
+export function lacks(w: World, site: number, kind: number): number {
+  for (const c of costOf(w.ents.aux2[site])) {
+    if (c.kind === kind) return Math.max(0, c.n - w.lorryStore[site * CHUNK_KIND_COUNT + kind]);
+  }
+  return 0;
+}
+
+/** The team's oldest open site, or -1. */
+export function openSite(w: World, team: number): number {
+  const e = w.ents;
+  for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.SITE && e.team[i] === team) return i;
+  return -1;
+}
+
+export function countOf(w: World, team: number, kind: number): number {
+  const e = w.ents;
+  let n = 0;
+  for (let i = 0; i < w.entCount; i++) if (e.kind[i] === kind && e.team[i] === team) n++;
+  return n;
+}
+
+function deny(w: World, x: number, y: number, why: number): boolean {
+  pushEvent(w, EV.DENY, x, y, why, 0);
+  return false;
+}
+
+/** How much of a rise a crew levels when it builds, in cells. */
+const LEVEL = 6;
+
+/**
+ * What is wrong with a plot whose floor would lie at this height: 0 nothing,
+ * 1 something in the way, 2 no ground. Humps, hollows and trees are not in the
+ * way; they are cleared when the building goes up.
+ */
+export function plotTrouble(w: World, cx: number, feet: number, kind: number): number {
+  const hw = (kind === EK.FOUNDRY ? FOUNDRY_W : TURBINE_W) >> 1;
+  const h = kind === EK.FOUNDRY ? FOUNDRY_H : TURBINE_H;
+  if (cx - hw < 2 || cx + hw > GRID_W - 3 || feet - h < 2 || feet > GRID_H - 12) return 1;
+  let ground = 0;
+  for (let x = cx - hw; x <= cx + hw; x++) {
+    let held = false;
+    for (let yy = feet + 1; yy <= feet + LEVEL; yy++) if (SOLID[at(w, x, yy)] === 1) held = true;
+    if (held) ground++;
+    for (let yy = feet - h + 1; yy <= feet; yy++) {
+      const m = at(w, x, yy);
+      if (LIQUID[m] === 1) return 1;
+      if (SOLID[m] === 1 && m !== MAT.WOOD && (yy <= feet - LEVEL || DIGGABLE[m] === 0)) return 1;
+    }
+  }
+  if (ground * 10 < (hw * 2 + 1) * 7) return 2;
+  const e = w.ents;
+  for (let i = 0; i < w.entCount; i++) {
+    const k = e.kind[i];
+    if (k !== EK.FOUNDRY && k !== EK.FLAG && k !== EK.TURBINE) continue;
+    const other = k === EK.TURBINE ? TURBINE_W >> 1 : 15;
+    if (Math.abs(Fx.floor(e.x[i]) - cx) < hw + other + 2 && Math.abs(Fx.floor(e.y[i]) - feet) < 44) return 1;
+  }
+  return 0;
+}
+
+/** Marks out a building where the worker stands. */
+export function placeSite(w: World, worker: number, kind: number): boolean {
+  const e = w.ents;
+  const team = e.team[worker];
+  const cx = Fx.floor(e.x[worker]);
+  const cy = Fx.floor(e.y[worker]);
+  const feet = cy + (CLONK_H >> 1);
+  if (openSite(w, team) >= 0) return deny(w, cx, feet, 4);
+
+  let y = cy;
+  if (kind === EK.ELEVATOR) {
+    y = cy - (CLONK_H >> 1);
+    let free = 0;
+    for (let yy = y; yy < y + ELEVATOR_LEN && yy < GRID_H - 1; yy++) {
+      let open = true;
+      for (let x = cx - (ELEVATOR_W >> 1); x <= cx + (ELEVATOR_W >> 1); x++) if (SOLID[at(w, x, yy)] === 1) open = false;
+      if (open) free++;
+    }
+    if (free * 10 < ELEVATOR_LEN * 7) return deny(w, cx, feet, 3);
+  } else {
+    const why = plotTrouble(w, cx, feet, kind);
+    if (why > 0) return deny(w, cx, feet, why);
+    const h = kind === EK.FOUNDRY ? FOUNDRY_H : TURBINE_H;
+    y = feet - (h >> 1) + 1;
+  }
+
+  const id = spawn(w, EK.SITE);
+  if (id < 0) return false;
+  e.team[id] = team;
+  e.x[id] = Fx.of(cx);
+  e.y[id] = Fx.of(y);
+  e.aux2[id] = kind;
+  // Where a carrier has to stand.
+  e.ordX[id] = cx;
+  e.ordY[id] = cy;
+  pushEvent(w, EV.PLACE, cx, feet, CHUNK_KIND.WOOD, team);
+  return true;
+}
+
+/** Turns a fully supplied site into its building. */
+function finish(w: World, site: number): void {
+  const e = w.ents;
+  const kind = e.aux2[site];
+  const cx = Fx.floor(e.x[site]);
+  const cy = Fx.floor(e.y[site]);
+  for (let k = 0; k < CHUNK_KIND_COUNT; k++) w.lorryStore[site * CHUNK_KIND_COUNT + k] = 0;
+  e.kind[site] = kind;
+  e.aux2[site] = 0;
+  e.timer[site] = 0;
+  if (kind === EK.ELEVATOR) {
+    e.aux[site] = e.y[site];
+  } else {
+    const hw = (kind === EK.FOUNDRY ? FOUNDRY_W : TURBINE_W) >> 1;
+    const h = kind === EK.FOUNDRY ? FOUNDRY_H : TURBINE_H;
+    const floor = e.ordY[site] + (CLONK_H >> 1);
+    for (let x = cx - hw; x <= cx + hw; x++) {
+      for (let y = floor - h + 1; y < floor; y++) if (at(w, x, y) !== MAT.STRUCT) setCell(w, x, y, MAT.SKY);
+      setCell(w, x, floor, MAT.STRUCT);
+      // Fill the hollows underneath, so it stands on something.
+      for (let y = floor + 1; y <= floor + LEVEL && SOLID[at(w, x, y)] === 0; y++) setCell(w, x, y, MAT.EARTH);
+    }
+  }
+  pushEvent(w, EV.BUILD, cx, cy, kind, e.team[site]);
+}
+
+/** Whether a worker is close enough to a site to put its load down there. */
+function atSite(w: World, site: number, id: number): boolean {
+  const e = w.ents;
+  const dx = Fx.floor(e.x[id]) - e.ordX[site];
+  const dy = Fx.floor(e.y[id]) - e.ordY[site];
+  return dx >= -9 && dx <= 9 && dy >= -14 && dy <= 14;
+}
+
+/** A worker carrying something a site lacks adds it by walking up to it. */
+export function supply(w: World, id: number): void {
+  const e = w.ents;
+  const item = e.carry[id];
+  if (item < 0) return;
+  const site = openSite(w, e.team[id]);
+  if (site < 0) {
+    // Nothing left to build: an outbound load is an ordinary one again.
+    e.aux[item] = 0;
+    return;
+  }
+  const kind = e.item[item];
+  if (lacks(w, site, kind) === 0) {
+    e.aux[item] = 0;
+    return;
+  }
+  if (!atSite(w, site, id)) return;
+  w.lorryStore[site * CHUNK_KIND_COUNT + kind]++;
+  despawn(w, item);
+  e.carry[id] = -1;
+  pushEvent(w, EV.LOAD, e.ordX[site], e.ordY[site], kind, e.team[id]);
+  for (const c of costOf(e.aux2[site])) if (lacks(w, site, c.kind) > 0) return;
+  finish(w, site);
+}
+
+/** The first kind a site lacks that the base has in stock, or -1. */
+export function drawable(w: World, team: number, site: number): number {
+  const e = w.ents;
+  for (const c of costOf(e.aux2[site])) {
+    let need = lacks(w, site, c.kind);
+    for (let i = 0; i < w.entCount; i++) {
+      // Already on someone's shoulder, on its way.
+      if (e.kind[i] === EK.CLONK && e.team[i] === team && e.carry[i] >= 0 && e.item[e.carry[i]] === c.kind) need--;
+    }
+    if (need > 0 && teamStock(w, team, c.kind) > 0) return c.kind;
+  }
+  return -1;
+}
+
+/** Takes a chunk a site needs out of the base's stock, onto the worker's shoulder. */
+export function takeSupply(w: World, id: number): boolean {
+  const e = w.ents;
+  const team = e.team[id];
+  if (e.carry[id] >= 0 || !atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return false;
+  const site = openSite(w, team);
+  if (site < 0) return false;
+  const kind = drawable(w, team, site);
+  if (kind < 0) return false;
+  const item = spawn(w, EK.ITEM);
+  if (item < 0) return false;
+  addStock(w, team, kind, -1);
+  e.item[item] = kind;
+  e.x[item] = e.x[id];
+  e.y[item] = e.y[id];
+  // Marked outbound, or the base would take it straight back.
+  e.aux[item] = 1;
+  e.flags[item] |= EF.CARRIED;
+  e.carry[id] = item;
+  pushEvent(w, EV.PICKUP, Fx.floor(e.x[id]), Fx.floor(e.y[id]), kind, team);
+  return true;
+}
+
+// --- trade -------------------------------------------------------------------
+
+/** Coins for one chunk sold, by kind. Gold is what the round is about, and not for sale. */
+export const SELL = [2, 3, 0, 9, 2, 1];
+/** Coins for one chunk bought. Zero: not on offer. */
+export const BUY = [4, 6, 0, 15, 4, 3];
+
+export function sell(w: World, team: number, kind: number, n: number): boolean {
+  if (kind < 0 || kind >= CHUNK_KIND_COUNT || SELL[kind] === 0 || n < 1 || teamStock(w, team, kind) < n) return false;
+  addStock(w, team, kind, -n);
+  w.coins[team] += SELL[kind] * n;
+  const flag = w.teamFlag[team];
+  if (flag >= 0) pushEvent(w, EV.TRADE, Fx.floor(w.ents.x[flag]), Fx.floor(w.ents.y[flag]), kind, team);
+  return true;
+}
+
+export function buy(w: World, team: number, kind: number, n: number): boolean {
+  if (kind < 0 || kind >= CHUNK_KIND_COUNT || BUY[kind] === 0 || n < 1 || w.coins[team] < BUY[kind] * n) return false;
+  w.coins[team] -= BUY[kind] * n;
+  addStock(w, team, kind, n);
+  const flag = w.teamFlag[team];
+  if (flag >= 0) pushEvent(w, EV.TRADE, Fx.floor(w.ents.x[flag]), Fx.floor(w.ents.y[flag]), kind, team);
+  return true;
+}
+
+// --- power -------------------------------------------------------------------
+
+/** Wind, 0 to 100, drifting over a minute or so and up in the rain. */
+export function wind(w: World): number {
+  const span = 900;
+  const k = Fx.idiv(w.tick, span);
+  const f = w.tick % span;
+  const a = 30 + (hash2(k, 5, w.seed) % 60);
+  const b = 30 + (hash2(k + 1, 5, w.seed) % 60);
+  return Math.min(100, Fx.idiv(a * (span - f) + b * f, span) + (raining(w) ? 25 : 0));
+}
+
+/** Power units a team's turbines make: two each in a good wind, one in a light one. */
+export function powerOf(w: World, team: number): number {
+  return countOf(w, team, EK.TURBINE) * (wind(w) >= 50 ? 2 : 1);
+}
+
+/** Whether a consumer gets power. Shared out oldest first. */
+export function powered(w: World, id: number): boolean {
+  const e = w.ents;
+  const team = e.team[id];
+  let left = powerOf(w, team);
+  for (let i = 0; i <= id && left > 0; i++) {
+    if (e.team[i] !== team || (e.kind[i] !== EK.FOUNDRY && e.kind[i] !== EK.ELEVATOR)) continue;
+    if (i === id) return true;
+    left--;
+  }
+  return false;
+}
+
+// --- weather and forest --------------------------------------------------------
+
+const SKY_CYCLE = 5400;
+const SHOWER = 1200;
+
+/** Showers come round every three minutes or so, at a moment that differs each time. */
+export function raining(w: World): boolean {
+  const k = Fx.idiv(w.tick, SKY_CYCLE);
+  const start = 1800 + (hash2(k, 11, w.seed) % (SKY_CYCLE - SHOWER - 1800));
+  const t = w.tick - k * SKY_CYCLE;
+  return t >= start && t < start + SHOWER;
+}
+
+/** First cell from the sky down that rain would hit. */
+function skyfall(w: World, x: number): number {
+  let y = 0;
+  while (y < GRID_H - 1 && (at(w, x, y) === MAT.SKY || at(w, x, y) === MAT.LADDER)) y++;
+  return y;
+}
+
+function stepRain(w: World): void {
+  for (let k = 0; k < 6; k++) {
+    const x = hash2(w.tick, k + 21, w.seed) % GRID_W;
+    const y = skyfall(w, x);
+    const m = at(w, x, y);
+    if (m === MAT.FIRE) setCell(w, x, y, MAT.SKY);
+    else if (m === MAT.LAVA) setCell(w, x, y, MAT.ROCK);
+    // A drop in six stays: enough to fill a shaft left open for an hour's
+    // rain, not enough to drown a base in one shower.
+    else if (k === 0 && y > 1 && y > LAND_LEVEL - 34 && SOLID[m] === 1) setCell(w, x, y - 1, MAT.WATER);
+  }
+}
+
+/** Height a sapling grows to, in cells. */
+const TRUNK = 22;
+
+/** Puts a sapling down now and then where a forest would have one. */
+function seedForest(w: World): void {
+  const x = 30 + (hash2(w.tick, 31, w.seed) % (GRID_W - 60));
+  const y = skyfall(w, x);
+  if (at(w, x, y) !== MAT.EARTH || at(w, x - 3, y) !== MAT.EARTH || at(w, x + 3, y) !== MAT.EARTH) return;
+  for (let yy = y - 40; yy < y + 4; yy += 2) {
+    for (let xx = x - 24; xx <= x + 24; xx += 2) {
+      const m = at(w, xx, yy);
+      if (m === MAT.WOOD || m === MAT.LEAVES || m === MAT.STRUCT) return;
+    }
+  }
+  const e = w.ents;
+  for (let i = 0; i < w.entCount; i++) {
+    const k = e.kind[i];
+    if (k !== EK.FLAG && k !== EK.FOUNDRY && k !== EK.TURBINE && k !== EK.SITE && k !== EK.SAPLING) continue;
+    if (Math.abs(Fx.floor(e.x[i]) - x) < 34) return;
+  }
+  const id = spawn(w, EK.SAPLING);
+  if (id < 0) return;
+  e.x[id] = Fx.of(x);
+  e.y[id] = Fx.of(y);
+  e.team[id] = 255;
+}
+
+/** A sapling grows a cell at a time, faster in the rain, and stops if it is cut. */
+export function stepSapling(w: World, id: number): void {
+  const e = w.ents;
+  e.timer[id] += raining(w) ? 3 : 1;
+  if (e.timer[id] < 60) return;
+  e.timer[id] = 0;
+  const x = Fx.floor(e.x[id]);
+  const y = Fx.floor(e.y[id]);
+  const h = e.aux[id] + 1;
+  if (SOLID[at(w, x, y)] === 0 || (h > 1 && at(w, x, y - 1) !== MAT.WOOD)) {
+    despawn(w, id);
+    return;
+  }
+  e.aux[id] = h;
+  for (let dx = 0; dx < (h > 8 ? 3 : 2); dx++) {
+    for (let yy = y - h; yy < y; yy++) {
+      const m = at(w, x + dx, yy);
+      if (m === MAT.SKY || m === MAT.LEAVES) setCell(w, x + dx, yy, MAT.WOOD);
+    }
+  }
+  const r = 2 + (h >> 2);
+  for (let dy = -r; dy <= r; dy++) {
+    for (let dx = -r; dx <= r; dx++) {
+      if (dx * dx + dy * dy > r * r || (hash2(x + dx, y - h + dy, 3) & 7) === 0) continue;
+      if (at(w, x + dx, y - h + dy) === MAT.SKY) setCell(w, x + dx, y - h + dy, MAT.LEAVES);
+    }
+  }
+  if (h >= TRUNK) despawn(w, id);
+}
+
+export function stepWorld(w: World): void {
+  if (raining(w)) stepRain(w);
+  if (w.tick % 240 === 0) seedForest(w);
+}
+
+// --- the charter -----------------------------------------------------------------
+
+export const CHARTER = ['Foundry', 'Wind turbine', 'Lift', `Crew of ${CREW_MAX - 1}`, '80 coins'];
+
+/** Which goals of the settlement charter a team has met. */
+export function charter(w: World, team: number): boolean[] {
+  const e = w.ents;
+  let crew = 0;
+  for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.CLONK && e.team[i] === team) crew++;
+  return [
+    countOf(w, team, EK.FOUNDRY) > 0,
+    countOf(w, team, EK.TURBINE) > 0,
+    countOf(w, team, EK.ELEVATOR) > 0,
+    crew >= CREW_MAX - 1,
+    w.coins[team] >= 80,
+  ];
+}

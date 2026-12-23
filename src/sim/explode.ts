@@ -8,6 +8,8 @@ import {
   FOUNDRY_W,
   GRID_H,
   GRID_W,
+  TURBINE_H,
+  TURBINE_W,
 } from '../data/config';
 import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND_COUNT, DIGGABLE, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
 import { at, ignite, markCell, roll, setCell } from './grid';
@@ -165,9 +167,9 @@ export function wreck(w: World, id: number): void {
   const kind = e.kind[id];
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
-  if (kind === EK.FOUNDRY) {
-    const hw = FOUNDRY_W >> 1;
-    const hh = FOUNDRY_H >> 1;
+  if (kind === EK.FOUNDRY || kind === EK.TURBINE) {
+    const hw = (kind === EK.FOUNDRY ? FOUNDRY_W : TURBINE_W) >> 1;
+    const hh = (kind === EK.FOUNDRY ? FOUNDRY_H : TURBINE_H) >> 1;
     for (let y = cy - hh - 1; y <= cy + hh + 1; y++) {
       for (let x = cx - hw - 1; x <= cx + hw + 1; x++) {
         if (at(w, x, y) === MAT.STRUCT) setCell(w, x, y, MAT.SKY);

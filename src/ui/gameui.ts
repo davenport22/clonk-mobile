@@ -1,13 +1,15 @@
 import { CHUNK_NAMES, CHUNK_SHORT } from '../data/materials';
 
 /** Single-glyph stand-ins for the carried chunk, matching the atlas colours. */
-const CHUNK_ICONS = ['⬛', '🟫', '🟨', '⬜', '🪵'];
+const CHUNK_ICONS = ['⬛', '🟫', '🟨', '⬜', '🪵', '🧱'];
 import { TEAM_COLORS } from '../render/atlas';
 import { TOOL } from '../sim/input';
 
 /** Radial geometry, shared with the touch handler that positions the box. */
 export const RADIAL_BOX = 300;
-export const RADIAL_RADIUS = 118;
+export const RADIAL_RADIUS = 124;
+/** Degrees between slices, the first at -210. */
+export const RADIAL_STEP = 25;
 
 export const TOOL_META = [
   { icon: '⛏', label: 'Dig', tool: TOOL.SHOVEL },
@@ -16,6 +18,7 @@ export const TOOL_META = [
   { icon: '🏠', label: 'Foundry', tool: TOOL.FOUNDRY },
   { icon: '🛗', label: 'Lift', tool: TOOL.ELEVATOR },
   { icon: '🛒', label: 'Lorry', tool: TOOL.LORRY },
+  { icon: '🌬', label: 'Wind', tool: TOOL.TURBINE },
 ];
 
 /** Builds and updates the in-game overlay. Plain DOM: nothing React-shaped
@@ -50,6 +53,12 @@ export class GameOverlay {
   onCall: () => void = () => {};
   onHire: () => void = () => {};
   onWork: () => void = () => {};
+  /** Sell or buy n chunks of a kind. */
+  onTrade: (selling: boolean, kind: number, n: number) => void = () => {};
+  private town: HTMLElement;
+  private market: HTMLElement;
+  private marketSig = '';
+  private townSig = '';
   onLadder: (down: boolean) => void = () => {};
 
   constructor(parent: HTMLElement) {
@@ -77,8 +86,11 @@ export class GameOverlay {
         <div class="crewbtn" id="crewCall" title="Call the crew (C)">Call</div>
         <div class="crewbtn" id="crewWork" title="Let the crew find work (B)">Work</div>
         <div class="crewbtn" id="ladder" title="Hold to put up a ladder (L)">Ladder</div>
-        <div class="crewbtn" id="crewHire" title="Hire a worker for 1 gold (R)">+ Hire</div>
+        <div class="crewbtn" id="trade" title="Buy and sell (T)">Trade</div>
+        <div class="crewbtn" id="crewHire" title="Hire a worker (R)">+ Hire</div>
       </div>
+      <div id="town"></div>
+      <div id="market"></div>
       <div id="net"></div>
       <div id="hint"></div>
       <div id="debug"></div>
@@ -90,11 +102,11 @@ export class GameOverlay {
       </div>
       <div id="keys">
         <span><b>WASD</b> move</span><span><b>Mouse</b> aim</span>
-        <span><b>Click</b> use</span><span><b>1-4</b> tool</span>
+        <span><b>Click</b> use</span><span><b>1-7</b> tool</span>
         <span><b>G</b> throw</span><span><b>Wheel</b> zoom</span>
         <span><b>Tab</b> map</span><span><b>F</b> fullscreen</span>
         <span><b>X</b> next worker</span><span><b>Right click</b> send crew</span>
-        <span><b>C</b> call crew</span><span><b>B</b> crew works</span><span><b>L</b> ladder</span><span><b>V</b> stop crew</span><span><b>R</b> hire</span>
+        <span><b>C</b> call crew</span><span><b>B</b> crew works</span><span><b>L</b> ladder</span><span><b>V</b> stop crew</span><span><b>T</b> trade</span><span><b>R</b> hire</span>
       </div>
       <div id="banner"><div class="card" id="bannerCard"></div></div>
     `;
@@ -134,6 +146,17 @@ export class GameOverlay {
     });
     tap(root.querySelector('#crewCall')!, () => this.onCall());
     tap(this.crewHire, () => this.onHire());
+    this.town = root.querySelector('#town')!;
+    this.market = root.querySelector('#market')!;
+    tap(root.querySelector('#trade')!, () => this.toggleMarket());
+    this.market.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+      if (!b || b.classList.contains('no')) return;
+      if (b.dataset.act === 'close') this.toggleMarket();
+      else this.onTrade(b.dataset.act === 'sell', Number(b.dataset.k), Number(b.dataset.n));
+    });
     tap(root.querySelector('#crewWork')!, () => this.onWork());
     const ladder = root.querySelector('#ladder')! as HTMLElement;
     tap(ladder, (ev) => {
@@ -150,7 +173,7 @@ export class GameOverlay {
       // spaced so six slices sit side by side without overlapping. Selection is
       // by nearest slice, so the geometry only has to be reachable by one thumb
       // without covering the action button.
-      const ang = ((-205 + i * 27) * Math.PI) / 180;
+      const ang = ((-210 + i * RADIAL_STEP) * Math.PI) / 180;
       s.style.left = `${RADIAL_BOX / 2 + Math.cos(ang) * RADIAL_RADIUS}px`;
       s.style.top = `${RADIAL_BOX / 2 + Math.sin(ang) * RADIAL_RADIUS}px`;
       this.radial.appendChild(s);
@@ -227,6 +250,45 @@ export class GameOverlay {
     });
     this.crewSlots.innerHTML = html;
     this.crewHire.classList.toggle('no', !canHire);
+  }
+
+  toggleMarket(): void {
+    this.market.classList.toggle('show');
+    this.marketSig = '';
+  }
+
+  /** The trading table: what there is, what it fetches, what more would cost. */
+  setMarket(stock: number[], coins: number, sell: number[], buy: number[]): void {
+    if (!this.market.classList.contains('show')) return;
+    const sig = `${stock.join()}|${coins}`;
+    if (sig === this.marketSig) return;
+    this.marketSig = sig;
+    const btn = (act: string, k: number, n: number, label: string, ok: boolean): string =>
+      `<div class="mb${ok ? '' : ' no'}" data-act="${act}" data-k="${k}" data-n="${n}">${label}</div>`;
+    let rows = '';
+    CHUNK_NAMES.forEach((name, k) => {
+      if (sell[k] === 0) return;
+      rows +=
+        `<div class="mr"><span>${name}</span><b>${stock[k]}</b>` +
+        btn('sell', k, 1, `Sell +${sell[k]}`, stock[k] > 0) +
+        btn('sell', k, Math.max(1, stock[k]), 'All', stock[k] > 1) +
+        btn('buy', k, 1, `Buy −${buy[k]}`, coins >= buy[k]) +
+        '</div>';
+    });
+    this.market.innerHTML =
+      `<div class="mh"><b>Trade</b><span>${coins} coins</span><div class="mb" data-act="close">Close</div></div>${rows}`;
+  }
+
+  /** Money, power and weather, and in a settlement the charter's goals. */
+  setTown(coins: number, made: number, used: number, wind: number, rain: boolean, goals: Array<[string, boolean]>): void {
+    const sig = [coins, made, used, wind >> 3, rain, goals.map((g) => g[1])].join();
+    if (sig === this.townSig) return;
+    this.townSig = sig;
+    this.town.innerHTML =
+      `<div><b>${coins}</b> coins</div>` +
+      (made + used > 0 ? `<div class="${made < used ? 'low' : ''}">Power <b>${made}/${used}</b></div>` : '') +
+      `<div>${rain ? 'Rain, ' : ''}wind <b>${wind}</b></div>` +
+      goals.map(([name, done]) => `<div class="goal${done ? ' done' : ''}">${name}</div>`).join('');
   }
 
   setToolAvailability(available: boolean[]): void {
