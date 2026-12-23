@@ -87,8 +87,39 @@ export class Renderer {
     this.post = new PostFx(this.gl);
   }
 
+  /** Share of the full resolution being drawn; the picture is scaled up to fit. */
+  detail = 1;
+  private paceMs = 0;
+  private paceTime = 0;
+  private paceFrames = 0;
+  private paceDone = false;
+
+  /**
+   * Trades sharpness for smoothness on a device that cannot keep up. If a step
+   * down does not help, the frame rate is capped by something else (a phone in
+   * low power mode runs at 30 whatever we draw), so the step is taken back.
+   */
+  private pace(dt: number): void {
+    if (this.paceDone || dt <= 0 || dt >= 0.25) return;
+    this.paceTime += dt;
+    this.paceFrames++;
+    if (this.paceTime < 2.5) return;
+    const ms = (this.paceTime * 1000) / this.paceFrames;
+    this.paceTime = 0;
+    this.paceFrames = 0;
+    if (this.paceMs > 0 && ms > this.paceMs * 0.92) {
+      this.detail = Math.min(1, this.detail / 0.8);
+      this.paceDone = true;
+    } else if (ms > 21 && this.detail > 0.65) {
+      this.paceMs = ms;
+      this.detail *= 0.8;
+    } else {
+      this.paceMs = 0;
+    }
+  }
+
   resize(): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2) * this.detail;
     const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr));
     const h = Math.max(1, Math.round(this.canvas.clientHeight * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -460,6 +491,7 @@ export class Renderer {
   frame(w: World, view: FrameView, dt: number): void {
     const t0 = performance.now();
     this.time += dt;
+    this.pace(dt);
     this.resize();
     this.particles.update(dt);
     this.rain += ((raining(w) ? 1 : 0) - this.rain) * Math.min(1, dt * 0.8);
@@ -494,8 +526,8 @@ export class Renderer {
       dt,
       focusX,
       focusY,
-      this.canvas.width,
-      this.canvas.height,
+      this.canvas.width / this.detail,
+      this.canvas.height / this.detail,
     );
 
     // Explosions kick the camera. Deterministic-irrelevant: render only.

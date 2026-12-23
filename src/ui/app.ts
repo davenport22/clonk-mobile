@@ -1,6 +1,7 @@
 import { SCENARIOS } from '../sim/scenario';
-import { GOLD_TO_WIN_SOLO, MODE, MODE_NAMES } from '../data/config';
+import { GOLD_TO_WIN_SOLO, MODE, MODE_NAMES, TICK_HZ } from '../data/config';
 import { Game } from '../game/loop';
+import { clearSave, listSaves, loadSave, writeSave, type SaveInfo } from '../game/save';
 import { Relay, defaultRelayUrl } from '../net/client';
 import type { PlayerInfo, ServerMsg } from '../net/protocol';
 import { TEAM_COLORS, spriteUrl } from '../render/atlas';
@@ -12,6 +13,19 @@ const ATTRIBUTION =
   'Inspired by the Clonk series by RedWolf Design. Not affiliated with or endorsed by RedWolf Design. ' +
   'Landscape textures from OpenClonk by Nachtfalter, Matthi and Newton, CC-BY 3.0. ' +
   "'Clonk' is a registered trademark of Matthes Bender.";
+
+function playedFor(ticks: number): string {
+  const min = Math.floor(ticks / TICK_HZ / 60);
+  return min < 1 ? 'Under a minute' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+
+function since(at: number): string {
+  const min = Math.floor((Date.now() - at) / 60000);
+  if (min < 1) return 'saved just now';
+  if (min < 60) return `saved ${min} min ago`;
+  if (min < 48 * 60) return `saved ${Math.floor(min / 60)} h ago`;
+  return `saved ${Math.floor(min / 1440)} days ago`;
+}
 
 function roomFromUrl(): string {
   const q = new URLSearchParams(location.search).get('r');
@@ -116,6 +130,7 @@ export class App {
 
   showMenu(prefillCode: string, error = ''): void {
     this.teardownGame();
+    const saves = listSaves();
     const installHint =
       isIos() && !isStandalone()
         ? '<p class="muted">Tip: Share, then Add to Home Screen, for full screen without browser bars.</p>'
@@ -141,7 +156,8 @@ export class App {
           <p>Dig, build, blast. Take your time.</p>
         </header>
         <div class="card">
-          <button class="primary" id="settle">${ICONS.shovel}Play in peace</button>
+          ${saves.map((v, i) => `<button class="saved${i === 0 ? ' primary' : ''}" data-save="${v.slot}">${ICONS.go}<span><b>Continue: ${v.name}</b><small>${playedFor(v.tick)} played, ${since(v.at)}</small></span></button>`).join('')}
+          <button class="${saves.length ? '' : 'primary'}" id="settle">${ICONS.shovel}${saves.length ? 'New quiet valley' : 'Play in peace'}</button>
           <button id="solo">${ICONS.axe}Play against a rival</button>
           <h2>Scenarios</h2>
           <div id="scen">${SCENARIOS.map((c, i) => (i === 0 ? '' : `<button data-s="${i}">${sprite(['', 'pump', 'lorry1', 'rotor0'][i] ?? 'item2')}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`)).join('')}</div>
@@ -167,6 +183,23 @@ export class App {
       </div>
     `);
     this.animateScene(el);
+    el.querySelectorAll<HTMLButtonElement>('[data-save]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const info = saves.find((v) => v.slot === b.dataset.save)!;
+        const data = loadSave(info.slot);
+        if (data) this.startSolo(info.mode === MODE.SETTLE, info.scenario, data);
+      }),
+    );
+    // Starting over would write across a kept game, so the button asks once.
+    const fresh = (b: HTMLButtonElement, slot: string, go: () => void): void => {
+      if (saves.some((v) => v.slot === slot) && b.dataset.sure !== '1') {
+        b.dataset.sure = '1';
+        const say = b.querySelector('small') ?? b;
+        say.textContent = 'This replaces your saved game. Press again to start over.';
+        return;
+      }
+      go();
+    };
 
     const nameEl = el.querySelector<HTMLInputElement>('#name')!;
     const codeEl = el.querySelector<HTMLInputElement>('#code')!;
@@ -184,18 +217,24 @@ export class App {
       }
     };
 
-    el.querySelector('#solo')!.addEventListener('click', () => {
-      persist();
-      this.startSolo();
+    el.querySelector('#solo')!.addEventListener('click', (ev) => {
+      fresh(ev.currentTarget as HTMLButtonElement, 'rival', () => {
+        persist();
+        this.startSolo();
+      });
     });
-    el.querySelector('#settle')!.addEventListener('click', () => {
-      persist();
-      this.startSolo(true);
+    el.querySelector('#settle')!.addEventListener('click', (ev) => {
+      fresh(ev.currentTarget as HTMLButtonElement, 's0', () => {
+        persist();
+        this.startSolo(true);
+      });
     });
     el.querySelectorAll<HTMLButtonElement>('#scen [data-s]').forEach((b) =>
       b.addEventListener('click', () => {
-        persist();
-        this.startSolo(true, Number(b.dataset.s));
+        fresh(b, `s${b.dataset.s}`, () => {
+          persist();
+          this.startSolo(true, Number(b.dataset.s));
+        });
       }),
     );
     el.querySelector('#host')!.addEventListener('click', () => {
@@ -418,7 +457,7 @@ export class App {
    * link is tap the single-player button to see what the game is. Dropping them
    * alone onto an island answers that question badly.
    */
-  private startSolo(settle = false, scenario = 0): void {
+  private startSolo(settle = false, scenario = 0, resume?: Uint8Array): void {
     this.relay?.close();
     this.relay = null;
     // ?seed=N replays a known island, for screenshots and bug reports.
@@ -436,6 +475,20 @@ export class App {
       hazards: !settle || SCENARIOS[scenario].hazards,
       relay: null,
       isHost: true,
+      resume,
+      onSave: (data, tick) => {
+        const info: SaveInfo = {
+          slot: settle ? `s${scenario}` : 'rival',
+          name: settle ? SCENARIOS[scenario].name : 'Against a rival',
+          scenario,
+          mode: settle ? MODE.SETTLE : MODE.GOLD,
+          tick,
+          at: Date.now(),
+        };
+        if (data) return writeSave(info, data);
+        clearSave(info.slot);
+        return true;
+      },
       onExit: () => this.showMenu(''),
     });
   }

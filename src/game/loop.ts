@@ -2,6 +2,7 @@ import * as Fx from '../fx/fx';
 import { Sfx } from '../audio/audio';
 import {
   BATTERY_CHARGE,
+  CLONK_H,
   CLONK_HP,
   CREW_MAX,
   HIRE_COST,
@@ -33,9 +34,10 @@ import { SCENARIOS, goalsMet } from '../sim/scenario';
 import {
   BUILDINGS, BUILDING_NAMES, BUY, CONSUMERS, SELL, costOf, countOf, demandOf, openSite, powerOf, raining, supplyOf, wind,
 } from '../sim/settle';
-import { EK, EV, atHome, type World } from '../sim/world';
+import { EF, EK, EV, atHome, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
 import type { GameOverlay, PanelState } from '../ui/gameui';
+import { ICONS } from '../ui/icons';
 import { predictLocal, type Predicted } from './predict';
 
 export interface GameOpts {
@@ -51,6 +53,10 @@ export interface GameOpts {
   relay: Relay | null;
   isHost: boolean;
   onExit: () => void;
+  /** A snapshot to continue from instead of a fresh round. */
+  resume?: Uint8Array;
+  /** Keeps the game, or lets go of it once the round is over (null). False when it could not. */
+  onSave?: (data: Uint8Array | null, tick: number) => boolean;
 }
 
 interface WakeLockSentinelLike {
@@ -132,8 +138,8 @@ export class Game {
       scenario: opts.scenario,
       hazards: opts.hazards,
     });
-    this.world = round.world;
-    this.surface = surfaceFrom(round.world);
+    this.world = opts.resume ? deserialize(opts.resume) : round.world;
+    this.surface = surfaceFrom(this.world);
     // Dev builds only: a handle for poking the running game from the console
     // and from browser tests. Stripped from production by Vite.
     if (import.meta.env.DEV) {
@@ -153,6 +159,11 @@ export class Game {
       this.renderer.camera.tactical = on;
       this.overlay.hint(on ? 'Tactical view' : 'Close view', 1200);
     };
+    this.controls.onPause = () => this.togglePause();
+    this.overlay.onPause = () => this.togglePause();
+    this.controls.canOrder = () => crewOf(this.world, opts.you, []) > 1;
+    document.addEventListener('visibilitychange', this.onHide);
+    window.addEventListener('pagehide', this.onHide);
     this.controls.onZoom = (d) => this.renderer.camera.nudgeZoom(d);
     this.controls.onOrder = (sx, sy) => {
       const [wx, wy] = this.renderer.camera.toWorld(sx, sy, this.canvas.clientWidth, this.canvas.clientHeight);
@@ -166,7 +177,12 @@ export class Game {
     this.overlay.onPanel = (act, k, n) => this.controls.issue(panelCmd[act], k, n);
     this.overlay.onWork = () => this.controls.issue(CMD.WORK);
     this.overlay.onLadder = (down) => (this.controls.ladder = down);
-    this.overlay.onHire = () => this.controls.issue(CMD.HIRE);
+    this.overlay.onHire = () => {
+      const w = this.world;
+      if (crewOf(w, opts.you, []) >= CREW_MAX) this.overlay.hint('Your crew is full', 1800);
+      else if (w.coins[w.playerTeam[opts.you]] < HIRE_COST) this.overlay.hint(`Hiring costs ${HIRE_COST} coins. Sell goods at the base`, 2400);
+      else this.controls.issue(CMD.HIRE);
+    };
 
     const id = this.world.playerEnt[opts.you];
     this.renderer.reset(
@@ -178,7 +194,8 @@ export class Game {
 
     this.sfx.unlock();
     void this.acquireWakeLock();
-    this.overlay.hint(
+    if (opts.resume) this.overlay.hint('Welcome back. Everything is where you left it.', 3000);
+    else this.overlay.hint(
       !this.controls.desktop
         ? 'Left thumb walks, push up to jump. Hold Dig and lean to dig or chop. Gold has to be blasted.'
         : this.controls.scheme === 'keys'
@@ -200,6 +217,62 @@ export class Game {
       this.frame(now);
     };
     this.raf = requestAnimationFrame(frame);
+  }
+
+  // --- saving and pausing --------------------------------------------------
+
+  private paused = false;
+  private saveTimer = 0;
+
+  /** A phone may end the page any moment after it is hidden, so keep it now. */
+  private onHide = (ev: Event): void => {
+    if (ev.type === 'visibilitychange' && document.visibilityState !== 'hidden') return;
+    this.save();
+    if (!this.paused && this.lockstep.solo && this.world.phase !== 1) this.togglePause();
+  };
+
+  private save(): boolean {
+    if (!this.running || !this.opts.onSave || this.world.phase === 1) return false;
+    this.saveTimer = 0;
+    return this.opts.onSave(serialize(this.world), this.world.tick);
+  }
+
+  private togglePause(): void {
+    if (this.resultShown || !this.running) return;
+    this.paused = !this.paused;
+    this.controls.paused = this.paused;
+    if (!this.paused) {
+      this.overlay.hideBanner();
+      this.sfx.suspend(false);
+      return;
+    }
+    const solo = this.lockstep.solo;
+    const kept = this.save();
+    // With others in the room the world goes on; only the card is yours.
+    if (solo) this.sfx.suspend(true);
+    const card = this.overlay.showBanner(`
+      <h1>${solo ? 'Paused' : 'Menu'}</h1>
+      <div class="tag">${solo ? (kept ? 'Saved. You can continue from the start screen.' : 'This browser does not let the game save.') : 'The others play on while this is open.'}</div>
+      <button class="primary" id="resume">Continue</button>
+      <button id="sound"></button>
+      <button id="leave">${solo ? (kept ? 'Save and leave' : 'Leave without saving') : 'Leave the room'}</button>
+    `);
+    const sound = card.querySelector<HTMLButtonElement>('#sound')!;
+    const label = (): void => {
+      sound.innerHTML = `${ICONS.sound}Sound: ${this.sfx.enabled ? 'on' : 'off'}`;
+    };
+    label();
+    sound.addEventListener('click', () => {
+      this.sfx.setEnabled(!this.sfx.enabled);
+      label();
+    });
+    const resume = card.querySelector<HTMLButtonElement>('#resume')!;
+    resume.addEventListener('click', () => this.togglePause());
+    card.querySelector('#leave')!.addEventListener('click', () => {
+      this.overlay.hideBanner();
+      this.opts.onExit();
+    });
+    if (this.controls.desktop) resume.focus();
   }
 
   /** Development hook: advances the loop by hand, for headless verification. */
@@ -238,7 +311,11 @@ export class Game {
   }
 
   stop(): void {
+    this.save();
     this.running = false;
+    document.removeEventListener('visibilitychange', this.onHide);
+    window.removeEventListener('pagehide', this.onHide);
+    this.sfx.close();
     cancelAnimationFrame(this.raf);
     this.controls.destroy();
     void this.wakeLock?.release().catch(() => {});
@@ -301,8 +378,14 @@ export class Game {
     const dtMs = Math.min(now - this.last, 250);
     this.last = now;
     const dt = dtMs / 1000;
+    const resting = this.paused && this.lockstep.solo;
+    this.controls.movePoint(dt);
     this.updateAim();
     const local = this.controls.read();
+    if (this.opts.onSave && !resting) {
+      this.saveTimer += dt;
+      if (this.saveTimer > 20) this.save();
+    }
 
     if (this.opts.relay) {
       this.pingTimer += dtMs;
@@ -331,7 +414,7 @@ export class Game {
       }
     }
 
-    if (!this.desyncPaused) {
+    if (!this.desyncPaused && !resting) {
       for (const inputs of this.lockstep.pump(dtMs, local, this.world.tick)) {
         this.renderer.capturePrev(this.world);
         tickWorld(this.world, inputs);
@@ -368,10 +451,32 @@ export class Game {
         aimY: this.aimWorldY,
         showAim: this.showAim,
       },
-      dt,
+      resting ? 0 : dt,
     );
 
+    if (!resting) this.surroundings();
     this.updateHud();
+  }
+
+  private stepX = 0;
+  private airFrame = 0;
+
+  /** Footsteps and the air around the worker being steered. */
+  private surroundings(): void {
+    const w = this.world;
+    const id = w.playerEnt[this.opts.you];
+    if (id < 0) return;
+    const x = w.ents.x[id] / Fx.ONE;
+    const y = Fx.floor(w.ents.y[id]);
+    if ((w.ents.flags[id] & EF.GROUNDED) !== 0 && Math.abs(x - this.stepX) > 6.5) {
+      this.stepX = x;
+      const under = w.mat[Math.min(GRID_H - 1, y + (CLONK_H >> 1) + 1) * GRID_W + Fx.floor(w.ents.x[id])];
+      this.sfx.step(under !== MAT.EARTH && under !== MAT.SAND);
+    }
+    if (++this.airFrame % 20 === 0) {
+      const depth = Math.max(0, Math.min(1, (y - this.surface[Fx.floor(w.ents.x[id])]) / 60));
+      this.sfx.air(depth, Math.min(1, Math.abs(wind(w)) / 100), raining(w));
+    }
   }
 
   /**
@@ -412,6 +517,10 @@ export class Game {
     const ev = this.world.events;
     for (let i = 0; i < ev.length; i += 5) {
       const type = ev[i];
+      const cam = this.renderer.camera;
+      const off = (ev[i + 1] - cam.x) / cam.viewW - 0.5;
+      const up = (ev[i + 2] - cam.y) / cam.viewH - 0.5;
+      this.sfx.from(off * 1.4, Math.hypot(off, up) * 2);
       if (type === EV.DIG) {
         this.sfx.dig(ev[i + 3]);
         if (!this.firstDigDone) {
@@ -421,7 +530,6 @@ export class Game {
       } else if (type === EV.DEPOSIT) {
         this.sfx.deposit();
         if (ev[i + 3] === CHUNK_KIND.GOLD && ev[i + 4] === this.world.playerTeam[this.opts.you]) {
-          const cam = this.renderer.camera;
           this.overlay.flyGold(
             ((ev[i + 1] - cam.x) / cam.viewW) * this.canvas.clientWidth,
             ((ev[i + 2] - cam.y) / cam.viewH) * this.canvas.clientHeight,
@@ -464,6 +572,7 @@ export class Game {
         this.overlay.hint(denyReason(ev[i + 3]), 1800);
       }
     }
+    this.sfx.here();
     this.renderer.consumeEvents(this.world);
   }
 
@@ -511,6 +620,8 @@ export class Game {
   /** Frame timing and tick, for bug reports: add ?stats to the address. */
   private readonly showStats = new URLSearchParams(location.search).has('stats');
 
+  private metBefore: boolean[] | null = null;
+
   private updateHud(): void {
     const w = this.world;
     if (this.lockstep.waiting) this.overlay.net('Waiting for players…');
@@ -538,6 +649,16 @@ export class Game {
       const used = demandOf(w, team);
       const goals = settling ? (SCENARIOS[w.meta[1]] ?? SCENARIOS[0]).goals : [];
       const met = settling ? goalsMet(w, team) : [];
+      // The first look only takes note, so a loaded game does not cheer again.
+      if (this.metBefore) {
+        const fresh = met.findIndex((m, i) => m && !this.metBefore![i]);
+        if (fresh >= 0) {
+          this.sfx.goal();
+          const left = met.filter((m) => !m).length;
+          this.overlay.cheer(left === 0 ? 'That was the last goal. The valley is yours.' : `Goal reached. ${left} to go.`);
+        }
+      }
+      if (settling) this.metBefore = met.map((m, i) => m || (this.metBefore?.[i] ?? false));
       this.overlay.setTown(
         w.coins[team],
         supplyOf(w, team),
@@ -587,6 +708,9 @@ export class Game {
 
   private showResult(): void {
     this.resultShown = true;
+    this.controls.paused = true;
+    this.paused = false;
+    this.opts.onSave?.(null, this.world.tick);
     const w = this.world;
     const team = w.playerTeam[this.opts.you];
     const won = w.winner === team;
