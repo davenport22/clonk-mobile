@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
 import { MODE } from '../src/data/config';
-import { CHUNK_KIND, MAT } from '../src/data/materials';
+import { CHUNK_KIND, MAT, SOLID } from '../src/data/materials';
 import { mindRoof } from '../src/sim/bot';
 import { CMD, hire } from '../src/sim/crew';
 import { GEAR, PACK, giveGear, hasGear } from '../src/sim/gear';
@@ -52,6 +52,36 @@ describe('a crew told to work', () => {
     run(() => seen.has(EV.UNLOAD) && teamStock(w, 0, CHUNK_KIND.GOLD) + w.gold[0] >= 12, 12000);
     expect(seen.has(EV.LOAD)).toBe(true);
     expect(seen.has(EV.UNLOAD)).toBe(true);
+    // And nobody dug through the line on the way.
+    expect(trackGap(w, lorry)).toBe(-2);
+  }, 60000);
+
+  it('comes home from beneath the line without breaking through it', () => {
+    const w = startRound({ seed: 42, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: LONG_HAUL }).world;
+    const e = w.ents;
+    w.gear[GEAR.RAIL] = 0;
+    w.coins[0] = 8;
+    hire(w, 0);
+    for (let i = 0; i < 5; i++) tickWorld(w, [makeInput()]);
+    let id = -1;
+    for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.CLONK && i !== w.playerEnt[0]) id = i;
+    expect(id).toBeGreaterThanOrEqual(0);
+    e.x[id] = Fx.of(690);
+    e.y[id] = Fx.of(158);
+    const road = new Int16Array(1024);
+    roadbed(w, 0, road);
+    const whole = (): boolean => {
+      for (let x = 545; x < 730; x++) if (SOLID[w.mat[road[x] * 1024 + x]] !== 1) return false;
+      return true;
+    };
+    expect(whole()).toBe(true);
+    let home = false;
+    for (let t = 0; t < 4500 && !home; t++) {
+      tickWorld(w, [{ ...makeInput(), cmd: CMD.FOLLOW, seq: 1 }]);
+      home = Math.abs(Fx.floor(e.x[id] - e.x[w.playerEnt[0]])) < 40 && Math.abs(Fx.floor(e.y[id] - e.y[w.playerEnt[0]])) < 30;
+    }
+    expect(home).toBe(true);
+    expect(whole()).toBe(true);
   }, 60000);
 });
 

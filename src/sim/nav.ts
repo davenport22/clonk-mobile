@@ -47,6 +47,8 @@ let run = 0;
 /** Ground a lorry of the planning team is to roll over, by column. */
 const road = new Int16Array(GRID_W);
 let roads = false;
+/** Dearer than any way round. */
+const BARRED = 100000;
 
 const heapN: number[] = [];
 const heapD: number[] = [];
@@ -137,11 +139,12 @@ function survey(w: World, n: number, digWeight: number): void {
     floor[n] = (work - last) * digWeight;
     work = last;
   }
-  // The lorry's road is worth a long way round: whoever digs through it stops
-  // the lorry.
+  // Nobody digs through the lorry's road: there is always a way round, and a
+  // hole in it stops the lorry for good.
+  let barred = false;
   if (track === 1 || (roads && road[x0 + 4] >= y0 && road[x0 + 4] < y0 + 12)) {
-    floor[n] += 600;
-    if (work > 0) work += 600;
+    if (floor[n] > 0) floor[n] = BARRED;
+    barred = work > 0;
   }
   // Digging out what a building stands on leaves the crew under its floor.
   if (work > 0) {
@@ -154,7 +157,7 @@ function survey(w: World, n: number, digWeight: number): void {
   }
   slab[n] = rows;
   // A slab across the middle leaves no room for a body above or below it.
-  const shut = (rows & 6) !== 0 || rows === 9 || hard >= 8;
+  const shut = barred || (rows & 6) !== 0 || rows === 9 || hard >= 8;
   enter[n] = shut ? CLOSED : 8 + work * digWeight + danger * 160 + wet * 2 + (above === 0 ? lastHard : hard) * 20;
   dist[n] = CLOSED;
   next[n] = -1;
@@ -192,9 +195,8 @@ function footing(w: World, n: number, depth: number, digWeight: number): boolean
 }
 
 /** Searches back from the target until it meets the start. Returns the node to go to next, or -1. */
-function plan(w: World, team: number, from: number, to: number, digWeight: number): number {
+function plan(w: World, from: number, to: number, digWeight: number): number {
   run++;
-  roads = team >= 0 && roadbed(w, team, road);
   heapN.length = 0;
   heapD.length = 0;
   look(w, to, digWeight);
@@ -326,7 +328,21 @@ function bites(w: World, cx: number, cy: number, dx: number, dy: number): boolea
   return crumb(w, cx, cy, dx, dy) >= 0;
 }
 
+/** Whether a stroke that way would hit the ground a lorry rolls over. */
+function spoils(cx: number, cy: number, dx: number, dy: number): boolean {
+  if (!roads) return false;
+  for (let r = 0; r <= REACH + 3; r += 2) {
+    const y = cy + dy * (HH + r);
+    for (let s = -4; s <= 4; s += 4) {
+      const x = cx + dx * (HW + r) + s;
+      if (x >= 0 && x < GRID_W && road[x] > 0 && y >= road[x] - 2 && y < road[x] + 7) return true;
+    }
+  }
+  return false;
+}
+
 function swingAt(w: World, cx: number, cy: number, dx: number, dy: number, out: InputFrame): boolean {
+  if (spoils(cx, cy, dx, dy)) return false;
   if (!bites(w, cx, cy, dx, dy)) return false;
   out.ax = dx * 64;
   out.ay = dy * 64;
@@ -368,6 +384,7 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
   ty = Fx.clamp(ty, 1, GRID_H - 2);
   const here = (Fx.clamp(cy, 0, GRID_H - 1) >> SH) * NW + (Fx.clamp(cx, 0, GRID_W - 1) >> SH);
   const goal = (ty >> SH) * NW + (tx >> SH);
+  roads = roadbed(w, e.team[id], road);
 
   let dx = tx - cx;
   let dy = ty - cy;
@@ -385,7 +402,7 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
     // back: a worker shivering on the spot beside a lit fuse.
     const off = Math.abs((way % NW) - (here % NW)) + Math.abs((way >> 7) - (here >> 7));
     if (way < 0 || off !== 1 || (w.tick + id) % REPLAN === 0) {
-      way = plan(w, e.team[id], here, goal, eager ? 1 : 4);
+      way = plan(w, here, goal, eager ? 1 : 4);
       lean = way < 0 ? 0 : turnAhead(here, way);
       e.nav[id] = way < 0 ? 0 : ((lean + 1) << 16) | (way + 1);
     }
