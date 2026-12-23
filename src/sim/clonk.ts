@@ -276,7 +276,9 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
         actionEdge &&
         // Only a person means it as a throw. A worker on its own that swings
         // at nothing must not fling away the gold it is bringing home.
-        owner >= 0 && w.playerEnt[owner] === id && w.isBot[owner] === 0
+        owner >= 0 && w.playerEnt[owner] === id && w.isBot[owner] === 0 &&
+        // Whoever aims has a throw button; a stroke at thin air is only that.
+        inp.ax === 0 && inp.ay === 0
       ) {
         throwCarried(w, id, sx, sy);
       }

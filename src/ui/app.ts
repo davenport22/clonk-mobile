@@ -75,6 +75,7 @@ export class App {
       const show = portrait && this.game !== null && isTouchFirst();
       this.rotate.classList.toggle('show', show);
     };
+    window.addEventListener('keydown', (ev) => this.menuKey(ev));
     window.addEventListener('resize', checkOrientation);
     window.addEventListener('orientationchange', checkOrientation);
     this.checkOrientation = checkOrientation;
@@ -94,6 +95,21 @@ export class App {
     this.root.appendChild(el);
     this.screen = el;
     return el;
+  }
+
+  /** Up and down walk through a menu or the end-of-round card; Enter presses. */
+  private menuKey(ev: KeyboardEvent): void {
+    if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+    const card = document.querySelector('#banner.show') ?? (this.screen?.isConnected ? this.screen : null);
+    if (!card) return;
+    const items = [...card.querySelectorAll<HTMLElement>('button, input, summary')].filter((b) => b.offsetParent !== null && !(b as HTMLButtonElement).disabled);
+    if (items.length === 0) return;
+    ev.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const step = ev.key === 'ArrowDown' ? 1 : -1;
+    const next = at < 0 ? 0 : (at + step + items.length) % items.length;
+    items[next].focus();
+    items[next].scrollIntoView({ block: 'nearest' });
   }
 
   // --- menu ----------------------------------------------------------------
