@@ -311,6 +311,18 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
 
 #helpBtn { position: absolute; z-index: 30; right: calc(var(--gap) + var(--safe-r)); top: calc(100px + var(--safe-t)); }
 .using-mouse #helpBtn { top: auto; bottom: calc(var(--gap) + var(--safe-b)); }
+#menuBtn { position: absolute; z-index: 30; right: calc(var(--gap) + var(--safe-r)); top: calc(58px + var(--safe-t)); }
+body:not(.using-mouse) #menuBtn { top: calc(100px + var(--safe-t)); }
+body:not(.using-mouse) #helpBtn { right: calc(66px + var(--safe-r)); }
+#point { display: none; position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#point.show { display: block; }
+#point::before { content: ''; position: absolute; width: 34px; height: 34px; margin: -17px; border-radius: 50%; border: 4px solid var(--lamp); box-shadow: 0 0 0 2px var(--oak-line), inset 0 0 0 2px var(--oak-line); }
+#point::after { content: ''; position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--lamp); box-shadow: 0 0 0 2px var(--oak-line); }
+#hint.good { background: var(--lamp); color: var(--ink); font-weight: 600; }
+#hint .i { display: inline-block; vertical-align: -6px; margin-right: 6px; }
+.menu .saved { justify-content: flex-start; text-align: left; }
+.menu .saved b, .menu .saved small { display: block; line-height: 1.25; }
+.menu .saved small { font-size: 14px; font-weight: 500; }
 #keys {
   display: none;
   position: absolute;
@@ -457,6 +469,15 @@ body:not(.using-mouse) #keys { bottom: auto; top: 50%; right: auto; left: 50%; t
   #vitals { padding: 4px 6px; gap: 6px; }
   #bars { width: 60px; }
   #slot, #pack span { width: 30px; height: 30px; }
+}
+
+/* A crew on a phone: the buttons stack icon over word, so all of them fit. */
+body:not(.using-mouse) #crew:not(.alone) .crewbtn { flex-direction: column; justify-content: center; gap: 0; width: 48px; height: 46px; padding: 0; font-size: 12px; line-height: 1.1; }
+body:not(.using-mouse) #crew:not(.alone) .crewbtn .i { width: 22px; height: 22px; }
+@media (max-width: 660px) {
+  body:not(.using-mouse) #crewSlots { gap: 0; }
+  body:not(.using-mouse) .crewchip + .crewchip { margin-left: -12px; }
+  body:not(.using-mouse) #crew { gap: 4px; }
 }
 
 @media (hover: hover) and (pointer: fine) {

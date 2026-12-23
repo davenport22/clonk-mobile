@@ -60,7 +60,9 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | `C` `G` `V` | Crew: come here, work, stop |
 | `H` / `X` | Hire / steer the next worker |
 | `+`/`-`, `Tab` | Zoom, overview |
+| `T` | Send the crew to a spot: arrows move the marker, Enter sends |
 | `F`, `?` | Fullscreen, all keys |
+| `P`, `Esc` | Pause: sound, save and leave |
 
 With the mouse layout, `WASD` or the arrows walk, Space jumps, the left button digs towards
 the cursor or uses the tool, the right button sends the crew to a spot and the wheel zooms.
@@ -465,6 +467,13 @@ guesses until a thumb touches them:
 | Q5 | Is the OpenClonk sprite set legible at phone size? | Not answered — no OpenClonk sprites are used yet (ADR-004). |
 | Q6 | Public repo from day one? | Yours to decide. Nothing in the code assumes either. |
 | Q7 | Spike a WASM grid module? | Recommend **no for now**: a fraction of a millisecond per tick against a 12 ms budget. Revisit with an iPhone number. |
+
+## Saved games
+
+Games on your own are kept in the browser (`localStorage`): every 20 seconds, on pause and
+when the page is hidden. There is one per scenario and one for the round against a rival. A
+save is the same snapshot that resyncs a client in a multiplayer round, so it continues
+exactly. Clearing the browser's site data removes it.
 
 ## Attribution
 

@@ -40,6 +40,38 @@ export class Controls {
   /** Crew order at a screen position: a right click, or a long press on touch. */
   onOrder: (screenX: number, screenY: number) => void = () => {};
 
+  /** Escape with nothing open. */
+  onPause: () => void = () => {};
+  /** Asked before aiming an order: is there anyone to send? */
+  canOrder: () => boolean = () => false;
+  /** While the game rests, keys belong to the pause card. */
+  paused = false;
+  /** T: the arrows move a marker, Enter sends the crew there. In CSS pixels. */
+  pointing = false;
+  pointX = 0;
+  pointY = 0;
+
+  /** Moves the order marker with the arrows held; the loop calls this each frame. */
+  movePoint(dt: number): void {
+    if (!this.pointing) return;
+    const step = dt * 420;
+    this.pointX += (this.axis(['arrowleft', 'a'], ['arrowright', 'd']) / 64) * step;
+    this.pointY += (this.axis(['arrowup', 'w'], ['arrowdown', 's']) / 64) * step;
+    this.pointX = Math.max(8, Math.min(window.innerWidth - 8, this.pointX));
+    this.pointY = Math.max(8, Math.min(window.innerHeight - 8, this.pointY));
+    this.ui.showPoint(this.pointX, this.pointY);
+  }
+
+  private point(on: boolean): void {
+    this.pointing = on;
+    this.keys.clear();
+    if (on) {
+      this.pointX = window.innerWidth / 2;
+      this.pointY = window.innerHeight / 2;
+      this.ui.hint('Arrows move the marker, Enter sends the crew, Esc leaves it', 3500);
+    } else this.ui.hidePoint();
+  }
+
   /** True while the player is using a mouse and keyboard. */
   desktop = false;
   scheme: Scheme = storedScheme();
@@ -365,6 +397,18 @@ export class Controls {
     // A shortcut of the browser's own; releases still count, or a key sticks.
     if (down && (ev.metaKey || ev.ctrlKey || ev.altKey)) return;
     const k = ev.key.toLowerCase();
+    if (this.paused) {
+      this.keys.clear();
+      if (down && !ev.repeat && (k === 'escape' || k === 'p')) this.onPause();
+      return;
+    }
+    if (down && this.pointing && (k === 'enter' || k === ' ' || k === 't' || k === 'escape')) {
+      ev.preventDefault();
+      if (ev.repeat) return;
+      if (k === 'enter' || k === ' ') this.onOrder(this.pointX, this.pointY);
+      this.point(false);
+      return;
+    }
     if (down) this.setMode(true);
     if (!down) this.keys.delete(k);
     else if (this.ui.panelOpen && this.ui.panelKey(k)) {
@@ -385,13 +429,18 @@ export class Controls {
         this.tacticalOn = !this.tacticalOn;
         this.onTactical(this.tacticalOn);
       }
-      if (k === 'escape') this.ui.closeAll();
+      if (k === 'escape' && !this.ui.closeAll()) this.onPause();
+      if (k === 'p') this.onPause();
+      if (k === 't') {
+        if (this.canOrder()) this.point(true);
+        else this.ui.hint('Hire someone first, then you can send them', 2200);
+      }
       if (k === 'e') this.ui.togglePanel('base');
       if (k === 'b') this.ui.togglePanel('build');
       if (k === '?' || k === 'f1') this.ui.toggleKeys();
       if (k === 'f') void toggleFullscreen();
       if (k === 'm') this.toggleScheme();
-      if (k === 'h') this.issue(CMD.HIRE);
+      if (k === 'h') this.ui.onHire();
       if (k === 'x') this.issue(CMD.NEXT);
       if (k === 'c') this.issue(CMD.FOLLOW);
       if (k === 'g') this.issue(CMD.WORK);
@@ -418,6 +467,12 @@ export class Controls {
     if (this.actionIds.size > 0 || this.mouseDown) buttons |= BTN.ACTION;
     if (this.radialId !== -1) buttons |= BTN.ALT;
     this.frame.sel = this.tool;
+    if (this.desktop && this.pointing) {
+      this.frame.dx = 0;
+      this.frame.dy = 0;
+      this.frame.buttons = 0;
+      return this.frame;
+    }
     if (this.desktop) {
       const wasd = this.scheme === 'mouse';
       this.frame.dx = this.axis(wasd ? ['a', 'arrowleft'] : ['arrowleft'], wasd ? ['d', 'arrowright'] : ['arrowright']);

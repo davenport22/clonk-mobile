@@ -42,7 +42,8 @@ const CREW_KEYS: Array<[string, string]> = [
   ['Crew: call, work, stop', K('C', 'G', 'V')],
   ['Hire, next worker', K('H', 'X')],
   ['Zoom, overview', K('+', '−', 'Tab')],
-  ['Fullscreen, close', K('F', 'Esc')],
+  ['Send crew to a spot', K('T')],
+  ['Fullscreen, pause', K('F', 'Esc')],
 ];
 const HELP: Record<Help, Array<[string, string]>> = {
   keys: [
@@ -56,8 +57,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
     ['Walk', K('A', 'D')],
     ['Jump, climb; climb down', K('W', 'S')],
     ['Dig, chop, use', 'hold left click'],
-    ['Send crew to a spot', 'right click'],
-    ...CREW_KEYS,
+    ...CREW_KEYS.map(([a, b]): [string, string] => (a === 'Send crew to a spot' ? [a, `right click or ${K('T')}`] : [a, b])),
   ],
   touch: [
     ['Walk', 'left thumb, anywhere on the left'],
@@ -118,6 +118,7 @@ export class GameOverlay {
   private vitalSig = '';
   onTool: (index: number) => void = () => {};
   onScheme: () => void = () => {};
+  onPause: () => void = () => {};
   /** The button the arrow keys stand on in an open window: its identity and place. */
   private lastPanel: PanelState | null = null;
   private cur = '';
@@ -186,6 +187,8 @@ export class GameOverlay {
         <div class="btn" id="btnB">${ICONS.work}<span>Tools</span></div>
         <div id="radial"></div>
       </div>
+      <div id="point" aria-hidden="true"></div>
+      <div id="menuBtn" class="crewbtn" role="button" aria-label="Pause">${ICONS.rest}</div>
       <div id="helpBtn" class="crewbtn" role="button" aria-label="Keys">${ICONS.help}<kbd>?</kbd></div>
       <div id="keys"></div>
       <div id="banner"><div class="card" id="bannerCard"></div></div>
@@ -230,6 +233,8 @@ export class GameOverlay {
       if (t) this.onTool(Number(t.dataset.i));
     });
     tap(root.querySelector('#helpBtn')!, () => this.toggleKeys());
+    // On the way up: the card it opens must not catch the end of this same tap.
+    root.querySelector('#menuBtn')!.addEventListener('click', () => this.onPause());
     tap(this.keysEl, (ev) => ((ev.target as HTMLElement).closest('.mb') ? this.onScheme() : this.toggleKeys()));
     tap(root.querySelector('#crewCall')!, () => this.onCall());
     tap(this.crewHire, () => this.onHire());
@@ -387,10 +392,22 @@ export class GameOverlay {
     this.market.scrollTop = 0;
   }
 
-  /** Closes whatever is open. */
-  closeAll(): void {
+  /** Closes whatever is open; false when nothing was. */
+  closeAll(): boolean {
+    const any = this.panelOpen || this.keysEl.classList.contains('show');
     if (this.panelOpen) this.togglePanel(this.panel);
     this.keysEl.classList.remove('show');
+    return any;
+  }
+
+  showPoint(x: number, y: number): void {
+    const p = this.root.querySelector<HTMLElement>('#point')!;
+    p.classList.add('show');
+    p.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  hidePoint(): void {
+    this.root.querySelector('#point')!.classList.remove('show');
   }
 
   toggleKeys(): void {
@@ -580,7 +597,15 @@ export class GameOverlay {
     });
   }
 
+  /** A goal is met: the same place as a hint, dressed for the occasion. */
+  cheer(text: string): void {
+    this.hint(text, 4200);
+    this.hintEl.insertAdjacentHTML('afterbegin', ICONS.goal);
+    this.hintEl.classList.add('good');
+  }
+
   hint(text: string, ms = 2600): void {
+    this.hintEl.classList.remove('good');
     this.hintEl.textContent = text;
     this.hintEl.classList.add('show');
     clearTimeout(this.hintTimer);
