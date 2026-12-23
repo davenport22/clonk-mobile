@@ -2,7 +2,7 @@ import * as Fx from '../fx/fx';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
 import type { Cost } from './costs';
 import { at, setCell } from './grid';
-import { EK, EV, addStock, atHome, pushEvent, spawn, teamStock, type World } from './world';
+import { EF, EK, EV, addStock, atHome, pushEvent, spawn, teamStock, type World } from './world';
 
 /**
  * What a worker takes along.
@@ -155,6 +155,22 @@ export function setCharge(w: World, id: number, g: number, fuse: number): boolea
   e.vx[d] = e.facing[id] * Fx.ratio(6, 10);
   e.vy[d] = -Fx.ratio(4, 10);
   e.aux[d] = g === GEAR.KEG ? fuse + 60 : fuse;
+  // Set from a wall or a ladder it is wedged into the rock, not dropped down
+  // the shaft to go off where it does nobody any good.
+  if ((e.flags[id] & EF.GROUNDED) === 0) {
+    const cx = Fx.floor(e.x[id]);
+    const cy = Fx.floor(e.y[id]);
+    for (let r = 4; r <= 10 && e.vx[d] !== 0; r++) {
+      for (let k = 1; k >= -1; k -= 2) {
+        if (SOLID[at(w, cx + e.facing[id] * k * r, cy)] === 0) continue;
+        e.x[d] = Fx.of(cx + e.facing[id] * k * (r - 1));
+        e.vx[d] = 0;
+        e.vy[d] = 0;
+        e.flags[d] |= EF.CLIMBING;
+        break;
+      }
+    }
+  }
   pushEvent(w, EV.FUSE, Fx.floor(e.x[d]), Fx.floor(e.y[d]), e.aux[d], e.team[id]);
   return true;
 }

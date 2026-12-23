@@ -1,7 +1,7 @@
 import * as Fx from '../fx/fx';
 import { GRID_H, GRID_W } from '../data/config';
 import { DIGGABLE, DIG_COST, MAT, SOLID } from '../data/materials';
-import { HH, HW } from './clonk';
+import { HH, HW, crumb } from './clonk';
 import { at } from './grid';
 import { BTN, type InputFrame } from './input';
 import { hash2 } from './rng';
@@ -28,6 +28,12 @@ const REPLAN = 12;
 const enter = new Int32Array(COUNT);
 /** Whether a node has anything to hold on to. */
 const grip = new Uint8Array(COUNT);
+/**
+ * Rows of a node closed from side to side by something no shovel moves, a bit
+ * for each sampled row from the top. A floor slab is only three cells thick:
+ * one can stand on it or walk under it, but never pass through it.
+ */
+const slab = new Uint8Array(COUNT);
 const seen = new Int32Array(COUNT);
 const dist = new Int32Array(COUNT);
 const next = new Int32Array(COUNT);
@@ -83,20 +89,43 @@ function survey(w: World, n: number, digWeight: number): void {
   let danger = 0;
   let wet = 0;
   let rungs = 0;
+  let rows = 0;
   for (let y = y0 + 1; y < y0 + 8; y += 2) {
+    let across = 0;
     for (let x = x0 + 1; x < x0 + 8; x += 2) {
       const m = w.mat[y * GRID_W + x];
       if (SOLID[m] === 1) {
         solid++;
         if (DIGGABLE[m] === 1) work += DIG_COST[m];
-        else hard++;
+        else {
+          hard++;
+          across++;
+        }
       } else if (m === MAT.LAVA || m === MAT.FIRE || m === MAT.ACID) danger++;
       else if (m === MAT.WATER || m === MAT.OIL) wet++;
       else if (m === MAT.LADDER) rungs = 1;
     }
+    if (across >= 2) rows |= 1 << ((y - y0) >> 1);
+  }
+  // Feet hang lower than the middle a route is planned for.
+  for (let y = y0 + 9; y < y0 + 14; y += 2) {
+    const m = at(w, x0 + 4, y);
+    if (m === MAT.LAVA || m === MAT.ACID) danger++;
   }
   grip[n] = solid > 0 || rungs > 0 ? 1 : 0;
-  enter[n] = hard >= 4 ? CLOSED : 8 + work * digWeight + danger * 160 + wet * 2;
+  // Digging out what a building stands on leaves the crew under its floor.
+  if (work > 0) {
+    for (let up = 1; up <= 4; up++) {
+      if (at(w, x0 + 4, y0 + 7 - up * 6) === MAT.STRUCT) {
+        work *= 5;
+        break;
+      }
+    }
+  }
+  slab[n] = rows;
+  // A slab across the middle leaves no room for a body above or below it.
+  const shut = (rows & 6) !== 0 || rows === 9 || hard >= 8;
+  enter[n] = shut ? CLOSED : 8 + work * digWeight + danger * 160 + wet * 2 + hard * 20;
   dist[n] = CLOSED;
   next[n] = -1;
   seen[n] = run;
@@ -156,6 +185,12 @@ function plan(w: World, from: number, to: number, digWeight: number): number {
       if (ax < 0 || ay < 0 || ax >= NW || ay >= NH) continue;
       const a = ay * NW + ax;
       look(w, a, digWeight);
+      if (k >= 2) {
+        const top = k === 2 ? a : n;
+        const low = k === 2 ? n : a;
+        // From one to the other means through whatever slab lies between.
+        if ((slab[top] & 14) !== 0 || (slab[low] & 3) !== 0) continue;
+      }
       let c = into;
       if (k === 3) {
         // From below: a climb, which needs a wall in reach, or a ladder, which
@@ -233,7 +268,7 @@ function bites(w: World, cx: number, cy: number, dx: number, dy: number): boolea
     const m = at(w, ox + dx * r, oy + dy * r);
     if (m !== MAT.WOOD && DIGGABLE[m] === 1) return true;
   }
-  return false;
+  return crumb(w, cx, cy, dx, dy) >= 0;
 }
 
 function swingAt(w: World, cx: number, cy: number, dx: number, dy: number, out: InputFrame): boolean {
@@ -289,7 +324,11 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
   }
   if (here !== goal) {
     let way = e.nav[id] - 1;
-    if (way < 0 || way === here || (w.tick + id) % REPLAN === 0) {
+    // A waypoint is only good from the node it was given for. Leaning over to a
+    // wall can cross into the next one, and the old waypoint would pull straight
+    // back: a worker shivering on the spot beside a lit fuse.
+    const off = Math.abs((way % NW) - (here % NW)) + Math.abs((way >> 7) - (here >> 7));
+    if (way < 0 || off !== 1 || (w.tick + id) % REPLAN === 0) {
       way = plan(w, here, goal, eager ? 1 : 4);
       e.nav[id] = way + 1;
     }
