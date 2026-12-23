@@ -35,6 +35,7 @@ export const ICONS = {
   help: svg(`<path stroke="currentColor" stroke-width="3" d="M8.5 8.5a3.6 3.6 0 1 1 5.3 3.2c-1.3.7-1.8 1.3-1.8 2.8M12 19.2v.1"/>`),
   rest: svg(`<path stroke="currentColor" stroke-width="2.6" d="M8 6v12M16 6v12"/>`),
   sound: svg(`<path fill="currentColor" stroke="currentColor" stroke-width="1.6" d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path stroke="currentColor" stroke-width="2.4" d="M15.5 9a4.4 4.4 0 0 1 0 6M18.3 6.4a8 8 0 0 1 0 11.2"/>`),
+  way: svg(`<path ${brass} stroke-width="1.8" d="M9 2.5h6v9h5L12 21.5 4 11.5h5z"/>`),
   go: svg(`<path stroke="currentColor" stroke-width="2.8" d="M4 12h15m-6-6 6 6-6 6"/>`),
 };
 

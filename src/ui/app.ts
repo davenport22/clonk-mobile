@@ -1,6 +1,7 @@
 import { SCENARIOS } from '../sim/scenario';
 import { GOLD_TO_WIN_SOLO, MODE, MODE_NAMES, TICK_HZ } from '../data/config';
 import { Game } from '../game/loop';
+import { FIRST_SEED, firstStepsDone } from '../game/guide';
 import { clearSave, listSaves, loadSave, writeSave, type SaveInfo } from '../game/save';
 import { Relay, defaultRelayUrl } from '../net/client';
 import type { PlayerInfo, ServerMsg } from '../net/protocol';
@@ -57,6 +58,9 @@ function isTouchFirst(): boolean {
     (navigator.maxTouchPoints ?? 0) > 1
   );
 }
+
+/** Its own slot, so trying it out never writes over a valley. */
+const FIRST = 'first';
 
 export class App {
   private canvas: HTMLCanvasElement;
@@ -131,6 +135,9 @@ export class App {
   showMenu(prefillCode: string, error = ''): void {
     this.teardownGame();
     const saves = listSaves();
+    // Whoever has never been here starts with the first steps.
+    const fresher = saves.length === 0 && !firstStepsDone();
+    const first = `<button class="${fresher ? 'saved primary' : ''}" id="first">${sprite('item2')}<span><b>First steps</b><small>To your first gold, one task at a time.</small></span></button>`;
     const installHint =
       isIos() && !isStandalone()
         ? '<p class="muted">Tip: Share, then Add to Home Screen, for full screen without browser bars.</p>'
@@ -157,10 +164,11 @@ export class App {
         </header>
         <div class="card">
           ${saves.map((v, i) => `<button class="saved${i === 0 ? ' primary' : ''}" data-save="${v.slot}">${ICONS.go}<span><b>Continue: ${v.name}</b><small>${playedFor(v.tick)} played, ${since(v.at)}</small></span></button>`).join('')}
-          <button class="${saves.length ? '' : 'primary'}" id="settle">${ICONS.shovel}${saves.length ? 'New quiet valley' : 'Play in peace'}</button>
+          ${fresher ? first : ''}
+          <button class="${saves.length || fresher ? '' : 'primary'}" id="settle">${ICONS.shovel}${saves.length ? 'New quiet valley' : 'Play in peace'}</button>
           <button id="solo">${ICONS.axe}Play against a rival</button>
           <h2>Scenarios</h2>
-          <div id="scen">${SCENARIOS.map((c, i) => (i === 0 ? '' : `<button data-s="${i}">${sprite(['', 'pump', 'lorry1', 'rotor0'][i] ?? 'item2')}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`)).join('')}</div>
+          <div id="scen">${SCENARIOS.map((c, i) => (i === 0 ? '' : `<button data-s="${i}">${sprite(['', 'pump', 'lorry1', 'rotor0'][i] ?? 'item2')}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`)).join('')}${fresher ? '' : first}</div>
           <details ${prefillCode || error ? 'open' : ''}>
             <summary>Play with friends</summary>
             <input id="name" placeholder="Your name" aria-label="Your name" maxlength="16" value="${escapeHtml(this.name)}" />
@@ -187,7 +195,7 @@ export class App {
       b.addEventListener('click', () => {
         const info = saves.find((v) => v.slot === b.dataset.save)!;
         const data = loadSave(info.slot);
-        if (data) this.startSolo(info.mode === MODE.SETTLE, info.scenario, data);
+        if (data) this.startSolo(info.mode === MODE.SETTLE, info.scenario, data, info.slot === FIRST);
       }),
     );
     // Starting over would write across a kept game, so the button asks once.
@@ -227,6 +235,12 @@ export class App {
       fresh(ev.currentTarget as HTMLButtonElement, 's0', () => {
         persist();
         this.startSolo(true);
+      });
+    });
+    el.querySelector('#first')!.addEventListener('click', (ev) => {
+      fresh(ev.currentTarget as HTMLButtonElement, FIRST, () => {
+        persist();
+        this.startSolo(true, 0, undefined, true);
       });
     });
     el.querySelectorAll<HTMLButtonElement>('#scen [data-s]').forEach((b) =>
@@ -457,13 +471,13 @@ export class App {
    * link is tap the single-player button to see what the game is. Dropping them
    * alone onto an island answers that question badly.
    */
-  private startSolo(settle = false, scenario = 0, resume?: Uint8Array): void {
+  private startSolo(settle = false, scenario = 0, resume?: Uint8Array, first = false): void {
     this.relay?.close();
     this.relay = null;
     // ?seed=N replays a known island, for screenshots and bug reports.
     const fixed = Number.parseInt(new URLSearchParams(location.search).get('seed') ?? '', 10);
     this.launch({
-      seed: Number.isFinite(fixed) ? fixed : SCENARIOS[scenario].seed > 0 ? SCENARIOS[scenario].seed : (Math.random() * 0x7fffffff) | 0,
+      seed: Number.isFinite(fixed) ? fixed : first ? FIRST_SEED : SCENARIOS[scenario].seed > 0 ? SCENARIOS[scenario].seed : (Math.random() * 0x7fffffff) | 0,
       you: 0,
       // A settlement is one team alone with the land; a round has rivals.
       playerCount: settle ? 1 : 2,
@@ -476,10 +490,11 @@ export class App {
       relay: null,
       isHost: true,
       resume,
+      guide: first,
       onSave: (data, tick) => {
         const info: SaveInfo = {
-          slot: settle ? `s${scenario}` : 'rival',
-          name: settle ? SCENARIOS[scenario].name : 'Against a rival',
+          slot: first ? FIRST : settle ? `s${scenario}` : 'rival',
+          name: first ? 'First steps' : settle ? SCENARIOS[scenario].name : 'Against a rival',
           scenario,
           mode: settle ? MODE.SETTLE : MODE.GOLD,
           tick,
