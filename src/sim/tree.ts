@@ -68,15 +68,9 @@ export function stepTree(w: World, id: number): void {
   }
 }
 
-/**
- * Chops at the nearest standing tree in front of a clonk, if there is one.
- *
- * Returns whether it chopped, so the shovel can fall through to digging
- * otherwise. A steep downward aim never chops: someone digging straight down
- * beside a tree means to dig.
- */
-export function chopTree(w: World, cx: number, feetY: number, dir: number, aimY: number): boolean {
-  if (aimY > 40) return false;
+/** The nearest standing tree in front of a clonk that a stroke would hit, or -1. */
+export function treeInFront(w: World, cx: number, feetY: number, dir: number, aimY: number): number {
+  if (aimY > 40) return -1;
   const e = w.ents;
   let best = -1;
   let bestD = TREE_REACH + 1;
@@ -92,6 +86,19 @@ export function chopTree(w: World, cx: number, feetY: number, dir: number, aimY:
       best = i;
     }
   }
+  return best;
+}
+
+/**
+ * Chops at the nearest standing tree in front of a clonk, if there is one.
+ *
+ * Returns whether it chopped, so the shovel can fall through to digging
+ * otherwise. A steep downward aim never chops: someone digging straight down
+ * beside a tree means to dig.
+ */
+export function chopTree(w: World, cx: number, feetY: number, dir: number, aimY: number): boolean {
+  const e = w.ents;
+  const best = treeInFront(w, cx, feetY, dir, aimY);
   if (best < 0) return false;
 
   e.hp[best]--;

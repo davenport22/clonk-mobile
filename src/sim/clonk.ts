@@ -38,7 +38,7 @@ import { hurt } from './explode';
 import { lorryAt, push } from './lorry';
 import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { powered, placeSite, supply, takeSupply } from './settle';
-import { chopTree } from './tree';
+import { chopTree, treeInFront } from './tree';
 import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, type World } from './world';
 
 export const HW = CLONK_W >> 1;
@@ -64,6 +64,10 @@ const DIG_PROBE = 10;
 /** Work units per unit of material hardness. Set so that digging through earth
  *  advances at roughly walking speed. */
 const DIG_MULT = 8;
+
+/** How far ahead there may be ground for a digging worker to keep walking: the
+ *  furthest a stroke can clear, and a little over. */
+const FOLLOW = DIG_PROBE + DIG_RADIUS + 2;
 
 const STICK_DEAD = 20;
 /** How far to either side a climbing worker reaches for a wall, in cells. */
@@ -110,6 +114,37 @@ function wallNear(w: World, px: number, py: number, facing: number): number {
 }
 
 /**
+ * Whether a worker holding the shovel that way has ground ahead to dig, and so
+ * walks on into its own tunnel. A tree or timber in the way is cut standing
+ * still, and anything the shovel cannot take ends the walk.
+ */
+function digsOn(w: World, id: number, px: number, py: number, dx: number, dy: number, inp: InputFrame): boolean {
+  if (treeInFront(w, px, py + HH, dx !== 0 ? dx : w.ents.facing[id], inp.ay) >= 0) return false;
+  const axe = dy === 0 && hasGear(w, id, GEAR.AXE);
+  // The whole front of the body counts, not only the middle: a crumb at the
+  // feet or over the head has to go before the tunnel is one to walk through.
+  const half = dx === 0 ? HW : HH;
+  let ground = false;
+  for (let s = -half; s <= half; s++) {
+    for (let r = 1; r <= FOLLOW; r++) {
+      const x = px + dx * (HW + r) + (dx === 0 ? s : 0);
+      const y = py + dy * (HH + r) + (dx === 0 ? 0 : s);
+      const m = at(w, x, y);
+      if (m === MAT.WOOD) {
+        if (axe && r <= DIG_PROBE) return false;
+        continue;
+      }
+      if (DIGGABLE[m] === 1) {
+        ground = true;
+        break;
+      }
+      if (SOLID[m] === 1) break;
+    }
+  }
+  return ground;
+}
+
+/**
  * Movement half of a clonk tick. Mutates only the clonk entity, never the
  * world, so the client-side predictor can replay it against the confirmed
  * world state without side effects (see game/predict.ts).
@@ -123,8 +158,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   const prevBtn = steered ? w.prevBtn[p] : e.pbtn[id];
   const prevDy = steered ? w.prevDy[p] : e.pdy[id];
 
-  const sx = stickDir(inp.dx);
-  const sy = stickDir(inp.dy);
+  let sx = stickDir(inp.dx);
+  let sy = stickDir(inp.dy);
   // A player who is aiming faces where they aim; otherwise they face the way
   // they walk. Digging reads the same rule, so the shovel lands where the
   // crosshair is rather than where the legs are going.
@@ -134,6 +169,19 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
 
   const px = Fx.floor(e.x[id]);
   const py = Fx.floor(e.y[id]);
+
+  // Holding the shovel is enough to drive a tunnel: with the legs left to
+  // themselves the worker follows its own digging. Down needs no help.
+  let follows = false;
+  if (sx === 0 && sy === 0 && steered && w.isBot[p] === 0 && inp.sel === TOOL.SHOVEL && (inp.buttons & BTN.ACTION) !== 0) {
+    const ay = stickDir(inp.ay);
+    const ahead = aimX === 0 && ay === 0 ? e.facing[id] : aimX;
+    if ((ahead !== 0 || ay < 0) && digsOn(w, id, px, py, ahead, ay, inp)) {
+      follows = true;
+      sx = ahead;
+      if (ay < 0) sy = ay;
+    }
+  }
 
   const wet = inWater(w, id);
   const wasWet = (e.flags[id] & EF.IN_WATER) !== 0;
@@ -218,7 +266,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     }
 
     const jumpEdge =
-      (sy < 0 && prevDy > -STICK_DEAD) ||
+      (sy < 0 && !follows && prevDy > -STICK_DEAD) ||
       ((inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0);
     if (grounded(w, id, HW, HH) && jumpEdge) {
       e.vy[id] = JUMP;
