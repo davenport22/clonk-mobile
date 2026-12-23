@@ -114,13 +114,13 @@ export function plotTrouble(w: World, cx: number, feet: number, kind: number): n
   return 0;
 }
 
-/** Marks out a building where the worker stands. */
-export function placeSite(w: World, worker: number, kind: number): boolean {
+/** Marks out a building where the worker stands, or on a plot chosen beforehand, as a cell. */
+export function placeSite(w: World, worker: number, kind: number, plot = -1): boolean {
   const e = w.ents;
   const team = e.team[worker];
-  const cx = Fx.floor(e.x[worker]);
-  const cy = Fx.floor(e.y[worker]);
-  const feet = cy + (CLONK_H >> 1);
+  const cx = plot >= 0 ? plot % GRID_W : Fx.floor(e.x[worker]);
+  const feet = plot >= 0 ? plot >> 10 : Fx.floor(e.y[worker]) + (CLONK_H >> 1);
+  const cy = feet - (CLONK_H >> 1);
   if (kind !== EK.ELEVATOR && SIZE[kind] === undefined) return false;
   if (openSite(w, team) >= 0) return deny(w, cx, feet, 4);
   if (!hasGear(w, worker, GEAR.HAMMER)) return deny(w, cx, feet, 0);

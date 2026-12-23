@@ -9,7 +9,7 @@ import {
   MODE,
   ROUND_TICKS,
 } from '../data/config';
-import { CHUNK_KIND } from '../data/materials';
+import { CHUNK_KIND, SOLID } from '../data/materials';
 import { botInput, botTrade, botWorkerInput } from './bot';
 import { addWorker, applyCommand } from './crew';
 import { HH, resetClonk, stepClonk, stepItem } from './clonk';
@@ -21,11 +21,11 @@ import { goalsMet, setUp } from './scenario';
 import { powered, stepPump, stepSapling, stepWorld } from './settle';
 import { stepTree } from './tree';
 import { generate, type Spawn } from './gen';
-import { markAllChunks, updateMaterial } from './grid';
+import { at, markAllChunks, updateMaterial } from './grid';
 import { NEUTRAL, copyInput, makeInput, type InputFrame } from './input';
 import { crewInput } from './crew';
 import { stepLooseBody } from './physics';
-import { EK, EV, addStock, createWorld, despawn, pushEvent, spawn, teamStock, type World } from './world';
+import { EF, EK, EV, addStock, createWorld, despawn, pushEvent, spawn, teamStock, type World } from './world';
 
 export interface RoundOpts {
   seed: number;
@@ -160,7 +160,13 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
 /** A lit charge falls, rolls and goes off. */
 function stepDynamite(w: World, id: number): void {
   const e = w.ents;
-  stepLooseBody(w, id, 2, 3);
+  // Wedged into a wall it stays, as long as the wall does.
+  if ((e.flags[id] & EF.CLIMBING) !== 0) {
+    const cx = Fx.floor(e.x[id]);
+    const cy = Fx.floor(e.y[id]);
+    if (SOLID[at(w, cx - 1, cy)] === 0 && SOLID[at(w, cx + 1, cy)] === 0) e.flags[id] &= ~EF.CLIMBING;
+  }
+  if ((e.flags[id] & EF.CLIMBING) === 0) stepLooseBody(w, id, 2, 3);
   e.aux[id]--;
   if (e.aux[id] > 0) return;
   const x = Fx.floor(e.x[id]);

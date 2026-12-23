@@ -313,6 +313,29 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
 }
 
 /** Returns true when there was something to dig. */
+/**
+ * A diggable cell right against the body on the side of a stroke, or -1. The
+ * shovel aims from the middle, and one crumb at knee height would otherwise
+ * hold a worker fast with nothing it could do about it.
+ */
+export function crumb(w: World, cx: number, cy: number, dx: number, dy: number): number {
+  for (let r = 1; r <= 2; r++) {
+    if (dx !== 0) {
+      for (let y = cy - HH; y <= cy + HH; y++) {
+        const m = at(w, cx + dx * (HW + r), y);
+        if (m !== MAT.WOOD && DIGGABLE[m] === 1) return y * GRID_W + cx + dx * (HW + r);
+      }
+    }
+    if (dy !== 0) {
+      for (let x = cx - HW; x <= cx + HW; x++) {
+        const m = at(w, x, cy + dy * (HH + r));
+        if (m !== MAT.WOOD && DIGGABLE[m] === 1) return (cy + dy * (HH + r)) * GRID_W + x;
+      }
+    }
+  }
+  return -1;
+}
+
 function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boolean {
   const e = w.ents;
   const ax = stickDir(inp.ax);
@@ -356,6 +379,14 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boo
       ty = qy;
       tm = m;
       break;
+    }
+  }
+  if (tx < 0) {
+    const c = crumb(w, cx, cy, dx, dy);
+    if (c >= 0) {
+      tx = c % GRID_W;
+      ty = Fx.idiv(c, GRID_W);
+      tm = w.mat[c];
     }
   }
   if (tx < 0) {
