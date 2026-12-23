@@ -97,6 +97,9 @@ function denyReason(code: number): string {
   return 'Shaft is blocked';
 }
 
+/** What runs out comes first; axe and hammer are in the pack from the start. */
+const SHELF = [GEAR.STICK, GEAR.KEG, GEAR.PROP, GEAR.RAIL, GEAR.AXE, GEAR.HAMMER];
+
 export class Game {
   private world: World;
   private surface: Int32Array;
@@ -626,7 +629,7 @@ export class Game {
       sell: SELL,
       buy: BUY,
       pack,
-      gear: Object.keys(RECIPES).map(Number).map((g) => ({
+      gear: SHELF.map((g) => ({
         id: g,
         name: GEAR_NAMES[g],
         have: w.gear[team * GEAR_COUNT + g],
