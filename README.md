@@ -51,7 +51,7 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | Input | Does |
 |---|---|
 | Arrows | Walk, jump, climb up and down, swim |
-| `W` `A` `S` `D` | Dig or chop that way, whatever tool is picked. Two together dig at a slant |
+| `W` `A` `S` `D` | Hold to dig on that way: the worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked. Two together dig at a slant |
 | Space | Use the tool in hand |
 | `1`-`6` | Pick a tool |
 | `Q` | Throw what you are carrying |

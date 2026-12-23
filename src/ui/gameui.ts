@@ -49,7 +49,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
   keys: [
     ['Walk', K('←', '→')],
     ['Jump, climb; climb down', K('↑', '↓')],
-    ['Dig or chop that way', K('W', 'A', 'S', 'D')],
+    ['Hold to dig on that way, or chop', K('W', 'A', 'S', 'D')],
     ['Use the tool in hand', K('Space')],
     ...CREW_KEYS,
   ],
@@ -62,7 +62,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
   touch: [
     ['Walk', 'left thumb, anywhere on the left'],
     ['Jump, climb', 'push the thumb up'],
-    ['Dig or chop', 'hold Dig, lean where to'],
+    ['Dig or chop', 'hold Dig, lean where to go'],
     ['Change tool', 'hold Tools, slide, let go'],
     ['Send crew to a spot', 'long press on the right'],
     ['Overview', 'tap with two fingers'],

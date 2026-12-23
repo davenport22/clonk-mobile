@@ -69,7 +69,7 @@ const SAY: Array<Record<Hands, string>> = [
   },
   {
     touch: 'Dig down to the gold: hold Dig and lean down',
-    keys: 'Dig down to the gold: S digs down, A and D sideways',
+    keys: 'Dig down to the gold: hold S to dig down, A or D sideways',
     mouse: 'Dig down to the gold: hold the left button towards it',
   },
   {
