@@ -1,22 +1,46 @@
 import { CHUNK_NAMES, CHUNK_SHORT } from '../data/materials';
 
 /** Single-glyph stand-ins for the carried chunk, matching the atlas colours. */
-const CHUNK_ICONS = ['⬛', '🟫', '🟨', '⬜', '🪵'];
+const CHUNK_ICONS = ['⬛', '🟫', '🟨', '⬜', '🪵', '🧱', '🟡'];
 import { TEAM_COLORS } from '../render/atlas';
 import { TOOL } from '../sim/input';
 
 /** Radial geometry, shared with the touch handler that positions the box. */
 export const RADIAL_BOX = 300;
-export const RADIAL_RADIUS = 118;
+export const RADIAL_RADIUS = 124;
+/** Degrees between slices, the first at -210. */
+export const RADIAL_STEP = 25;
 
 export const TOOL_META = [
-  { icon: '⛏', label: 'Dig', tool: TOOL.SHOVEL },
-  { icon: '🧱', label: 'Loam', tool: TOOL.LOAM },
-  { icon: '🧨', label: 'Blast', tool: TOOL.DYNAMITE },
-  { icon: '🏠', label: 'Foundry', tool: TOOL.FOUNDRY },
-  { icon: '🛗', label: 'Lift', tool: TOOL.ELEVATOR },
-  { icon: '🛒', label: 'Lorry', tool: TOOL.LORRY },
+  { icon: '⛏', label: 'Dig', verb: 'DIG', tool: TOOL.SHOVEL },
+  { icon: '🧱', label: 'Loam', verb: 'LOAM', tool: TOOL.LOAM },
+  { icon: '🧨', label: 'Charge', verb: 'BLAST', tool: TOOL.DYNAMITE },
+  { icon: '🛢', label: 'Keg', verb: 'KEG', tool: TOOL.KEG },
+  { icon: '🪵', label: 'Prop', verb: 'PROP', tool: TOOL.PROP },
+  { icon: '🛤', label: 'Rails', verb: 'RAILS', tool: TOOL.RAIL },
 ];
+
+/** One glyph per kind of gear, by GEAR id. */
+const GEAR_ICONS = ['', '🪓', '🔨', '🧨', '🛢', '🪵', '🛤'];
+
+/** What the base and build panels show. Plain data, so the overlay knows no rules. */
+export interface PanelState {
+  coins: number;
+  home: boolean;
+  stock: number[];
+  sell: number[];
+  buy: number[];
+  pack: number[];
+  gear: Array<{ id: number; name: string; have: number; queued: number; cost: string; ok: boolean; why: string }>;
+  power: Array<{ kind: number; name: string; n: number; on: boolean }>;
+  made: number;
+  used: number;
+  charge: number;
+  room: number;
+  wind: number;
+  buildings: Array<{ kind: number; name: string; cost: string; ok: boolean }>;
+  buildNote: string;
+}
 
 /** Builds and updates the in-game overlay. Plain DOM: nothing React-shaped
  *  belongs anywhere near the game loop (PRD 6.2). */
@@ -50,6 +74,16 @@ export class GameOverlay {
   onCall: () => void = () => {};
   onHire: () => void = () => {};
   onWork: () => void = () => {};
+  /** Something was pressed in the base or build panel: what, which, how many. */
+  onPanel: (act: string, k: number, n: number) => void = () => {};
+  private panel: 'base' | 'build' = 'base';
+  private tab = 0;
+  private packEl: HTMLElement;
+  private packSig = '';
+  private town: HTMLElement;
+  private market: HTMLElement;
+  private marketSig = '';
+  private townSig = '';
   onLadder: (down: boolean) => void = () => {};
 
   constructor(parent: HTMLElement) {
@@ -71,14 +105,19 @@ export class GameOverlay {
           <div class="bar breath" id="breathBar"><i id="breathFill"></i></div>
         </div>
         <div id="slot"><span id="slotIcon"></span></div>
+        <div id="pack"></div>
       </div>
       <div id="crew">
         <div id="crewSlots"></div>
         <div class="crewbtn" id="crewCall" title="Call the crew (C)">Call</div>
         <div class="crewbtn" id="crewWork" title="Let the crew find work (B)">Work</div>
         <div class="crewbtn" id="ladder" title="Hold to put up a ladder (L)">Ladder</div>
-        <div class="crewbtn" id="crewHire" title="Hire a worker for 1 gold (R)">+ Hire</div>
+        <div class="crewbtn" id="buildBtn" title="Build (H)">Build</div>
+        <div class="crewbtn" id="trade" title="Pack, workshop, trade, power (T)">Base</div>
+        <div class="crewbtn" id="crewHire" title="Hire a worker (R)">+ Hire</div>
       </div>
+      <div id="town"></div>
+      <div id="market"></div>
       <div id="net"></div>
       <div id="hint"></div>
       <div id="debug"></div>
@@ -90,11 +129,11 @@ export class GameOverlay {
       </div>
       <div id="keys">
         <span><b>WASD</b> move</span><span><b>Mouse</b> aim</span>
-        <span><b>Click</b> use</span><span><b>1-4</b> tool</span>
+        <span><b>Click</b> use</span><span><b>1-6</b> tool</span>
         <span><b>G</b> throw</span><span><b>Wheel</b> zoom</span>
         <span><b>Tab</b> map</span><span><b>F</b> fullscreen</span>
         <span><b>X</b> next worker</span><span><b>Right click</b> send crew</span>
-        <span><b>C</b> call crew</span><span><b>B</b> crew works</span><span><b>L</b> ladder</span><span><b>V</b> stop crew</span><span><b>R</b> hire</span>
+        <span><b>C</b> call crew</span><span><b>B</b> crew works</span><span><b>L</b> ladder</span><span><b>V</b> stop crew</span><span><b>H</b> build</span><span><b>T</b> base</span><span><b>R</b> hire</span>
       </div>
       <div id="banner"><div class="card" id="bannerCard"></div></div>
     `;
@@ -134,6 +173,27 @@ export class GameOverlay {
     });
     tap(root.querySelector('#crewCall')!, () => this.onCall());
     tap(this.crewHire, () => this.onHire());
+    this.town = root.querySelector('#town')!;
+    this.market = root.querySelector('#market')!;
+    this.packEl = root.querySelector('#pack')!;
+    tap(root.querySelector('#trade')!, () => this.togglePanel('base'));
+    tap(root.querySelector('#buildBtn')!, () => this.togglePanel('build'));
+    this.market.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const b = (ev.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+      if (!b || b.classList.contains('no')) return;
+      const act = b.dataset.act!;
+      const k = Number(b.dataset.k);
+      if (act === 'close') this.togglePanel(this.panel);
+      else if (act === 'tab') {
+        this.tab = k;
+        this.marketSig = '';
+      } else {
+        this.onPanel(act, k, Number(b.dataset.n ?? 0));
+        if (act === 'mark') this.togglePanel('build');
+      }
+    });
     tap(root.querySelector('#crewWork')!, () => this.onWork());
     const ladder = root.querySelector('#ladder')! as HTMLElement;
     tap(ladder, (ev) => {
@@ -150,7 +210,7 @@ export class GameOverlay {
       // spaced so six slices sit side by side without overlapping. Selection is
       // by nearest slice, so the geometry only has to be reachable by one thumb
       // without covering the action button.
-      const ang = ((-205 + i * 27) * Math.PI) / 180;
+      const ang = ((-210 + i * RADIAL_STEP) * Math.PI) / 180;
       s.style.left = `${RADIAL_BOX / 2 + Math.cos(ang) * RADIAL_RADIUS}px`;
       s.style.top = `${RADIAL_BOX / 2 + Math.sin(ang) * RADIAL_RADIUS}px`;
       this.radial.appendChild(s);
@@ -227,6 +287,94 @@ export class GameOverlay {
     });
     this.crewSlots.innerHTML = html;
     this.crewHire.classList.toggle('no', !canHire);
+    // Orders for a crew are noise while there is none.
+    this.root.querySelector('#crew')!.classList.toggle('alone', members.length < 2);
+  }
+
+  togglePanel(which: 'base' | 'build'): void {
+    const open = this.market.classList.contains('show') && this.panel === which;
+    this.panel = which;
+    this.market.classList.toggle('show', !open);
+    this.marketSig = '';
+  }
+
+  /** The four places of the pack, always in view beside the health bar. */
+  setPack(pack: number[]): void {
+    const sig = pack.join();
+    if (sig === this.packSig) return;
+    this.packSig = sig;
+    this.packEl.innerHTML = pack.map((g) => `<span>${GEAR_ICONS[g]}</span>`).join('');
+  }
+
+  /** Whether a panel is open and wants its contents. */
+  get panelOpen(): boolean {
+    return this.market.classList.contains('show');
+  }
+
+  setPanel(p: PanelState): void {
+    if (!this.panelOpen) return;
+    const sig = JSON.stringify(p) + this.panel + this.tab;
+    if (sig === this.marketSig) return;
+    this.marketSig = sig;
+    const btn = (act: string, k: number, label: string, ok = true, n = 1): string =>
+      `<div class="mb${ok ? '' : ' no'}" data-act="${act}" data-k="${k}" data-n="${n}">${label}</div>`;
+    const close = '<div class="mb" data-act="close">Close</div>';
+    if (this.panel === 'build') {
+      this.market.innerHTML =
+        `<div class="mh"><b>Build here</b><span></span>${close}</div><div class="note">${p.buildNote}</div>` +
+        p.buildings
+          .map((b) => `<div class="mr b"><span>${b.name}<small>${b.cost}</small></span>${btn('mark', b.kind, 'Mark out', b.ok)}</div>`)
+          .join('');
+      return;
+    }
+    const tabs = ['Pack', 'Workshop', 'Trade', 'Power']
+      .map((t, i) => `<div class="mb tab${i === this.tab ? ' on' : ''}" data-act="tab" data-k="${i}">${t}</div>`)
+      .join('');
+    let body = '';
+    if (this.tab === 0) {
+      body =
+        `<div class="note">${p.home ? 'Tap a place to put it back. Four places in all.' : 'Go to the base to change what you carry.'}</div>` +
+        `<div class="packrow">${p.pack.map((g, i) => `<div class="mb slot${g ? '' : ' no'}" data-act="stow" data-k="${i}">${GEAR_ICONS[g] || '·'}</div>`).join('')}</div>` +
+        p.gear
+          .map((g) => `<div class="mr b"><span>${GEAR_ICONS[g.id]} ${g.name}<small>${g.have} at the base</small></span>${btn('equip', g.id, 'Take', p.home && g.have > 0 && p.pack.includes(0))}</div>`)
+          .join('');
+    } else if (this.tab === 1) {
+      body = p.gear
+        .map((g) => `<div class="mr b"><span>${GEAR_ICONS[g.id]} ${g.name}<small>${g.why || g.cost}</small></span><b>${g.queued ? `${g.queued} on the bench` : ''}</b>${btn('make', g.id, 'Make', g.ok)}</div>`)
+        .join('');
+    } else if (this.tab === 2) {
+      CHUNK_NAMES.forEach((name, k) => {
+        if (p.sell[k] === 0) return;
+        body +=
+          `<div class="mr"><span>${name}</span><b>${p.stock[k]}</b>` +
+          btn('sell', k, `Sell +${p.sell[k]}`, p.stock[k] > 0) +
+          btn('sell', k, 'All', p.stock[k] > 1, Math.max(1, p.stock[k])) +
+          btn('buy', k, `Buy −${p.buy[k]}`, p.coins >= p.buy[k]) +
+          '</div>';
+      });
+    } else {
+      body =
+        `<div class="note">Wind ${p.wind}. Making ${p.made}, needing ${p.used}.` +
+        `${p.room ? ` Stored ${p.charge} of ${p.room}.` : ' A battery bridges lulls.'}</div>` +
+        (p.power
+          .filter((c) => c.n > 0)
+          .map((c) => `<div class="mr b"><span>${c.name}<small>${c.n} standing</small></span>${btn('switch', c.kind, c.on ? 'On' : 'Off')}</div>`)
+          .join('') || '<div class="note">Nothing here runs on power yet.</div>');
+    }
+    this.market.innerHTML = `<div class="mh"><b>Base</b><span>${p.coins} coins</span>${close}</div><div class="tabs">${tabs}</div>${body}`;
+  }
+
+  /** Money, power and weather, and in a settlement the charter's goals. */
+  setTown(coins: number, made: number, used: number, wind: number, rain: boolean, goals: Array<[string, boolean]>): void {
+    const sig = [coins, made, used, wind >> 3, rain, goals.map((g) => g[1])].join();
+    if (sig === this.townSig) return;
+    this.townSig = sig;
+    this.town.innerHTML =
+      `<div><b>${coins}</b> coins</div>` +
+      (made + used > 0 ? `<div class="${made < used ? 'low' : ''}">Power <b>${made}/${used}</b></div>` : '') +
+      (made > 0 ? `<div>Wind <b>${wind}</b></div>` : '') +
+      (rain ? '<div>Rain</div>' : '') +
+      (goals.length === 0 ? '' : `<div class="goal">${goals.find((g) => !g[1])?.[0] ?? 'Charter met'}</div>`);
   }
 
   setToolAvailability(available: boolean[]): void {

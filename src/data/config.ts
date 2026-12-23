@@ -22,8 +22,8 @@ export const MAX_ENTITIES = 512;
 /** 15 minutes at 30 Hz (PRD principle 3). */
 export const ROUND_TICKS = 27000;
 /** Set against crews that work: a bot team banks this in several minutes, not in one. */
-export const GOLD_TO_WIN = 40;
-export const GOLD_TO_WIN_SOLO = 20;
+export const GOLD_TO_WIN = 30;
+export const GOLD_TO_WIN_SOLO = 15;
 
 /**
  * Height of the island's ground, and of the sea, in cells from the top.
@@ -71,9 +71,9 @@ export const RESPAWN_TICKS = 90;
 export const FALL_HURT_SPEED = 262144; // 4 px/tick
 
 /** Dynamite: fuse length in ticks, blast radius in cells. */
-export const FUSE_TICKS = 100;
-export const BLAST_RADIUS = 22;
-export const BLAST_HURT_RADIUS = 34;
+export const FUSE_TICKS = 120;
+export const BLAST_RADIUS = 18;
+export const BLAST_HURT_RADIUS = 30;
 
 /** Radius of blast-proof ground around a base, in cells: enough for its whole foundation. */
 export const FLAG_RADIUS = 20;
@@ -104,9 +104,11 @@ export const HASH_PERIOD = 30;
 export const MODE = {
   GOLD: 0,
   MELEE: 1,
+  /** One team, no rivals, no clock: found a settlement and meet its charter. */
+  SETTLE: 2,
 } as const;
 
-export const MODE_NAMES = ['Gold Rush', 'Melee'];
+export const MODE_NAMES = ['Gold Rush', 'Melee', 'Settlement'];
 
 /** Kills a team needs in Melee, or the lead at the final whistle. */
 export const KILLS_TO_WIN = 12;
@@ -141,7 +143,21 @@ export const THROWN_DAMAGE = 26;
  *  high enough that four of them cost nothing. */
 export const BOT_THINK = 15;
 
-/** Workers each player starts with, the most they can have, and what hiring one costs in gold. */
+/** Workers each player starts with, the most they can have, and what hiring one costs. */
 export const CREW_START = 2;
 export const CREW_MAX = 6;
-export const HIRE_COST = 1;
+/** In coins. */
+export const HIRE_COST = 8;
+export const START_COINS = 10;
+
+export const LAB_W = 24;
+export const LAB_H = 18;
+export const PUMP_W = 14;
+export const PUMP_H = 16;
+export const BATTERY_W = 12;
+export const BATTERY_H = 12;
+/** What one battery holds, in units of one consumer for one second. */
+export const BATTERY_CHARGE = 90;
+
+export const TURBINE_W = 12;
+export const TURBINE_H = 34;

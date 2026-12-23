@@ -1,11 +1,13 @@
 import * as Fx from '../fx/fx';
-import { BOT_THINK, CLONK_H, FOUNDRY_W, GRID_H, GRID_W, MODE } from '../data/config';
+import { BLAST_HURT_RADIUS, BLAST_RADIUS, BOT_THINK, CLONK_H, GRID_H, GRID_W, HIRE_COST, MODE } from '../data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
-import { FOUNDRY_COST, canAfford } from './build';
+import { GEAR, hasGear, inStore, make } from './gear';
 import { at } from './grid';
 import { TOOL, BTN, type InputFrame } from './input';
 import { navigate } from './nav';
-import { EF, EK, teamStock, type World } from './world';
+import { hire } from './crew';
+import { SELL, costOf, countOf, drawable, lacks, openSite, placeSite, plotTrouble, SIZE, sell } from './settle';
+import { EF, EK, atHome, teamStock, type World } from './world';
 
 /**
  * Workers that find their own work.
@@ -25,11 +27,16 @@ const JOB = {
   FIGHT: 3,
   FETCH: 4,
   BUILD: 5,
+  /** Fetch from the base what a site lacks, and carry it there. */
+  DRAW: 6,
+  SUPPLY: 7,
+  /** Set a charge against a seam that no shovel moves. */
+  BLAST: 8,
 };
 
 const SIGHT = 420;
 
-/** Nearest cell of a material, by walking distance as the crow digs, or -1. */
+/** Nearest cell of a material to work at, by walking distance as the crow digs, or -1. */
 function findMaterial(w: World, cx: number, cy: number, want: number, radius: number): number {
   let best = -1;
   let bestD = radius;
@@ -43,6 +50,8 @@ function findMaterial(w: World, cx: number, cy: number, want: number, radius: nu
     if (dy >= bestD) continue;
     for (let x = x0; x <= x1; x += 3) {
       if (w.mat[y * GRID_W + x] !== want) continue;
+      // A tree is cut at the foot, by someone standing beside it.
+      if (want === MAT.WOOD && SOLID[at(w, x, y + 4)] === 0 && SOLID[at(w, x, y + 6)] === 0 && SOLID[at(w, x, y + 8)] === 0) continue;
       const d = dy + (x > cx ? x - cx : cx - x);
       if (d < bestD) {
         bestD = d;
@@ -89,50 +98,56 @@ function looseChunk(w: World, id: number, reach: number): number {
   return best;
 }
 
-function hasFoundry(w: World, team: number): boolean {
-  const e = w.ents;
-  for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.FOUNDRY && e.team[i] === team) return true;
-  return false;
-}
-
-/** Open, level ground wide enough for a foundry, nearest the base, or -1. */
-function buildSite(w: World, team: number): number {
+/** A plot for a building, nearest the base, as the cell its floor goes on, or -1. */
+function buildSite(w: World, team: number, kind: number): number {
   const flag = w.teamFlag[team];
   const bx = Fx.floor(w.ents.x[flag]);
   const by = Fx.floor(w.ents.y[flag]);
-  const hw = (FOUNDRY_W >> 1) + 1;
-  for (let off = 34; off < 200; off += 4) {
+  for (let off = 32; off < 260; off += 6) {
     for (let s = -1; s <= 1; s += 2) {
       const x = bx + off * s;
-      if (x < hw + 4 || x > GRID_W - hw - 4) continue;
-      let y = by - 40;
-      while (y < by + 60 && SOLID[at(w, x, y)] === 0) y++;
-      if (y <= by - 39 || y >= by + 60) continue;
-      let good = true;
-      for (let dx = -hw; dx <= hw && good; dx++) {
-        for (let up = 1; up <= 18; up++) if (SOLID[at(w, x + dx, y - up)] === 1) good = false;
-      }
-      let ground = 0;
-      for (let dx = -hw; dx <= hw; dx++) if (SOLID[at(w, x + dx, y)] === 1) ground++;
-      if (good && ground * 10 > hw * 14) return (y - 1) * GRID_W + x;
+      if (x < 20 || x > GRID_W - 20) continue;
+      let y = Math.max(3, by - 70);
+      while (y < by + 90 && (SOLID[at(w, x, y)] === 0 || at(w, x, y) === MAT.WOOD)) y++;
+      if (y < by + 90 && plotTrouble(w, x, y - 1, kind) === 0) return (y - 1) * GRID_W + x;
     }
   }
   return -1;
 }
 
-/** What this team is short of, as the material to go and dig. */
-function wanted(w: World, id: number, team: number): number[] {
-  const wood = teamStock(w, team, CHUNK_KIND.WOOD);
-  const coal = teamStock(w, team, CHUNK_KIND.COAL);
-  const ore = teamStock(w, team, CHUNK_KIND.ORE);
-  // Every second worker sees to supplies while there is something to build.
-  if ((id & 1) === 1) {
-    if (!hasFoundry(w, team)) {
-      if (wood < FOUNDRY_COST[0].n) return [MAT.WOOD, MAT.GOLD];
-    } else if (coal < 2) return [MAT.COAL, MAT.GOLD];
-    else if (ore < 2) return [MAT.ORE, MAT.GOLD];
+/** Which material to dig for each kind of chunk. Metal comes out of ore and coal. */
+const SOURCE = [MAT.COAL, MAT.ORE, MAT.GOLD, MAT.ORE, MAT.WOOD, MAT.LOAM, MAT.BRIM];
+
+/** What to go and dig, best first. */
+function wanted(w: World, id: number, team: number, site: number): number[] {
+  if (site >= 0) {
+    for (const c of costOf(w.ents.aux2[site])) {
+      if (lacks(w, site, c.kind) <= teamStock(w, team, c.kind)) continue;
+      if (c.kind === CHUNK_KIND.METAL && teamStock(w, team, CHUNK_KIND.ORE) >= 2) return [MAT.COAL, MAT.ORE];
+      return [SOURCE[c.kind], MAT.COAL];
+    }
   }
-  return [MAT.GOLD, MAT.ORE, MAT.COAL];
+  // Coal and wood come first: they are what charges are made of, and without
+  // charges nobody gets at the gold.
+  if (teamStock(w, team, CHUNK_KIND.BRIM) < 2 && countOf(w, team, EK.LAB) > 0) return [MAT.BRIM, MAT.COAL];
+  const coal = teamStock(w, team, CHUNK_KIND.COAL);
+  const wood = teamStock(w, team, CHUNK_KIND.WOOD);
+  if ((id & 1) === 0) return coal < wood ? [MAT.COAL, MAT.WOOD] : wood < 6 ? [MAT.WOOD, MAT.COAL] : [MAT.ORE, MAT.COAL];
+  if (teamStock(w, team, CHUNK_KIND.ORE) < 3) return [MAT.ORE, MAT.COAL];
+  return coal < 6 ? [MAT.COAL, MAT.ORE] : [MAT.ORE, MAT.WOOD];
+}
+
+/** A bot's housekeeping: sell what piles up, spend it on hands. */
+export function botTrade(w: World, p: number): void {
+  const team = w.playerTeam[p];
+  for (let k = 0; k < SELL.length; k++) {
+    const spare = teamStock(w, team, k) - 5;
+    if (SELL[k] > 0 && spare > 0) sell(w, team, k, spare);
+  }
+  if (inStore(w, team, GEAR.STICK) < 4) make(w, team, GEAR.STICK);
+  let crew = 0;
+  for (let i = 0; i < w.entCount; i++) if (w.ents.kind[i] === EK.CLONK && w.ents.player[i] === p) crew++;
+  if (crew < 4 && w.coins[team] >= HIRE_COST) hire(w, p);
 }
 
 function think(w: World, id: number, bot: boolean): void {
@@ -147,27 +162,118 @@ function think(w: World, id: number, bot: boolean): void {
     e.ordT[id] = t;
   };
 
-  if (e.carry[id] >= 0) return set(JOB.HAUL, 0, 0, -1);
+  const site = openSite(w, team);
+  if (e.carry[id] >= 0) {
+    if (site >= 0 && lacks(w, site, e.item[e.carry[id]]) > 0) return set(JOB.SUPPLY, 0, 0, site);
+    return set(JOB.HAUL, 0, 0, -1);
+  }
 
   if (bot) {
     const foe = nearestEnemy(w, id, w.mode === MODE.MELEE ? 2000 : 40);
     if (foe >= 0) return set(JOB.FIGHT, 0, 0, foe);
-    if (w.mode !== MODE.MELEE && w.playerEnt[e.player[id]] === id && canAfford(w, team, FOUNDRY_COST) && !hasFoundry(w, team)) {
-      const site = buildSite(w, team);
-      if (site >= 0) return set(JOB.BUILD, site % GRID_W, site >> 10, -1);
+    // The bot's own figure does the marking out; its crew does the carrying.
+    if (w.mode !== MODE.MELEE && site < 0 && w.playerEnt[e.player[id]] === id && w.tick > 450) {
+      const next = [EK.FOUNDRY, EK.LAB, EK.TURBINE].find((k) => countOf(w, team, k) === 0) ?? -1;
+      // Keep to a plot once chosen, or it wanders between two for ever.
+      if (next >= 0 && e.aux2[id] === JOB.BUILD && e.ordT[id] === next && plotTrouble(w, e.ordX[id], e.ordY[id], next) === 0) return;
+      const spot = next < 0 ? -1 : buildSite(w, team, next);
+      if (spot >= 0) return set(JOB.BUILD, spot % GRID_W, spot >> 10, next);
     }
   }
+  if (site >= 0 && drawable(w, team, site) >= 0) {
+    // One carrier per chunk: whoever else is already on the way counts.
+    let others = 0;
+    for (let i = 0; i < w.entCount; i++) if (i !== id && e.kind[i] === EK.CLONK && e.team[i] === team && e.aux2[i] === JOB.DRAW) others++;
+    if (others < 2) return set(JOB.DRAW, 0, 0, site);
+  }
+
+  // On the way to a seam with a charge: loose chunks can wait.
+  if (e.aux2[id] === JOB.BLAST && at(w, e.ordX[id], e.ordY[id]) === MAT.GOLD && canBlast(w, id, team)) return;
 
   const item = looseChunk(w, id, 110);
   if (item >= 0) return set(JOB.FETCH, 0, 0, item);
 
+  // Only a rival bot blasts unasked. A person's crew waits to be sent: nobody
+  // wants a hole in their settlement they did not order.
+  if (bot && (id & 1) === 0 && canBlast(w, id, team) && w.mode !== MODE.MELEE) {
+    const cell = goldToBlast(w, id, team);
+    if (cell >= 0) return set(JOB.BLAST, cell % GRID_W, cell >> 10, MAT.GOLD);
+  }
+
   // Stay with a seam until it is worked out.
   if (e.aux2[id] === JOB.MINE && at(w, e.ordX[id], e.ordY[id]) === e.ordT[id]) return;
-  for (const m of wanted(w, id, team)) {
+  for (const m of wanted(w, id, team, site)) {
     const cell = findMaterial(w, cx, cy, m, SIGHT);
-    if (cell >= 0) return set(JOB.MINE, cell % GRID_W, cell >> 10, m);
+    if (cell < 0) continue;
+    let y = cell >> 10;
+    // To a tree's foot, not up its trunk: no ladders for lumber.
+    if (m === MAT.WOOD) while (y < GRID_H - 8 && SOLID[at(w, cell % GRID_W, y + 1)] === 0) y++;
+    return set(JOB.MINE, cell % GRID_W, m === MAT.WOOD ? y - 5 : y, m);
   }
   set(JOB.NONE, 0, 0, -1);
+}
+
+/** Nearest burning charge within reach of its blast and a bit, or -1. */
+export function charge(w: World, x: number, y: number): number {
+  const e = w.ents;
+  for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] !== EK.DYNAMITE) continue;
+    if (Fx.ilen(Fx.floor(e.x[i]) - x, Fx.floor(e.y[i]) - y) < BLAST_HURT_RADIUS + 16) return i;
+  }
+  return -1;
+}
+
+/**
+ * Anyone acting on their own runs from a lit fuse. Returns true while running.
+ * Home is the direction: the one route that is sure to exist.
+ */
+export function takeCover(w: World, id: number, out: InputFrame): boolean {
+  const e = w.ents;
+  if (charge(w, Fx.floor(e.x[id]), Fx.floor(e.y[id])) < 0) return false;
+  const flag = w.teamFlag[e.team[id]];
+  if (flag < 0) return false;
+  navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+  return true;
+}
+
+/** Goes up to a seam and leaves a charge there. Returns false when it cannot be paid for. */
+export function blastAt(w: World, id: number, x: number, y: number, out: InputFrame): boolean {
+  const e = w.ents;
+  if (!hasGear(w, id, GEAR.STICK)) {
+    // Fetch one from the base first.
+    const flag = w.teamFlag[e.team[id]];
+    if (flag < 0 || inStore(w, e.team[id], GEAR.STICK) < 1) return false;
+    if (atHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]))) out.buttons |= BTN.TAKE;
+    else navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+    return true;
+  }
+  // Someone's charge is already burning there: keep clear and wait.
+  if (charge(w, x, y) >= 0) return true;
+  if (Fx.ilen(Fx.floor(e.x[id]) - x, Fx.floor(e.y[id]) - y) <= 17) {
+    out.sel = TOOL.DYNAMITE;
+    if ((e.pbtn[id] & BTN.ACTION) === 0) out.buttons |= BTN.ACTION;
+    return true;
+  }
+  navigate(w, id, x, y, true, out);
+  return true;
+}
+
+/** Whether this worker has a charge, or could go and get one. */
+function canBlast(w: World, id: number, team: number): boolean {
+  return hasGear(w, id, GEAR.STICK) || inStore(w, team, GEAR.STICK) > 0;
+}
+
+/** Nearest gold a charge would free without bringing the settlement down, or -1. */
+function goldToBlast(w: World, id: number, team: number): number {
+  const e = w.ents;
+  const cell = findMaterial(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]), MAT.GOLD, SIGHT);
+  if (cell < 0) return -1;
+  for (let i = 0; i < w.entCount; i++) {
+    const k = e.kind[i];
+    if (e.team[i] !== team || (k !== EK.FLAG && k !== EK.ELEVATOR && SIZE[k] === undefined)) continue;
+    if (Fx.ilen(Fx.floor(e.x[i]) - (cell % GRID_W), Fx.floor(e.y[i]) - (cell >> 10)) < BLAST_RADIUS + 16) return -1;
+  }
+  return cell;
 }
 
 export function botInput(w: World, player: number, out: InputFrame): InputFrame {
@@ -190,6 +296,7 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
 
   if ((w.tick + id * 5) % BOT_THINK === 0) think(w, id, w.isBot[e.player[id]] === 1);
 
+  if (takeCover(w, id, out)) return out;
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
   const job = e.aux2[id];
@@ -201,7 +308,16 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
   } else if (job === JOB.FETCH) {
     if (t >= 0 && e.kind[t] === EK.ITEM) navigate(w, id, Fx.floor(e.x[t]), Fx.floor(e.y[t]) - 2, true, out);
   } else if (job === JOB.MINE) {
-    navigate(w, id, e.ordX[id], e.ordY[id], true, out);
+    const x = e.ordX[id];
+    const y = e.ordY[id];
+    if (t === MAT.WOOD && Math.abs(x - cx) <= 9 && Math.abs(y - cy) <= 10) {
+      // Up to the trunk, then the axe, level.
+      out.ax = x === cx ? e.facing[id] * 64 : x > cx ? 64 : -64;
+      out.buttons |= BTN.ACTION;
+      if ((e.flags[id] & EF.GROUNDED) === 0) out.dy = 64;
+    } else navigate(w, id, x, y, true, out);
+  } else if (job === JOB.BLAST) {
+    blastAt(w, id, e.ordX[id], e.ordY[id], out);
   } else if (job === JOB.FIGHT) {
     if (t >= 0 && e.kind[t] === EK.CLONK) {
       const fx = Fx.floor(e.x[t]);
@@ -213,15 +329,20 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
         out.buttons |= BTN.ACTION;
       }
     }
+  } else if (job === JOB.DRAW) {
+    const flag = w.teamFlag[e.team[id]];
+    if (atHome(w, e.team[id], cx, cy)) out.buttons |= BTN.TAKE;
+    else if (flag >= 0) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+  } else if (job === JOB.SUPPLY) {
+    if (t >= 0 && e.kind[t] === EK.SITE) navigate(w, id, e.ordX[t], e.ordY[t], false, out);
   } else if (job === JOB.BUILD) {
     const x = e.ordX[id];
     const y = e.ordY[id] - (CLONK_H >> 1);
     if (Math.abs(cx - x) <= 2 && Math.abs(cy - y) <= 6) {
       if ((e.flags[id] & EF.GROUNDED) !== 0) {
-        out.sel = TOOL.FOUNDRY;
-        // A fresh press each time, or a refusal would never be retried.
-        if ((w.tick & 15) === 0) out.buttons |= BTN.ACTION;
-      }
+        // Its own hammer: marked out on the spot, no tool to choose.
+        if ((w.tick & 15) === 0) placeSite(w, id, t);
+      } else out.dy = 64;
     } else navigate(w, id, x, y, false, out);
   }
   return out;

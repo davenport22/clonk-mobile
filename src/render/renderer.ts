@@ -11,6 +11,10 @@ import { LIQUID, MAT, PALETTE } from "../data/materials";
 import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF } from "./worker";
+import { ROTOR_FRAMES } from "./objects";
+import { GEAR } from "../sim/gear";
+import { HAZARD } from "../sim/hazard";
+import { costOf, lacks, powered, raining, wind } from "../sim/settle";
 
 /** Shovel stroke: drive in, lever, pull back, lever. */
 const DIG_CYCLE = [0, 1, 2, 1];
@@ -43,6 +47,9 @@ const WHITE = [0xf4, 0xf0, 0xe8];
 const SMOKE = [0x9a, 0x92, 0x88];
 const FIRE = [0xff, 0xa8, 0x3c];
 const EMBER = [0xff, 0xe4, 0x8a];
+const BOLT_RGB = [0xe6, 0xf0, 0xff];
+/** Buildings that are one sprite standing on its floor. */
+const PLAIN: Record<number, string> = { [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery" };
 const STEAM = [0xe8, 0xec, 0xf0];
 const ACID_FUME = [0xb6, 0xe8, 0x6a];
 const BLOOD = [0xc8, 0x3c, 0x34];
@@ -172,6 +179,25 @@ export class Renderer {
           const ang = (k / 14) * Math.PI * 2;
           this.particles.spawn(x, y, Math.cos(ang) * 26, Math.sin(ang) * 26, 0.45, 2.2, tc, 0);
         }
+      } else if (type === EV.WARN) {
+        if (a === HAZARD.ROOF) this.particles.burst(x + (Math.random() - 0.5) * 16, y + 1, 5, 12, 1.1, 2, PALETTE[MAT.EARTH], 130);
+        else this.particles.burst(x, y - 4, 6, 30, 0.35, 1.8, BOLT_RGB, -60);
+      } else if (type === EV.CAVE) {
+        this.shake = Math.min(9, this.shake + 5);
+        this.particles.burst(x, y, 34, 60, 1.2, 4, PALETTE[MAT.EARTH], 160);
+        this.particles.burst(x, y + 6, 14, 26, 2.2, 10, SMOKE, 4, 1, 1);
+      } else if (type === EV.BOLT) {
+        this.shake = Math.min(9, this.shake + 6);
+        this.flash = 1;
+        this.flashX = x;
+        this.flashY = y;
+        let bx = x;
+        for (let by = y; by > y - 220; by -= 3) {
+          bx += (Math.random() - 0.5) * 7;
+          this.particles.spawn(bx, by, 0, 0, 0.35, 3.4, BOLT_RGB, 0);
+        }
+      } else if (type === EV.TRADE) {
+        this.particles.burst(x, y - 8, 10, 34, 0.8, 2.4, GOLD_RGB, 40);
       } else if (type === EV.TAKE) {
         this.particles.burst(x, y - 8, 8, 24, 0.5, 2.2, WHITE, -20);
       } else if (type === EV.STEAM) {
@@ -321,7 +347,34 @@ export class Renderer {
     }
   }
 
+  /** Rain, 0 to 1, easing in and out behind the simulation's on and off. */
+  private rain = 0;
   private glowTiles: { x: number; y: number; lava: number; fire: number }[] = [];
+
+  /** A building going up: its ghost, scaffolding, and what is still missing over it. */
+  private drawSite(w: World, i: number, x: number, y: number): void {
+    const kind = w.ents.aux2[i];
+    let need = 0;
+    let total = 0;
+    const missing: number[] = [];
+    for (const c of costOf(kind)) {
+      const left = lacks(w, i, c.kind);
+      need += left;
+      total += c.n;
+      for (let k = 0; k < left; k++) missing.push(c.kind);
+    }
+    const a = 70 + Math.round((150 * (total - need)) / Math.max(1, total));
+    const plain = PLAIN[kind];
+    if (kind === EK.FOUNDRY) this.batch.named("foundry", x, y - 4, 1, 255, 255, 255, a);
+    else if (plain) this.batch.named(plain, x, y - 1, 1, 255, 255, 255, a);
+    else if (kind === EK.TURBINE) this.batch.named("turbine", x, y - 1, 1, 255, 255, 255, a);
+    else this.batch.named("lift", x, y + 10, 1, 255, 255, 255, a);
+    const tall = kind === EK.TURBINE ? 17 : kind === EK.ELEVATOR ? 0 : 10;
+    this.batch.named(kind === EK.LAB ? "scaffold4" : plain ? "scaffold5" : `scaffold${kind}`, x, y + (kind === EK.ELEVATOR ? 2 : 0), 1);
+    missing.forEach((k, n) => {
+      this.batch.named(`item${k}`, x + (n - (missing.length - 1) / 2) * 8, y - tall - 9 + Math.sin(this.time * 3 + n) * 0.7, 1);
+    });
+  }
 
   /**
    * Soft contact shadows on the ground under every entity.
@@ -335,7 +388,7 @@ export class Renderer {
     if (!rect) return;
     for (let i = 0; i < w.entCount; i++) {
       const kind = e.kind[i];
-      if (kind === EK.NONE || kind === EK.ELEVATOR) continue;
+      if (kind === EK.NONE || kind === EK.ELEVATOR || kind >= EK.SITE) continue;
       const isLocal = i === view.localEnt && view.usePredicted;
       const x = isLocal ? view.predictX : Fx.floor(e.x[i]);
       const y = isLocal ? view.predictY : Fx.floor(e.y[i]);
@@ -348,7 +401,7 @@ export class Renderer {
         const yy = startY + d;
         if (yy < 0 || yy >= GRID_H) break;
         const mm = w.mat[yy * GRID_W + gx];
-        if (mm !== MAT.SKY && LIQUID[mm] === 0 && mm !== MAT.LEAVES && mm !== MAT.FIRE && mm !== MAT.LADDER) {
+        if (mm !== MAT.SKY && LIQUID[mm] === 0 && mm !== MAT.LEAVES && mm !== MAT.FIRE && mm !== MAT.LADDER && mm !== MAT.PROP && mm !== MAT.RAIL && mm !== MAT.GAS) {
           gy = yy;
           break;
         }
@@ -403,6 +456,7 @@ export class Renderer {
     this.time += dt;
     this.resize();
     this.particles.update(dt);
+    this.rain += ((raining(w) ? 1 : 0) - this.rain) * Math.min(1, dt * 0.8);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 22);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.4);
 
@@ -451,7 +505,7 @@ export class Renderer {
     this.terrain.sync(w);
     this.collectLights(w, focusX, focusY);
     this.post.begin(this.canvas.width, this.canvas.height);
-    this.terrain.draw(camX, camY, this.camera.viewW, this.camera.viewH, this.time, this.lights);
+    this.terrain.draw(camX, camY, this.camera.viewW, this.camera.viewH, this.time, this.lights, this.rain);
 
     this.batch.begin();
 
@@ -481,6 +535,18 @@ export class Renderer {
 
         if (kind === EK.FLAG) {
           this.batch.named(`base${e.team[i]}_${wave}`, x, y - 5, 1);
+        } else if (kind === EK.SITE) {
+          this.drawSite(w, i, x, y);
+        } else if (PLAIN[kind]) {
+          // A pump nods while it runs.
+          const nod = kind === EK.PUMP && powered(w, i) ? Math.sin(this.time * 7) * 0.5 : 0;
+          this.batch.named(PLAIN[kind], x, y - 1 + nod, 1);
+        } else if (kind === EK.TURBINE) {
+          this.batch.named("turbine", x, y - 1, 1);
+          const f = Math.floor(this.time * (2 + wind(w) * 0.16) + i) % ROTOR_FRAMES;
+          this.batch.named(`rotor${f}`, x, y - 14, 1);
+        } else if (kind === EK.SAPLING) {
+          if (e.aux[i] < 2) this.batch.named("tuft0", x, y - 2, 1);
         } else if (kind === EK.FOUNDRY) {
           this.batch.named("foundry", x, y - 4, 1);
           // Chimney smoke while it has something to smelt.
@@ -521,7 +587,7 @@ export class Renderer {
           const fuse = e.aux[i];
           const rate = fuse > FUSE_TICKS / 2 ? 6 : fuse > 20 ? 3 : 1;
           const lit = (w.tick / rate) & 1 ? 1 : 0;
-          this.batch.named(`dyn${lit}`, x, y, 1);
+          this.batch.named(`${e.item[i] === GEAR.KEG ? "keg" : "dyn"}${lit}`, x, y, 1);
           if ((w.tick & 3) === 0) {
             this.particles.spawn(
               x + 2,

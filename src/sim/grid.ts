@@ -145,6 +145,11 @@ export function updateMaterial(w: World): void {
           continue;
         }
 
+        if (m === MAT.GAS) {
+          if (rise(w, x, y, rightward)) changed = true;
+          continue;
+        }
+
         if (LIQUID[m] === 1) {
           if (flowLiquid(w, x, y, m, rightward)) changed = true;
           continue;
@@ -190,6 +195,26 @@ function swap(w: World, x0: number, y0: number, x1: number, y1: number): void {
   touch(w, x1, y1);
   markCell(w, x0, y0);
   markCell(w, x1, y1);
+}
+
+/** Gas seeps up, then along the roof, and thins out under the open sky. */
+function rise(w: World, x: number, y: number, rightward: boolean): boolean {
+  if (y < 60) {
+    setCell(w, x, y, MAT.SKY);
+    return true;
+  }
+  if (nearHeat(w, x, y)) {
+    setCell(w, x, y, MAT.FIRE);
+    return true;
+  }
+  if (roll(w, x, y, 47) < 120) return at(w, x, y - 1) === MAT.SKY;
+  const d = rightward ? 1 : -1;
+  for (const [dx, dy] of [[0, -1], [d, -1], [-d, -1]]) {
+    if (at(w, x + dx, y + dy) !== MAT.SKY) continue;
+    swap(w, x, y, x + dx, y + dy);
+    return true;
+  }
+  return false;
 }
 
 /** Loose solids drop through air and sink through any liquid. */

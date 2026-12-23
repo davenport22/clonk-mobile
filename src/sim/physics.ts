@@ -122,7 +122,7 @@ export function hasFlag(w: World, id: number, bit: number): boolean {
 }
 
 /** Simple ballistic body used by carryable chunks. */
-export function stepLooseBody(w: World, id: number, hw: number, hh: number): void {
+export function stepLooseBody(w: World, id: number, hw: number, hh: number, stepUp = 0): void {
   const e = w.ents;
   const wet = inWater(w, id);
   setFlag(w, id, EF.IN_WATER, wet);
@@ -131,7 +131,7 @@ export function stepLooseBody(w: World, id: number, hw: number, hh: number): voi
   if (e.vy[id] > maxFall) e.vy[id] = maxFall;
   e.vx[id] = Fx.mul(e.vx[id], wet ? Fx.ratio(80, 100) : Fx.ratio(94, 100));
   if (Fx.abs(e.vx[id]) < 1024) e.vx[id] = 0;
-  moveX(w, id, hw, hh, 0);
+  moveX(w, id, hw, hh, stepUp);
   const hitY = moveY(w, id, hw, hh);
   if (hitY === 1) e.vx[id] = Fx.mul(e.vx[id], Fx.ratio(50, 100));
 }

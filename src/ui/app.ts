@@ -1,3 +1,4 @@
+import { SCENARIOS } from '../sim/scenario';
 import { GOLD_TO_WIN_SOLO, MODE, MODE_NAMES } from '../data/config';
 import { Game } from '../game/loop';
 import { Relay, defaultRelayUrl } from '../net/client';
@@ -61,7 +62,7 @@ export class App {
   constructor(canvas: HTMLCanvasElement, root: HTMLElement) {
     this.canvas = canvas;
     this.root = root;
-    this.name = localStorage.getItem('undermine.name') ?? '';
+    this.name = remembered('undermine.name');
 
     this.rotate = document.createElement('div');
     this.rotate.id = 'rotate';
@@ -103,14 +104,16 @@ export class App {
         : isTouchFirst()
           ? ''
           : '<p class="muted">On a keyboard: <b>WASD</b> move, <b>mouse</b> aims, <b>click</b> digs,' +
-            ' <b>1-4</b> pick a tool, <b>G</b> throws, <b>wheel</b> zooms, <b>Tab</b> is the map,' +
+            ' <b>1-6</b> pick a tool, <b>G</b> throws, <b>wheel</b> zooms, <b>Tab</b> is the map,' +
             ' <b>F</b> is fullscreen.</p>';
     const el = this.mount(`
       <div class="card">
         <h1>Undermine</h1>
-        <div class="tag">Dig, build, sabotage. One round is a coffee break.</div>
+        <div class="tag">Dig, build, blast. Take your time.</div>
         <input id="name" placeholder="Nickname" maxlength="16" value="${escapeHtml(this.name)}" />
-        <button class="primary" id="solo">Play solo</button>
+        <button class="primary" id="settle">Play alone, in peace</button>
+        <details id="scen"><summary>Scenarios</summary>${SCENARIOS.map((c, i) => i === 0 ? '' : `<button data-s="${i}"><b>${c.name}</b><br><small>${c.blurb}</small></button>`).join('')}</details>
+        <button id="solo">Play against a rival</button>
         <button id="host">Create a room</button>
         <div class="row">
           <input id="code" placeholder="ROOM CODE" maxlength="6" value="${escapeHtml(prefillCode)}"
@@ -135,15 +138,29 @@ export class App {
 
     const persist = () => {
       this.name = nameEl.value.trim();
-      localStorage.setItem('undermine.name', this.name);
       const url = relayEl.value.trim();
-      if (url) localStorage.setItem('undermine.relay', url);
+      try {
+        localStorage.setItem('undermine.name', this.name);
+        if (url) localStorage.setItem('undermine.relay', url);
+      } catch {
+        // Storage is blocked in some embeds and private windows. Play on.
+      }
     };
 
     el.querySelector('#solo')!.addEventListener('click', () => {
       persist();
       this.startSolo();
     });
+    el.querySelector('#settle')!.addEventListener('click', () => {
+      persist();
+      this.startSolo(true);
+    });
+    el.querySelectorAll<HTMLButtonElement>('#scen [data-s]').forEach((b) =>
+      b.addEventListener('click', () => {
+        persist();
+        this.startSolo(true, Number(b.dataset.s));
+      }),
+    );
     el.querySelector('#host')!.addEventListener('click', () => {
       persist();
       void this.connectAndSend({ t: 'create', name: this.name || 'Host' }, errEl);
@@ -198,7 +215,8 @@ export class App {
       this.renderLobby();
     });
     el.querySelector('#mode')!.addEventListener('click', () => {
-      this.mode = this.mode === MODE.GOLD ? MODE.MELEE : MODE.GOLD;
+      this.mode = (this.mode + 1) % MODE_NAMES.length;
+      if (this.mode === MODE.SETTLE) this.teamCount = 1;
       this.renderLobby();
     });
     el.querySelector('#bots')!.addEventListener('click', () => {
@@ -339,19 +357,22 @@ export class App {
    * link is tap the single-player button to see what the game is. Dropping them
    * alone onto an island answers that question badly.
    */
-  private startSolo(): void {
+  private startSolo(settle = false, scenario = 0): void {
     this.relay?.close();
     this.relay = null;
     // ?seed=N replays a known island, for screenshots and bug reports.
     const fixed = Number.parseInt(new URLSearchParams(location.search).get('seed') ?? '', 10);
     this.launch({
-      seed: Number.isFinite(fixed) ? fixed : (Math.random() * 0x7fffffff) | 0,
+      seed: Number.isFinite(fixed) ? fixed : SCENARIOS[scenario].seed > 0 ? SCENARIOS[scenario].seed : (Math.random() * 0x7fffffff) | 0,
       you: 0,
-      playerCount: 4,
-      teamCount: 2,
+      // A settlement is one team alone with the land; a round has rivals.
+      playerCount: settle ? 1 : 2,
+      teamCount: settle ? 1 : 2,
       goldToWin: GOLD_TO_WIN_SOLO,
-      mode: this.mode,
-      bots: [false, true, true, true],
+      mode: settle ? MODE.SETTLE : MODE.GOLD,
+      bots: settle ? [false] : [false, true],
+      scenario,
+      hazards: !settle || SCENARIOS[scenario].hazards,
       relay: null,
       isHost: true,
       onExit: () => this.showMenu(''),
@@ -423,4 +444,13 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>
     c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;',
   );
+}
+
+/** A remembered setting, or nothing where the browser blocks storage. */
+function remembered(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
 }

@@ -10,34 +10,12 @@ import {
   LORRY_H,
   LORRY_W,
 } from '../data/config';
-import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
+import { MAT, SOLID } from '../data/materials';
+import { ELEVATOR_COST, FOUNDRY_COST, LORRY_COST, type Cost } from './costs';
 import { at, setCell } from './grid';
 import { EK, EV, addStock, pushEvent, spawn, teamStock, type World } from './world';
 
-export interface Cost {
-  kind: number;
-  n: number;
-}
-
-/**
- * The whole tech ramp, Clonk-shaped: chop wood for a foundry, mine ore and coal
- * to smelt metal, spend metal on an elevator to reach the deep gold. Dynamite
- * needs no building at all, so sabotage is available from the first minute -
- * which is the point of PRD 5.3.
- */
-export const FOUNDRY_COST: Cost[] = [{ kind: CHUNK_KIND.WOOD, n: 4 }];
-export const ELEVATOR_COST: Cost[] = [
-  { kind: CHUNK_KIND.METAL, n: 2 },
-  { kind: CHUNK_KIND.WOOD, n: 2 },
-];
-export const DYNAMITE_COST: Cost[] = [
-  { kind: CHUNK_KIND.COAL, n: 1 },
-  { kind: CHUNK_KIND.WOOD, n: 1 },
-];
-export const LORRY_COST: Cost[] = [
-  { kind: CHUNK_KIND.METAL, n: 1 },
-  { kind: CHUNK_KIND.WOOD, n: 2 },
-];
+export { DYNAMITE_COST, ELEVATOR_COST, FOUNDRY_COST, LORRY_COST, TURBINE_COST, type Cost } from './costs';
 
 export function canAfford(w: World, team: number, cost: Cost[]): boolean {
   for (let i = 0; i < cost.length; i++) {

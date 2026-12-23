@@ -10,7 +10,8 @@ import {
   RESPAWN_TICKS,
 } from '../src/data/config';
 import { CHUNK_KIND, MAT } from '../src/data/materials';
-import { DYNAMITE_COST, FOUNDRY_COST, canAfford, placeFoundry } from '../src/sim/build';
+import { GEAR, equip, giveGear, hasGear } from '../src/sim/gear';
+import { FOUNDRY_COST, placeFoundry } from '../src/sim/build';
 import { explode, hurt } from '../src/sim/explode';
 import { at, setCell } from '../src/sim/grid';
 import { BTN, TOOL, makeInput, type InputFrame } from '../src/sim/input';
@@ -107,16 +108,13 @@ describe('forest and wood', () => {
 describe('dynamite', () => {
   it('needs no building, so sabotage is available from the first minute', () => {
     const { world } = startRound({ seed: 21, playerCount: 1, teamCount: 1 });
-    expect(canAfford(world, 0, DYNAMITE_COST)).toBe(false);
-    addStock(world, 0, CHUNK_KIND.COAL, 1);
-    addStock(world, 0, CHUNK_KIND.WOOD, 1);
-    expect(canAfford(world, 0, DYNAMITE_COST)).toBe(true);
+    // The base starts with a few, before anyone has built a thing.
+    expect(world.gear[GEAR.STICK]).toBeGreaterThan(0);
+    expect(equip(world, world.playerEnt[0], GEAR.STICK)).toBe(true);
   });
 
   it('lights a fuse, then reshapes the terrain', () => {
     const { world } = startRound({ seed: 22, playerCount: 1, teamCount: 1 });
-    addStock(world, 0, CHUNK_KIND.COAL, 1);
-    addStock(world, 0, CHUNK_KIND.WOOD, 1);
     // Away from the flag: the ground under a flag is deliberately blast-proof.
     // And on bare ground, standing on it: placed in mid-air the charge lands
     // wherever it falls, which on a forested island is often a tree canopy,
@@ -136,10 +134,11 @@ describe('dynamite', () => {
       world.ents.y[me] = Fx.of(y - 7);
       break;
     }
+    giveGear(world, world.playerEnt[0], GEAR.STICK);
     run(world, 2, input({ sel: TOOL.DYNAMITE, buttons: BTN.ACTION }));
     expect(ents(world, EK.DYNAMITE)).toBe(1);
-    // Paid for.
-    expect(world.stock[CHUNK_KIND.COAL]).toBe(0);
+    // Out of the pack.
+    expect(hasGear(world, me, GEAR.STICK)).toBe(false);
 
     const skyBefore = count(world, MAT.SKY);
     run(world, FUSE_TICKS + 10, input({ sel: TOOL.DYNAMITE }));
@@ -184,6 +183,7 @@ describe('dynamite', () => {
     const { world } = startRound({ seed: 26, playerCount: 1, teamCount: 1 });
     addStock(world, 0, CHUNK_KIND.COAL, 1);
     addStock(world, 0, CHUNK_KIND.WOOD, 1);
+    giveGear(world, world.playerEnt[0], GEAR.STICK);
     run(world, 2, input({ sel: TOOL.DYNAMITE, buttons: BTN.ACTION }));
     let dyn = -1;
     for (let i = 0; i < world.entCount; i++) if (world.ents.kind[i] === EK.DYNAMITE) dyn = i;

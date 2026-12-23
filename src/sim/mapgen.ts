@@ -68,6 +68,8 @@ const LAYERS: Layer[] = [
   { m: MAT.OIL, count: 7, depth: 10 },
   { m: MAT.ACID, count: 5, depth: 18 },
   { m: MAT.LAVA, count: 14, depth: 30 },
+  { m: MAT.BRIM, count: 12, depth: 6 },
+  { m: MAT.GAS, count: 6, depth: 12 },
 ];
 
 /** Zoom order: later materials are drawn over earlier ones. */
@@ -85,6 +87,8 @@ const ZOOM: Array<[number, number]> = [
   [MAT.OIL, SMOOTH],
   [MAT.ACID, SMOOTH],
   [MAT.LAVA, SMOOTH],
+  [MAT.BRIM, ROUGH],
+  [MAT.GAS, SMOOTH],
   [MAP_TUNNEL, SMOOTH],
 ];
 
@@ -192,7 +196,7 @@ function layerPix(map: Uint8Array, x: number, y: number, m: number): void {
         if (n === MAT.WATER || n === MAP_POCKET || LIQUID[n] === 1) return;
       }
     }
-  } else if (LIQUID[m] === 1) {
+  } else if (LIQUID[m] === 1 || m === MAT.GAS) {
     // A pocket of liquid stays sealed in rock and earth until someone digs in.
     // Two cells of margin, because the zoom bulges every cell by about one.
     for (let d = -2; d <= 2; d++) {
@@ -254,6 +258,7 @@ VALUABLE[MAT.COAL] = 1;
 VALUABLE[MAT.ORE] = 1;
 VALUABLE[MAT.GOLD] = 1;
 VALUABLE[MAT.LOAM] = 1;
+VALUABLE[MAT.BRIM] = 1;
 
 const vx = new Int32Array(8);
 const vy = new Int32Array(8);

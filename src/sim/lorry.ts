@@ -5,8 +5,11 @@ import {
   LORRY_PUSH,
   LORRY_W,
 } from '../data/config';
-import { CHUNK_KIND, CHUNK_KIND_COUNT } from '../data/materials';
-import { stepLooseBody } from './physics';
+import { CHUNK_KIND, CHUNK_KIND_COUNT, MAT } from '../data/materials';
+import { elevatorAt } from './build';
+import { at } from './grid';
+import { moveY, stepLooseBody } from './physics';
+import { powered } from './settle';
 import { EF, EK, EV, addStock, atHome, despawn, lorryLoad, pushEvent, type World } from './world';
 
 export const LORRY_HW = LORRY_W >> 1;
@@ -25,9 +28,28 @@ export function stepLorry(w: World, id: number): void {
   const e = w.ents;
 
   // Heavy: it keeps rolling, but not for long.
-  e.vx[id] = Fx.mul(e.vx[id], Fx.ratio(88, 100));
+  const lx0 = Fx.floor(e.x[id]);
+  const ly0 = Fx.floor(e.y[id]);
+  const railed = onRails(w, lx0, ly0);
+  e.vx[id] = Fx.mul(e.vx[id], railed ? Fx.ratio(99, 100) : Fx.ratio(88, 100));
   if (Fx.abs(e.vx[id]) < 1200) e.vx[id] = 0;
-  stepLooseBody(w, id, LORRY_HW, LORRY_HH);
+
+  const team = e.team[id];
+  const flag = team < w.teamCount ? w.teamFlag[team] : -1;
+  const lift = elevatorAt(w, lx0, ly0);
+  if (flag >= 0 && lorryLoad(w, id) >= LORRY_CAPACITY >> 1) {
+    if (lift >= 0 && powered(w, lift) && ly0 > Fx.floor(e.y[lift]) - 2) {
+      // Half full in a powered shaft: up it goes.
+      e.vx[id] = 0;
+      e.vy[id] = -Fx.ratio(12, 10);
+      moveY(w, id, LORRY_HW - 3, LORRY_HH);
+      return;
+    }
+    // On track it finds its own way home, at a steady trundle.
+    const dx = Fx.floor(e.x[flag]) - lx0;
+    if (railed && Math.abs(dx) > 2) e.vx[id] = dx > 0 ? Fx.ratio(12, 10) : -Fx.ratio(12, 10);
+  }
+  stepLooseBody(w, id, LORRY_HW, LORRY_HH, railed ? 3 : 0);
 
   // Swallow loose chunks it is sitting on. Digging beside a parked lorry
   // therefore fills it without a single button press.
@@ -62,6 +84,12 @@ export function stepLorry(w: World, id: number): void {
       return;
     }
   }
+}
+
+/** Whether a lorry stands on track. */
+export function onRails(w: World, x: number, y: number): boolean {
+  for (let dy = 0; dy <= LORRY_HH + 2; dy++) if (at(w, x, y + dy) === MAT.RAIL) return true;
+  return false;
 }
 
 export function load(w: World, id: number, kind: number): boolean {

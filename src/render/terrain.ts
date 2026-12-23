@@ -52,6 +52,7 @@ uniform usampler2D uBg;
 uniform usampler2D uSurf;
 uniform vec3 uPalette[${MAT_COUNT}];
 uniform float uTime;
+uniform float uRain;
 uniform vec2 uGrid;
 uniform vec2 uCam;
 uniform vec2 uView;
@@ -103,14 +104,14 @@ uint matAt(ivec2 c) {
 }
 
 /** Passable to a clonk. Used by the shading that asks "is there open space". */
-bool isAir(uint m) { return m == 0u || m == 7u || m == 12u || (m >= 14u && m <= 16u) || m >= 19u; }
+bool isAir(uint m) { return m == 0u || m == 7u || m == 12u || (m >= 14u && m <= 16u) || (m >= 19u && m != 21u); }
 bool isLiquidM(uint m) { return m == 7u || (m >= 14u && m <= 16u); }
 /**
  * Empty space, as far as the eye is concerned. Only sky. Water and leaves are
  * passable but visible, so they are drawn as materials and get an antialiased
  * outline against the sky like anything else.
  */
-bool isVoid(uint m) { return m == 0u || m >= 19u; }
+bool isVoid(uint m) { return m == 0u || (m >= 19u && m != 21u); }
 bool isSoil(uint m) { return m == 1u || m == 9u || m == 6u; }
 
 /** Texture layer for a material, or -1 for the ones still drawn by hand. */
@@ -118,6 +119,7 @@ int texLayer(uint m) {
   if (m == 1u || m == 9u || m == 13u) return 0;  // earth, loose earth, loam
   if (m == 2u) return 1;                          // rock
   if (m == 3u) return 2;                          // coal
+  if (m == 21u) return 3;                         // brimstone, ore's grain in its own colour
   if (m == 4u) return 3;                          // ore
   if (m == 5u) return 4;                          // gold
   if (m == 6u) return 5;                          // sand
@@ -666,6 +668,21 @@ void main() {
     }
   }
 
+  // Timber props, track and pit gas, each over whatever is behind it.
+  if (m == 24u) {
+    float across = matAt(c - ivec2(1, 0)) != 24u ? 0.7 : matAt(c + ivec2(1, 0)) != 24u ? 1.15 : 1.0;
+    col = uPalette[24] * across * (0.8 + 0.3 * vnoise(vec2(vWorld.x * 2.0, vWorld.y * 0.3))) * mix(1.0, 0.7, smoothstep(8.0, 200.0, float(c.y) - surf));
+  }
+  if (m == 23u) {
+    float f = fract(vWorld.y);
+    if (f < 0.45) col = uPalette[23] * 1.1;
+    else if ((c.x & 3) == 0) col = vec3(0.34, 0.24, 0.15);
+  }
+  if (m == 22u) {
+    float puff = fbm(vWorld * 0.12 + vec2(uTime * 0.12, uTime * 0.2));
+    col = mix(col, uPalette[22] * 0.9, 0.22 + 0.4 * puff);
+  }
+
   // Fire is drawn over whatever is behind it: a flickering tongue, white-hot
   // at its root and red at its tips, bright enough to bloom.
   if (m == 19u) {
@@ -673,6 +690,21 @@ void main() {
     float flick = vnoise(vec2(vWorld.x * 0.6, vWorld.y * 0.35 + uTime * 9.0));
     vec3 flame = mix(vec3(1.4, 0.32, 0.06), vec3(1.7, 1.15, 0.45), flick * rootness);
     col = mix(col, flame, 0.55 + 0.45 * flick);
+  }
+
+  // Rain: the light goes grey, and streaks fall wherever there is open sky.
+  if (uRain > 0.01) {
+    float open = 1.0 - smoothstep(0.0, 30.0, float(c.y) - surf);
+    float grey = dot(col, vec3(0.3, 0.59, 0.11));
+    col = mix(col, vec3(grey) * vec3(0.72, 0.78, 0.86), 0.5 * uRain * open);
+    if (isVoid(m) && float(c.y) < surf + 2.0) {
+      vec2 r = vec2(vWorld.x + vWorld.y * 0.16, vWorld.y);
+      float lane = floor(r.x * 0.8);
+      float h = hash1(ivec2(int(lane), 91));
+      float drop = fract(r.y * 0.022 - uTime * (1.5 + h) + h * 7.0);
+      float streak = step(0.72, h) * smoothstep(0.86, 0.98, drop) * step(abs(fract(r.x * 0.8) - 0.5), 0.22);
+      col += vec3(0.30, 0.36, 0.42) * streak * uRain;
+    }
   }
 
   oColor = vec4(col, 1.0);
@@ -734,6 +766,7 @@ export class TerrainRenderer {
       'uSurf',
       'uPalette',
       'uTime',
+      'uRain',
       'uGrid',
       'uSea',
       'uLights',
@@ -862,7 +895,7 @@ export class TerrainRenderer {
       const behind = w.mat.slice();
       for (let i = 0; i < behind.length; i++) {
         const m = behind[i];
-        if (m === MAT.WOOD || m === MAT.LEAVES || m === MAT.LADDER || m === MAT.FIRE) behind[i] = MAT.SKY;
+        if (m === MAT.WOOD || m === MAT.LEAVES || m === MAT.LADDER || m === MAT.FIRE || m === MAT.PROP || m === MAT.RAIL) behind[i] = MAT.SKY;
       }
       gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
       gl.texSubImage2D(
@@ -913,6 +946,7 @@ export class TerrainRenderer {
     viewH: number,
     time: number,
     lights: Light[],
+    rain: number,
   ): void {
     const gl = this.gl;
     gl.useProgram(this.prog);
@@ -928,6 +962,7 @@ export class TerrainRenderer {
     gl.uniform2f(this.u.uCam, camX, camY);
     gl.uniform2f(this.u.uView, viewW, viewH);
     gl.uniform1f(this.u.uTime, time);
+    gl.uniform1f(this.u.uRain, rain);
 
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {

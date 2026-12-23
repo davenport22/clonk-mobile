@@ -27,7 +27,12 @@ export interface RelayHandlers {
  * WebSocket needs a server that stays running.
  */
 export function defaultRelayUrl(): string {
-  const stored = localStorage.getItem('undermine.relay');
+  let stored: string | null = null;
+  try {
+    stored = localStorage.getItem('undermine.relay');
+  } catch {
+    // Storage blocked: fall through to the built-in address.
+  }
   if (stored) return stored;
 
   const baked = import.meta.env.VITE_RELAY_URL as string | undefined;

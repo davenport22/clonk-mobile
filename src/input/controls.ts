@@ -1,7 +1,8 @@
 import { CMD } from '../sim/crew';
-import { BTN, TOOL_COUNT, makeInput, type InputFrame } from '../sim/input';
-import { RADIAL_BOX, type GameOverlay } from '../ui/gameui';
+import { BTN, makeInput, type InputFrame } from '../sim/input';
+import { RADIAL_BOX, RADIAL_STEP, TOOL_META, type GameOverlay } from '../ui/gameui';
 
+const RADIAL = TOOL_META.map((t) => t.tool);
 const STICK_RADIUS = 46;
 
 /**
@@ -189,7 +190,7 @@ export class Controls {
       this.ui.radial.style.top = `${this.radialCy - RADIAL_BOX / 2}px`;
       this.ui.radial.classList.add('on');
       this.ui.btnB.classList.add('down');
-      this.radialSel = this.frame.sel;
+      this.radialSel = Math.max(0, RADIAL.indexOf(this.frame.sel));
       this.paintRadial();
       return;
     }
@@ -256,9 +257,8 @@ export class Controls {
       if (Math.hypot(dx, dy) > 26) {
         let ang = (Math.atan2(dy, dx) * 180) / Math.PI;
         if (ang > 60) ang -= 360;
-        // Slices run from -205 deg to -70 deg, 27 deg apart.
-        const idx = Math.round((ang + 205) / 27);
-        this.radialSel = Math.max(0, Math.min(TOOL_COUNT - 1, idx));
+        const idx = Math.round((ang + 210) / RADIAL_STEP);
+        this.radialSel = Math.max(0, Math.min(RADIAL.length - 1, idx));
         this.paintRadial();
       }
     }
@@ -289,7 +289,7 @@ export class Controls {
       this.radialId = -1;
       this.ui.radial.classList.remove('on');
       this.ui.btnB.classList.remove('down');
-      this.selectTool(this.radialSel);
+      this.selectTool(RADIAL[this.radialSel]);
     }
   }
 
@@ -311,10 +311,9 @@ export class Controls {
 
   selectTool(tool: number): void {
     this.frame.sel = tool;
-    this.radialSel = tool;
+    this.radialSel = Math.max(0, RADIAL.indexOf(tool));
     this.paintRadial();
-    const label = ['DIG', 'LOAM', 'BLAST', 'BUILD', 'LIFT', 'LORRY'];
-    this.ui.btnA.textContent = label[tool] ?? 'USE';
+    this.ui.btnA.textContent = TOOL_META[this.radialSel].verb;
     this.onToolChange(tool);
   }
 
@@ -328,9 +327,9 @@ export class Controls {
     else this.keys.delete(k);
 
     if (down) {
-      if (k >= '1' && k <= '6') this.selectTool(Number(k) - 1);
-      if (k === 'q') this.selectTool((this.frame.sel + TOOL_COUNT - 1) % TOOL_COUNT);
-      if (k === 'e') this.selectTool((this.frame.sel + 1) % TOOL_COUNT);
+      if (k >= '1' && k <= '6') this.selectTool(RADIAL[Number(k) - 1]);
+      if (k === 'q') this.selectTool(RADIAL[(this.radialSel + RADIAL.length - 1) % RADIAL.length]);
+      if (k === 'e') this.selectTool(RADIAL[(this.radialSel + 1) % RADIAL.length]);
       if (k === 'tab') {
         ev.preventDefault();
         this.tacticalOn = !this.tacticalOn;
@@ -339,6 +338,8 @@ export class Controls {
       if (k === 'f') void toggleFullscreen();
       if (k === 'x') this.issue(CMD.NEXT);
       if (k === 'c') this.issue(CMD.FOLLOW);
+      if (k === 't') this.ui.togglePanel('base');
+      if (k === 'h') this.ui.togglePanel('build');
       if (k === 'b') this.issue(CMD.WORK);
       if (k === 'v') this.issue(CMD.STOP);
       if (k === 'r') this.issue(CMD.HIRE);

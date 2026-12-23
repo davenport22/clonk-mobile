@@ -229,7 +229,10 @@ function sidestep(w: World, cx: number, cy: number, dir: number): number {
 function bites(w: World, cx: number, cy: number, dx: number, dy: number): boolean {
   const ox = cx + dx * HW;
   const oy = cy + dy * HH;
-  for (let r = 1; r <= REACH; r++) if (DIGGABLE[at(w, ox + dx * r, oy + dy * r)] === 1) return true;
+  for (let r = 1; r <= REACH; r++) {
+    const m = at(w, ox + dx * r, oy + dy * r);
+    if (m !== MAT.WOOD && DIGGABLE[m] === 1) return true;
+  }
   return false;
 }
 
@@ -337,7 +340,7 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
     // Wedged, perhaps on a lip a cell high: dig at whatever is in reach.
     out.dx = sx * 64;
     if (up) out.dy = -64;
-    if ((w.tick & 7) === 0) out.buttons |= BTN.JUMP;
+    if ((w.tick & 31) === 0) out.buttons |= BTN.JUMP;
     if (
       swingAt(w, cx, cy, sx, up ? -1 : 0, out) || swingAt(w, cx, cy, sx, 0, out) ||
       swingAt(w, cx, cy, sx, 1, out) || swingAt(w, cx, cy, -sx, 1, out)
@@ -361,8 +364,10 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
 
   if (up && (out.buttons & BTN.LADDER) !== 0) return;
   if (up) {
-    // A new press every few ticks is a new jump; in between, hold on and climb.
-    if ((e.flags[id] & EF.GROUNDED) !== 0 && (w.tick & 7) === 0) out.buttons |= BTN.JUMP;
+    // Climbing does it in most places. The odd jump is for a ledge out of
+    // reach, seldom enough that a crew at work does not look like popcorn.
+    // Never at a wall: that is climbed, and a leap only overshoots.
+    if ((e.flags[id] & EF.GROUNDED) !== 0 && (w.tick & 31) === 0 && wallSide(w, cx, cy) === 0) out.buttons |= BTN.JUMP;
     if (roofed(w, cx, cy)) {
       const side = sx !== 0 ? sx : e.facing[id];
       if (
@@ -382,7 +387,6 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
       if (swingAt(w, cx, cy, sx, 0, out) || swingAt(w, cx, cy, sx, -1, out) || swingAt(w, cx, cy, sx, 1, out)) return;
       // Bedrock or a building in the way: over the top.
       out.dy = -64;
-      if ((w.tick & 7) === 0) out.buttons |= BTN.JUMP;
     }
   }
   if (down) {

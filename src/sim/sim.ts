@@ -3,7 +3,6 @@ import {
   CREW_START,
   FOUNDRY_PERIOD,
   GOLD_TO_WIN,
-  HIRE_COST,
   HUT_H,
   KILLS_TO_WIN,
   MAX_PLAYERS,
@@ -11,11 +10,15 @@ import {
   ROUND_TICKS,
 } from '../data/config';
 import { CHUNK_KIND } from '../data/materials';
-import { botInput, botWorkerInput } from './bot';
-import { addWorker, applyCommand, crewOf, hire } from './crew';
+import { botInput, botTrade, botWorkerInput } from './bot';
+import { addWorker, applyCommand } from './crew';
 import { HH, resetClonk, stepClonk, stepItem } from './clonk';
 import { explode } from './explode';
 import { stepLorry } from './lorry';
+import { YIELD_RADIUS } from './gear';
+import { stepHazard, stepHazards } from './hazard';
+import { goalsMet, setUp } from './scenario';
+import { powered, stepPump, stepSapling, stepWorld } from './settle';
 import { stepTree } from './tree';
 import { generate, type Spawn } from './gen';
 import { markAllChunks, updateMaterial } from './grid';
@@ -34,6 +37,9 @@ export interface RoundOpts {
   killsToWin?: number;
   /** Player slots the simulation drives itself. */
   bots?: boolean[];
+  /** Index into SCENARIOS, and whether dangers are on. Rounds against others have them. */
+  scenario?: number;
+  hazards?: boolean;
 }
 
 export interface RoundInfo {
@@ -79,18 +85,18 @@ export function startRound(opts: RoundOpts): RoundInfo {
     w.ents.y[id] = Fx.of(sp.y - HH - 2);
     resetClonk(w, id);
     // The rest of the starting crew, standing beside the first.
-    for (let k = 1; k < CREW_START; k++) {
+    for (let k = 1; k < (w.mode === MODE.SETTLE ? 1 : CREW_START); k++) {
       addWorker(w, p, sp.x + off + k * 6 * (k & 1 ? 1 : -1), sp.y - HH - 2);
     }
   }
 
+  setUp(w, opts.scenario ?? 0, opts.hazards ?? w.mode !== MODE.SETTLE);
   markAllChunks(w);
   return { world: w, spawns: gen.spawns };
 }
 
 /** Scratch frame for workers that compute their own input. Rewritten before every use. */
 const crewFrame = makeInput();
-const crewIds: number[] = [];
 
 /** Advances the world by exactly one tick. The only mutator of world state. */
 export function tickWorld(w: World, inputs: InputFrame[]): void {
@@ -109,8 +115,7 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
   if (w.phase === 0) {
     for (let p = 0; p < w.playerCount; p++) {
       if (w.isBot[p] === 0) applyCommand(w, p, w.frames[p]);
-      // A bot makes good its losses, and otherwise saves its gold.
-      else if ((w.tick + p * 40) % 300 === 0 && w.gold[w.playerTeam[p]] >= HIRE_COST && crewOf(w, p, crewIds) < CREW_START) hire(w, p);
+      else if ((w.tick + p * 40) % 300 === 0 && w.phase === 0) botTrade(w, p);
     }
     // Every worker, lowest id first: the steered one takes its player's frame,
     // the rest compute their own from their orders (or, for a bot's crew,
@@ -130,9 +135,14 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
       else if (e.kind[i] === EK.DYNAMITE) stepDynamite(w, i);
       else if (e.kind[i] === EK.LORRY) stepLorry(w, i);
       else if (e.kind[i] === EK.TREE) stepTree(w, i);
+      else if (e.kind[i] === EK.SAPLING) stepSapling(w, i);
+      else if (e.kind[i] === EK.PUMP) stepPump(w, i);
+      else if (e.kind[i] === EK.HAZARD) stepHazard(w, i);
     }
 
     respawnPlayers(w);
+    stepWorld(w);
+    stepHazards(w);
   }
 
   updateMaterial(w);
@@ -156,8 +166,9 @@ function stepDynamite(w: World, id: number): void {
   const x = Fx.floor(e.x[id]);
   const y = Fx.floor(e.y[id]);
   const team = e.team[id];
+  const r = YIELD_RADIUS[e.item[id]];
   despawn(w, id);
-  explode(w, x, y, team);
+  explode(w, x, y, team, r);
 }
 
 /**
@@ -190,7 +201,7 @@ function respawnPlayers(w: World): void {
 function stepFoundry(w: World, id: number): void {
   const e = w.ents;
   e.timer[id]++;
-  if (e.timer[id] < FOUNDRY_PERIOD) return;
+  if (e.timer[id] < (powered(w, id) ? FOUNDRY_PERIOD : FOUNDRY_PERIOD * 4)) return;
   e.timer[id] = 0;
   const team = e.team[id];
   if (teamStock(w, team, CHUNK_KIND.ORE) < 1 || teamStock(w, team, CHUNK_KIND.COAL) < 1) return;
@@ -208,6 +219,10 @@ function stepFoundry(w: World, id: number): void {
  * 3), and a draw is a better outcome than an open-ended one.
  */
 function checkRoundEnd(w: World): void {
+  if (w.mode === MODE.SETTLE) {
+    if (w.tick % 30 === 0 && goalsMet(w, 0).every(Boolean)) endRound(w, 0);
+    return;
+  }
   const score = w.mode === MODE.MELEE ? w.kills : w.gold;
   const target = w.mode === MODE.MELEE ? w.killsToWin : w.goldToWin;
 

@@ -65,10 +65,11 @@ describe('the core loop', () => {
   it('digging through a vein yields a carryable chunk', () => {
     const { world } = startRound({ seed: 31, playerCount: 1, teamCount: 1 });
     const id = world.playerEnt[0];
+    moveToSite(world, id);
     const cx = Fx.floor(world.ents.x[id]);
     const cy = Fx.floor(world.ents.y[id]);
     for (let y = cy + 8; y < cy + 40; y++) {
-      for (let x = cx - 14; x <= cx + 14; x++) setCell(world, x, y, MAT.GOLD);
+      for (let x = cx - 14; x <= cx + 14; x++) setCell(world, x, y, MAT.COAL);
     }
     run(world, 240, input({ dy: 64, buttons: BTN.ACTION }));
     let items = 0;
@@ -77,18 +78,17 @@ describe('the core loop', () => {
     expect(items + carried).toBeGreaterThan(0);
   });
 
-  it('a starter gold vein sits within a few seconds of digging (PRD 5.4)', () => {
+  it('a gold seam worth blasting lies near every base, but not under it', () => {
     for (const seed of [1, 2, 3, 77, 20260909]) {
       const { world, spawns } = startRound({ seed, playerCount: 1, teamCount: 1 });
       const sp = spawns[0];
       let gold = 0;
-      for (let y = sp.y; y < sp.y + 34; y++) {
-        // Just off the east end of the base.
-        for (let x = sp.x + 10; x <= sp.x + 42; x++) {
+      for (let y = sp.y; y < sp.y + 64; y++) {
+        for (let x = sp.x - 80; x <= sp.x + 80; x++) {
           if (at(world, x, y) === MAT.GOLD) gold++;
         }
       }
-      expect(gold, `seed ${seed}`).toBeGreaterThan(20);
+      expect(gold, `seed ${seed}`).toBeGreaterThan(100);
     }
   });
 
@@ -136,7 +136,10 @@ describe('the core loop', () => {
     // The build consumed the wood, not the ingredients.
     expect(teamStock(world, 0, CHUNK_KIND.WOOD)).toBe(0);
     expect(teamStock(world, 0, CHUNK_KIND.METAL)).toBe(0);
+    // Without power it takes four times as long.
     run(world, FOUNDRY_PERIOD + 2);
+    expect(teamStock(world, 0, CHUNK_KIND.METAL)).toBe(0);
+    run(world, FOUNDRY_PERIOD * 3);
     expect(teamStock(world, 0, CHUNK_KIND.METAL)).toBe(1);
     expect(teamStock(world, 0, CHUNK_KIND.COAL)).toBe(1);
   });

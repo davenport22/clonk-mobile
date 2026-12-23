@@ -1,6 +1,6 @@
 import { CHUNK_COUNT, GRID_H, GRID_W, MAX_ENTITIES, MAX_PLAYERS, MAX_TEAMS } from '../data/config';
 import { CHUNK_KIND_COUNT } from '../data/materials';
-import { createWorld, type World } from './world';
+import { createWorld, type World, settlementState } from './world';
 
 const MAGIC = 0x554e4431; // "UND1"
 
@@ -26,7 +26,8 @@ export function serialize(w: World): Uint8Array {
 
   const scalarBytes = 80;
   const arrays =
-    MAX_TEAMS * 4 + // gold
+    settlementState(w).reduce((n, a) => n + a.byteLength, 0) +
+    MAX_TEAMS * 8 + // gold, coins
     MAX_TEAMS * CHUNK_KIND_COUNT * 4 + // stock
     CHUNK_KIND_COUNT * 4 + // digRemainder
     MAX_TEAMS * 4 + // teamFlag
@@ -79,6 +80,8 @@ export function serialize(w: World): Uint8Array {
   };
 
   wi(w.gold, 4, true);
+  wi(w.coins, 4, true);
+  for (const a of settlementState(w)) wi(a, a.BYTES_PER_ELEMENT as 1 | 4, false);
   wi(w.kills, 4, true);
   wi(w.lorryStore, 4, true);
   wi(w.isBot, 1, false);
@@ -190,6 +193,8 @@ export function deserialize(data: Uint8Array): World {
   };
 
   ri(w.gold, 4, true);
+  ri(w.coins, 4, true);
+  for (const a of settlementState(w)) ri(a, a.BYTES_PER_ELEMENT as 1 | 4, false);
   ri(w.kills, 4, true);
   ri(w.lorryStore, 4, true);
   ri(w.isBot, 1, false);

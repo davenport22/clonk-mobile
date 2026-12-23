@@ -8,6 +8,7 @@ import {
   MAX_ENTITIES,
   MAX_PLAYERS,
   MAX_TEAMS,
+  START_COINS,
 } from '../data/config';
 import { CHUNK_KIND_COUNT } from '../data/materials';
 import { makeInput, type InputFrame } from './input';
@@ -23,6 +24,16 @@ export const EK = {
   DYNAMITE: 6,
   LORRY: 7,
   TREE: 8,
+  /** A building marked out and waiting for material; aux2 is what it will be. */
+  SITE: 9,
+  TURBINE: 10,
+  SAPLING: 11,
+  /** The powder house, where charges are made. */
+  LAB: 12,
+  PUMP: 13,
+  BATTERY: 14,
+  /** Something about to happen: aux is what, timer how long until. */
+  HAZARD: 15,
 } as const;
 
 export const EF = {
@@ -68,6 +79,12 @@ export const EV = {
   TAKE: 23,
   /** A player sent crew to a spot. */
   ORDER: 24,
+  /** Something was bought or sold at a base. */
+  TRADE: 25,
+  /** A danger announcing itself. */
+  WARN: 26,
+  CAVE: 27,
+  BOLT: 28,
 };
 
 export interface Entities {
@@ -140,6 +157,20 @@ export interface World {
   teamFlag: Int32Array;
   stock: Int32Array;
   gold: Int32Array;
+  /** Money per team, from selling goods. */
+  coins: Int32Array;
+  /** Four places per entity, a GEAR each (gear.ts). */
+  pack: Uint8Array;
+  /** Gear in each base's store, and on order. */
+  gear: Int32Array;
+  queue: Int32Array;
+  /** Progress of the piece being made, per team. */
+  bench: Int32Array;
+  /** Power saved up per team, and which kinds of building are switched off, as bits. */
+  charge: Int32Array;
+  off: Int32Array;
+  /** Whether dangers are on, and which scenario this is. */
+  meta: Uint8Array;
   /** Kills per team, which is the score in Melee. */
   kills: Int32Array;
   /** One of MODE. Decides what ends the round. */
@@ -227,6 +258,14 @@ export function createWorld(seed: number, playerCount: number, teamCount: number
     teamFlag: new Int32Array(MAX_TEAMS).fill(-1),
     stock: new Int32Array(MAX_TEAMS * CHUNK_KIND_COUNT),
     gold: new Int32Array(MAX_TEAMS),
+    pack: new Uint8Array(MAX_ENTITIES * 4),
+    gear: new Int32Array(MAX_TEAMS * 7),
+    queue: new Int32Array(MAX_TEAMS * 7),
+    bench: new Int32Array(MAX_TEAMS),
+    charge: new Int32Array(MAX_TEAMS),
+    off: new Int32Array(MAX_TEAMS),
+    meta: new Uint8Array(2),
+    coins: new Int32Array(MAX_TEAMS).fill(START_COINS),
     kills: new Int32Array(MAX_TEAMS),
     mode: 0,
     killsToWin: 12,
@@ -274,6 +313,7 @@ export function spawn(w: World, kind: number): number {
       e.ordY[i] = 0;
       e.ordT[i] = -1;
       e.nav[i] = 0;
+      for (let k = 0; k < 4; k++) w.pack[i * 4 + k] = 0;
       e.mark[i] = 0;
       e.stall[i] = 0;
       e.pbtn[i] = 0;
@@ -329,4 +369,9 @@ export function lorryLoad(w: World, id: number): number {
   let n = 0;
   for (let k = 0; k < CHUNK_KIND_COUNT; k++) n += w.lorryStore[id * CHUNK_KIND_COUNT + k];
   return n;
+}
+
+/** Settlement state kept outside the entities, for the snapshot and the hash to walk through alike. */
+export function settlementState(w: World): Array<Int32Array | Uint8Array> {
+  return [w.pack, w.gear, w.queue, w.bench, w.charge, w.off, w.meta];
 }

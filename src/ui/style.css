@@ -636,3 +636,79 @@ body.using-mouse #rotate {
   white-space: nowrap;
 }
 .crewbtn.no { opacity: 0.4; }
+
+/* --- town: money, power, weather, charter ---------------------------------- */
+#town {
+  position: absolute;
+  left: calc(10px + env(safe-area-inset-left));
+  top: calc(94px + env(safe-area-inset-top));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  font-size: 12px;
+  color: #f2ead8;
+  pointer-events: none;
+}
+#town > div { padding: 2px 8px; border-radius: 7px; background: rgba(20, 17, 14, 0.62); }
+#town .low { background: rgba(140, 40, 30, 0.8); }
+#market {
+  position: absolute;
+  z-index: 40;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: none;
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(24, 20, 16, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f2ead8;
+  font-size: 14px;
+  pointer-events: auto;
+}
+#market.show { display: block; }
+.mh, .mr { display: grid; align-items: center; gap: 6px; margin-bottom: 5px; }
+.mh { grid-template-columns: 1fr auto 70px; }
+.mr { grid-template-columns: 1fr 28px 78px 48px 78px; }
+.mb { min-height: 36px; display: grid; place-items: center; border-radius: 8px; background: #4a3b2a; font-weight: 600; font-size: 13px; cursor: pointer; }
+.mb.no { opacity: 0.35; }
+@media (max-height: 420px) { .mb { min-height: 32px; } #market { font-size: 13px; } }
+
+#crew.alone #crewCall, #crew.alone #crewWork { display: none; }
+/* Low and out of the way: the middle of the screen is where the player is. */
+#hint {
+  top: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: min(340px, 44%);
+  font-size: 13px;
+  padding: 7px 12px;
+  border-radius: 12px;
+}
+.using-mouse #hint { bottom: 74px; max-width: 460px; }
+
+/* --- pack, panels, scenarios ------------------------------------------------ */
+#pack { display: flex; gap: 3px; }
+#pack span { width: 24px; height: 30px; display: grid; place-items: center; border-radius: 6px; background: #241f1a; border: 1px solid #ffffff1c; font-size: 13px; }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+.mb.tab { background: #2c241b; }
+.mb.tab.on { background: #c8743c; color: #1a120b; }
+.mr.b { grid-template-columns: 1fr auto 84px; }
+.mr.b > span + .mb { grid-column: 3; }
+.mr small { display: block; opacity: 0.7; font-size: 11px; }
+.note { font-size: 12px; opacity: 0.85; margin: 2px 0 8px; }
+.packrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+.mb.slot { font-size: 18px; }
+#scen { margin: 8px 0; }
+#scen summary { padding: 10px; cursor: pointer; text-align: center; }
+#scen button { text-align: left; }
+#scen small { opacity: 0.75; font-weight: 400; }
+
+#market .mh { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 6px; padding: 10px; background: #18140f; }
+/* Clear of the pack, which now fills the bottom left. */
+#hint { bottom: calc(64px + env(safe-area-inset-bottom)); }
+.using-mouse #hint { bottom: 96px; }

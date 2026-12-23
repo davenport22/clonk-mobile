@@ -23,9 +23,15 @@ export const MAT = {
   FIRE: 19,
   /** Not solid: a body passes through it and can climb it. */
   LADDER: 20,
+  /** The mineral charges are made of. */
+  BRIM: 21,
+  /** Pit gas: no air to breathe, rises, and goes up at a spark. */
+  GAS: 22,
+  RAIL: 23,
+  PROP: 24,
 } as const;
 
-export const MAT_COUNT = 21;
+export const MAT_COUNT = 25;
 
 /** Carryable chunk kinds. Index into team stock arrays. */
 export const CHUNK_KIND = {
@@ -35,12 +41,13 @@ export const CHUNK_KIND = {
   METAL: 3,
   WOOD: 4,
   LOAM: 5,
+  BRIM: 6,
 } as const;
 
-export const CHUNK_KIND_COUNT = 6;
+export const CHUNK_KIND_COUNT = 7;
 
-export const CHUNK_NAMES = ['Coal', 'Ore', 'Gold', 'Metal', 'Wood', 'Loam'];
-export const CHUNK_SHORT = ['Co', 'Or', 'Au', 'Me', 'Wd', 'Lo'];
+export const CHUNK_NAMES = ['Coal', 'Ore', 'Gold', 'Metal', 'Wood', 'Loam', 'Brimstone'];
+export const CHUNK_SHORT = ['Co', 'Or', 'Au', 'Me', 'Wd', 'Lo', 'Br'];
 
 /**
  * Valuable cells that must be removed before one carryable chunk drops, per
@@ -48,7 +55,7 @@ export const CHUNK_SHORT = ['Co', 'Or', 'Au', 'Me', 'Wd', 'Lo'];
  * through a vein yields one or two chunks, not a stream of them. Rock yields
  * nothing: it is an obstacle, not a resource. Metal is never dug, only smelted.
  */
-export const CELLS_PER_ITEM = [60, 60, 40, 0, 45, 50];
+export const CELLS_PER_ITEM = [60, 60, 45, 0, 45, 50, 50];
 
 function table(values: readonly number[]): Uint8Array {
   const a = new Uint8Array(MAT_COUNT);
@@ -57,8 +64,10 @@ function table(values: readonly number[]): Uint8Array {
 }
 
 //                         sky ea rk co or go sa wa gr el st wd lv lm la ac oi ic sn fi
-export const SOLID = table([0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0]);
-export const DIGGABLE = table([0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0]);
+/** Trunks are scenery one walks past, so wood is not solid. */
+export const SOLID = table([0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0]);
+/** What a shovel moves. Gold sits too hard in the rock: it has to be blasted. */
+export const DIGGABLE = table([0, 1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0]);
 /** Snow is packed, not powder: it holds a slope and melts rather than sliding. */
 export const FALLS = table([0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 export const LIQUID = table([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0]);
@@ -77,13 +86,13 @@ export const VISCOSITY = table([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 4, 1, 
  * Flammability: the chance, out of 256 per tick, that fire next to the cell
  * catches it. Zero means it never burns.
  */
-export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 14, 70, 0, 0, 0, 160, 0, 0, 0, 20]);
+export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 14, 70, 0, 0, 0, 160, 0, 0, 0, 20, 6, 255, 0, 10]);
 /** Eaten by acid, as a chance out of 256 per tick of contact. */
 export const DISSOLVES = table([0, 26, 4, 10, 6, 0, 40, 0, 0, 40, 8, 22, 60, 30, 0, 0, 0, 30, 60, 0]);
 /** Melts to water next to lava or fire. */
 export const MELTS = table([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
 /** Dig work units per cell. Higher is slower. */
-export const DIG_COST = table([0, 2, 6, 3, 4, 4, 1, 0, 0, 1, 0, 3, 1, 2, 0, 0, 0, 4, 1, 0]);
+export const DIG_COST = table([0, 2, 6, 3, 4, 4, 1, 0, 0, 1, 0, 3, 1, 2, 0, 0, 0, 4, 1, 0, 0, 4, 0, 0, 0]);
 /** Survives an explosion. Bedrock only, so the world always has a floor. */
 export const BLAST_PROOF = table([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 /** Glows on its own. The renderer skips the darkness and blooms it. */
@@ -91,7 +100,7 @@ export const EMISSIVE = table([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0
 
 /** Chunk kind yielded when a cell is dug out, or 255 for nothing. */
 //                         sky  ea   rk   co ore gld  sa   wa   gr   el   st  wd   lv  lm  la   ac   oi   ic   sn   fi
-export const YIELD = table([255, 255, 255, 0, 1, 2, 255, 255, 255, 255, 255, 4, 255, 5, 255, 255, 255, 255, 255, 255, 255]);
+export const YIELD = table([255, 255, 255, 0, 1, 2, 255, 255, 255, 255, 255, 4, 255, 5, 255, 255, 255, 255, 255, 255, 255, 6, 255, 255, 255]);
 
 /**
  * Material colours.
@@ -125,4 +134,8 @@ export const PALETTE: readonly number[][] = [
   [0xf2, 0xf5, 0xfa], // snow
   [0xff, 0xa8, 0x30], // fire
   [0xa8, 0x7a, 0x46], // ladder
+  [0xb9, 0xa8, 0x3a], // brimstone
+  [0x9a, 0xa8, 0x60], // gas
+  [0x9a, 0xa0, 0xa8], // rail
+  [0x8e, 0x64, 0x38], // prop
 ];

@@ -1,11 +1,14 @@
 import * as Fx from '../fx/fx';
 import { CREW_MAX, HIRE_COST } from '../data/config';
-import { DIGGABLE } from '../data/materials';
+import { DIGGABLE, MAT } from '../data/materials';
 import { HH, resetClonk } from './clonk';
 import { at } from './grid';
 import { TOOL, type InputFrame } from './input';
-import { botWorkerInput } from './bot';
+import { blastAt, botWorkerInput, charge, takeCover } from './bot';
 import { navigate } from './nav';
+import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
+import { equip, make, stow } from './gear';
+import { placeLorry } from './build';
 import { EF, EK, EV, pushEvent, spawn, type World } from './world';
 
 /**
@@ -31,6 +34,8 @@ export const ORDER = {
   FOLLOW: 4,
   /** Look for work alone: dig, gather, fell trees, bring it home. */
   WORK: 5,
+  /** Blast a seam the shovel cannot move, then gather what it gave. */
+  BLAST: 6,
 };
 
 export const CMD = {
@@ -51,6 +56,16 @@ export const CMD = {
   TAKE: 7,
   /** The selection looks for work on its own. */
   WORK: 8,
+  /** Trade cy chunks of kind cx at the base. */
+  SELL: 9,
+  BUY: 10,
+  /** Mark out a building of kind cx where the steered worker stands. */
+  MARK: 11,
+  /** Make gear, pack it, put it back (gear.ts), switch a kind of building on or off. */
+  MAKE: 12,
+  EQUIP: 13,
+  STOW: 14,
+  SWITCH: 15,
 };
 
 /** Fills out with the player's workers, lowest entity id first, and returns how many. */
@@ -102,6 +117,38 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     w.crewSel[p] = f.cx & 0xff;
     return;
   }
+  if (f.cmd === CMD.SELL || f.cmd === CMD.BUY) {
+    const ok = (f.cmd === CMD.SELL ? sell : buy)(w, w.playerTeam[p], f.cx, f.cy);
+    if (!ok && lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), 0, 0);
+    return;
+  }
+  if (f.cmd === CMD.MARK) {
+    if (lead < 0) return;
+    if (f.cx === EK.LORRY) {
+      placeLorry(w, lead);
+      return;
+    }
+    if (!BUILDINGS.includes(f.cx) || !placeSite(w, lead, f.cx)) return;
+    // Whoever has nothing to do takes it as theirs.
+    for (const id of scratch) if (id !== lead && e.order[id] === ORDER.IDLE) e.order[id] = ORDER.WORK;
+    return;
+  }
+  if (f.cmd === CMD.MAKE) {
+    if (!make(w, w.playerTeam[p], f.cx) && lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), 0, 0);
+    return;
+  }
+  if (f.cmd === CMD.EQUIP) {
+    equip(w, lead, f.cx);
+    return;
+  }
+  if (f.cmd === CMD.STOW) {
+    stow(w, lead, f.cx);
+    return;
+  }
+  if (f.cmd === CMD.SWITCH) {
+    if (CONSUMERS.includes(f.cx)) w.off[w.playerTeam[p]] ^= 1 << f.cx;
+    return;
+  }
   if (f.cmd === CMD.HIRE) {
     hire(w, p);
     return;
@@ -111,13 +158,17 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     const ty = Fx.clamp(f.cy, 0, 511);
     const item = f.cmd === CMD.ORDER ? itemNear(w, tx, ty, 10) : -1;
     const m = at(w, tx, ty);
+    let sent = false;
+    // Pointing at a building site means: get it built.
+    const site = f.cmd === CMD.ORDER ? openSite(w, w.playerTeam[p]) : -1;
+    const build = site >= 0 && Math.abs(e.ordX[site] - tx) < 16 && Math.abs(e.ordY[site] - ty) < 24;
     for (let k = 0; k < n; k++) {
       const id = scratch[k];
       if (!selected(w, p, k, id)) continue;
       e.ordT[id] = -1;
       if (f.cmd === CMD.STOP) {
         e.order[id] = ORDER.IDLE;
-      } else if (f.cmd === CMD.WORK) {
+      } else if (f.cmd === CMD.WORK || build) {
         e.order[id] = ORDER.WORK;
         e.aux2[id] = 0;
       } else if (f.cmd === CMD.FOLLOW) {
@@ -125,6 +176,10 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
       } else if (item >= 0) {
         e.order[id] = ORDER.HAUL;
         e.ordT[id] = item;
+      } else if (m === MAT.GOLD) {
+        // One charge at a time, set by one worker.
+        e.order[id] = sent ? ORDER.IDLE : ORDER.BLAST;
+        sent = true;
       } else if (DIGGABLE[m] === 1) {
         e.order[id] = ORDER.DIG;
       } else {
@@ -137,18 +192,18 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
   }
 }
 
-/** Hires a worker at the team's base, for gold, up to the crew limit. */
+/** Hires a worker at the team's base, for coins, up to the crew limit. */
 export function hire(w: World, p: number): boolean {
   const team = w.playerTeam[p];
   const flag = w.teamFlag[team];
   if (flag < 0) return false;
-  if (crewOf(w, p, scratch) >= CREW_MAX || w.gold[team] < HIRE_COST) {
+  if (crewOf(w, p, scratch) >= CREW_MAX || w.coins[team] < HIRE_COST) {
     pushEvent(w, EV.DENY, Fx.floor(w.ents.x[flag]), Fx.floor(w.ents.y[flag]), 0, team);
     return false;
   }
   const id = addWorker(w, p, Fx.floor(w.ents.x[flag]), Fx.floor(w.ents.y[flag]) - 2);
   if (id < 0) return false;
-  w.gold[team] -= HIRE_COST;
+  w.coins[team] -= HIRE_COST;
   pushEvent(w, EV.SPAWN, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]), team, p);
   return true;
 }
@@ -206,6 +261,24 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
   const order = e.order[id];
 
   if (order === ORDER.WORK) return botWorkerInput(w, id, out);
+  if (takeCover(w, id, out)) {
+    if (order === ORDER.BLAST) e.ordT[id] = 1;
+    return out;
+  }
+
+  if (order === ORDER.BLAST) {
+    // The charge has gone off: bring in what it shook loose.
+    if (e.ordT[id] === 1) {
+      // Out of reach of the blast is not the same as over.
+      if (charge(w, e.ordX[id], e.ordY[id]) >= 0) return out;
+      e.order[id] = ORDER.HAUL;
+      e.ordT[id] = -1;
+    } else if (!blastAt(w, id, e.ordX[id], e.ordY[id], out)) {
+      e.order[id] = ORDER.IDLE;
+      pushEvent(w, EV.DENY, cx, cy, 5, 0);
+    }
+    return out;
+  }
 
   if (order === ORDER.FOLLOW) {
     const lead = p >= 0 ? w.playerEnt[p] : -1;
