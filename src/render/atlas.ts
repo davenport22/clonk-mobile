@@ -111,7 +111,36 @@ function drawTuft(g: CanvasRenderingContext2D, ox: number, oy: number, variant: 
 }
 
 
+let built: Atlas | null = null;
+
+/** The atlas, drawn once: the menu borrows its sprites before a game needs them. */
 export function buildAtlas(): Atlas {
+  built ??= drawAtlas();
+  return built;
+}
+
+const urls = new Map<string, string>();
+
+/** A sprite as an image for the interface, so icons and world show the same thing. */
+export function spriteUrl(name: string): string {
+  const known = urls.get(name);
+  if (known !== undefined) return known;
+  const { canvas, sprites } = buildAtlas();
+  const r = sprites[name];
+  let url = '';
+  if (r) {
+    const c = document.createElement('canvas');
+    // A little margin, because the outline is stamped just outside the rect.
+    c.width = r.w + 6;
+    c.height = r.h + 6;
+    c.getContext('2d')!.drawImage(canvas, r.x - 3, r.y - 3, r.w + 6, r.h + 6, 0, 0, r.w + 6, r.h + 6);
+    url = c.toDataURL();
+  }
+  urls.set(name, url);
+  return url;
+}
+
+function drawAtlas(): Atlas {
   const canvas = document.createElement('canvas');
   canvas.width = ATLAS_SIZE;
   canvas.height = ATLAS_SIZE;
@@ -160,7 +189,7 @@ export function buildAtlas(): Atlas {
 }
 
 /** Top of the buildings-and-objects band, below the workers. */
-const OBJECT_Y = 1056;
+const OBJECT_Y = 1376;
 
 /** Top of the worker band in the atlas. */
-const WORKER_Y = 384;
+const WORKER_Y = 96;

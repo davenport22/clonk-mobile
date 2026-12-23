@@ -76,6 +76,7 @@ export class Controls {
   constructor(ui: GameOverlay) {
     this.ui = ui;
     this.bind();
+    ui.onTool = (i) => this.selectTool(RADIAL[i]);
     this.selectTool(0);
   }
 
@@ -95,6 +96,16 @@ export class Controls {
     on<PointerEvent>(el, 'pointermove', (ev) => this.move(ev));
     on<PointerEvent>(el, 'pointerup', (ev) => this.up(ev));
     on<PointerEvent>(el, 'pointercancel', (ev) => this.up(ev));
+    // A click let go over a button or outside the window still ends the dig.
+    on<PointerEvent>(window, 'pointerup', (ev) => {
+      if (ev.pointerType === 'mouse' && ev.button === 0) this.mouseDown = false;
+    });
+    // The aim follows the cursor even while it crosses the interface.
+    on<PointerEvent>(window, 'pointermove', (ev) => {
+      if (ev.pointerType !== 'mouse') return;
+      this.cursorX = ev.clientX;
+      this.cursorY = ev.clientY;
+    });
     on<Event>(el, 'contextmenu', (ev) => ev.preventDefault());
     on<WheelEvent>(el, 'wheel', (ev) => this.wheel(ev), { passive: false });
 
@@ -136,11 +147,11 @@ export class Controls {
   }
 
   private isAction(ev: PointerEvent): boolean {
-    return (ev.target as HTMLElement) === this.ui.btnA;
+    return this.ui.btnA.contains(ev.target as Node);
   }
 
   private isTool(ev: PointerEvent): boolean {
-    return (ev.target as HTMLElement) === this.ui.btnB;
+    return this.ui.btnB.contains(ev.target as Node);
   }
 
   // --- pointer ---------------------------------------------------------------
@@ -158,6 +169,7 @@ export class Controls {
         return;
       }
       if (ev.button === 0) {
+        this.ui.closeAll();
         this.mouseDown = true;
         return;
       }
@@ -313,39 +325,40 @@ export class Controls {
     this.frame.sel = tool;
     this.radialSel = Math.max(0, RADIAL.indexOf(tool));
     this.paintRadial();
-    this.ui.btnA.textContent = TOOL_META[this.radialSel].verb;
+    this.ui.setTool(this.radialSel);
     this.onToolChange(tool);
   }
 
   // --- keyboard --------------------------------------------------------------
 
   private key(ev: KeyboardEvent, down: boolean): void {
-    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    // A shortcut of the browser's own; releases still count, or a key sticks.
+    if (down && (ev.metaKey || ev.ctrlKey || ev.altKey)) return;
     const k = ev.key.toLowerCase();
     if (down) this.setMode(true);
     if (down) this.keys.add(k);
     else this.keys.delete(k);
 
-    if (down) {
-      if (k >= '1' && k <= '6') this.selectTool(RADIAL[Number(k) - 1]);
-      if (k === 'q') this.selectTool(RADIAL[(this.radialSel + RADIAL.length - 1) % RADIAL.length]);
-      if (k === 'e') this.selectTool(RADIAL[(this.radialSel + 1) % RADIAL.length]);
+    // One press, one action: holding a key must not flicker a window.
+    if (down && !ev.repeat) {
+      if (k >= '1' && k <= '9' && !this.ui.pressNumber(Number(k)) && k <= '6') this.selectTool(RADIAL[Number(k) - 1]);
       if (k === 'tab') {
-        ev.preventDefault();
         this.tacticalOn = !this.tacticalOn;
         this.onTactical(this.tacticalOn);
       }
+      if (k === 'escape') this.ui.closeAll();
+      if (k === 'e' || k === 't') this.ui.togglePanel('base');
+      if (k === 'b' || k === 'h') this.ui.togglePanel('build');
+      if (k === '?' || k === 'f1') this.ui.toggleKeys();
       if (k === 'f') void toggleFullscreen();
       if (k === 'x') this.issue(CMD.NEXT);
       if (k === 'c') this.issue(CMD.FOLLOW);
-      if (k === 't') this.ui.togglePanel('base');
-      if (k === 'h') this.ui.togglePanel('build');
-      if (k === 'b') this.issue(CMD.WORK);
+      if (k === 'g') this.issue(CMD.WORK);
       if (k === 'v') this.issue(CMD.STOP);
-      if (k === 'r') this.issue(CMD.HIRE);
       if (k === '+' || k === '=') this.onZoom(-1);
       if (k === '-') this.onZoom(1);
     }
+    if (k === 'f1') ev.preventDefault();
     if (k === ' ' || k === 'tab') ev.preventDefault();
 
     const left = this.keys.has('a') || this.keys.has('arrowleft');
@@ -367,8 +380,8 @@ export class Controls {
     if (this.actionIds.size > 0 || this.mouseDown) buttons |= BTN.ACTION;
     if (this.radialId !== -1) buttons |= BTN.ALT;
     if (this.keys.has(' ')) buttons |= BTN.JUMP;
-    if (this.keys.has('g') || this.keys.has('shift')) buttons |= BTN.THROW;
-    if (this.ladder || this.keys.has('l')) buttons |= BTN.LADDER;
+    if (this.keys.has('q') || this.keys.has('shift')) buttons |= BTN.THROW;
+    if (this.ladder || this.keys.has('r') || this.keys.has('l')) buttons |= BTN.LADDER;
     this.frame.buttons = buttons;
     if (!this.desktop) {
       this.frame.ax = 0;

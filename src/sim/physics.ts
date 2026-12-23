@@ -106,6 +106,18 @@ export function grounded(w: World, id: number, hw: number, hh: number): boolean 
   return rowSolid(w, xc - hw, xc + hw, yc + hh + 1);
 }
 
+/** Keeps a walker's feet on ground that falls away gently, instead of a hop at every step. */
+export function stepDown(w: World, id: number, hw: number, hh: number, max: number): void {
+  const e = w.ents;
+  const xc = Fx.floor(e.x[id]);
+  const yc = Fx.floor(e.y[id]);
+  for (let s = 0; s <= max; s++) {
+    if (!rowSolid(w, xc - hw, xc + hw, yc + hh + 1 + s)) continue;
+    e.y[id] = Fx.of(yc + s);
+    return;
+  }
+}
+
 /** In any liquid: water, oil, acid or lava all carry a body and slow it. */
 export function inWater(w: World, id: number): boolean {
   const e = w.ents;
@@ -126,10 +138,13 @@ export function stepLooseBody(w: World, id: number, hw: number, hh: number, step
   const e = w.ents;
   const wet = inWater(w, id);
   setFlag(w, id, EF.IN_WATER, wet);
-  e.vy[id] += wet ? Fx.ratio(5, 100) : Fx.ratio(22, 100);
+  // At rest on the ground nothing pulls: see moveClonk.
+  const rest = !wet && e.vy[id] >= 0 && grounded(w, id, hw, hh);
+  if (rest) e.vy[id] = 0;
+  else e.vy[id] += wet ? Fx.ratio(5, 100) : Fx.ratio(22, 100);
   const maxFall = wet ? Fx.of(1) : Fx.of(6);
   if (e.vy[id] > maxFall) e.vy[id] = maxFall;
-  e.vx[id] = Fx.mul(e.vx[id], wet ? Fx.ratio(80, 100) : Fx.ratio(94, 100));
+  e.vx[id] = Fx.mul(e.vx[id], wet || rest ? Fx.ratio(80, 100) : Fx.ratio(94, 100));
   if (Fx.abs(e.vx[id]) < 1024) e.vx[id] = 0;
   moveX(w, id, hw, hh, stepUp);
   const hitY = moveY(w, id, hw, hh);

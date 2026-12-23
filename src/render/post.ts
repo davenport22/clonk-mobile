@@ -67,6 +67,9 @@ void main() {
   col = mix(col, col * vec3(1.03, 1.00, 0.95), clamp(luma * 1.4, 0.0, 1.0));
   col = mix(col * vec3(0.95, 0.98, 1.06), col, clamp(luma * 2.0, 0.0, 1.0));
 
+  // A little more colour, so the world reads as cheerful rather than dusty.
+  col = max(vec3(0.0), mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 1.14));
+
   // Vignette, kept subtle so it reads as a lens rather than a frame.
   vec2 d = (vUV - 0.5) * vec2(1.0, 1.0);
   float v = 1.0 - uVignette * pow(clamp(length(d) * 1.42, 0.0, 1.0), 2.6);

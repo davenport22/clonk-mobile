@@ -24,7 +24,6 @@ import {
   LORRY_COST,
   canAfford,
 } from '../sim/build';
-import { TEAM_COLORS } from '../render/atlas';
 import { stateHash } from '../sim/hash';
 import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
@@ -83,7 +82,7 @@ function surfaceFrom(w: World): Int32Array {
 }
 
 function denyReason(code: number): string {
-  if (code === 0) return 'Not enough material — chop wood, mine coal';
+  if (code === 0) return 'Not enough material. Chop wood, mine coal';
   if (code === 1) return 'No room here';
   if (code === 2) return 'Needs solid ground';
   return 'Shaft is blocked';
@@ -180,8 +179,10 @@ export class Game {
     this.sfx.unlock();
     void this.acquireWakeLock();
     this.overlay.hint(
-      'Hold DIG at a tree to fell it. Hold it and lean to dig. Gold has to be blasted.',
-      7000,
+      matchMedia('(pointer: coarse)').matches
+        ? 'Hold Dig at a tree to fell it. Hold it and lean to dig. Gold has to be blasted.'
+        : 'A and D walk, W climbs. Hold the left button to dig or chop towards the cursor. Gold has to be blasted.',
+      8000,
     );
   }
 
@@ -256,7 +257,7 @@ export class Game {
         this.desyncPaused = true;
         // A snapshot is already on its way, so do not also ask for one.
         this.awaitingSnapshotSince = performance.now();
-        this.overlay.net('Desync detected — resyncing…');
+        this.overlay.net('Out of step, resyncing…');
       }
       if (this.opts.isHost && this.opts.relay) {
         const snap = serialize(this.world);
@@ -323,7 +324,7 @@ export class Game {
       if (!pending) {
         this.awaitingSnapshotSince = now;
         this.desyncPaused = true;
-        this.overlay.net(stuckOnGap ? 'Lost sync — recovering…' : 'Catching up…');
+        this.overlay.net(stuckOnGap ? 'Lost sync, recovering…' : 'Catching up…');
         this.opts.relay.send({ t: 'resync' });
       }
     }
@@ -417,6 +418,13 @@ export class Game {
         }
       } else if (type === EV.DEPOSIT) {
         this.sfx.deposit();
+        if (ev[i + 3] === CHUNK_KIND.GOLD && ev[i + 4] === this.world.playerTeam[this.opts.you]) {
+          const cam = this.renderer.camera;
+          this.overlay.flyGold(
+            ((ev[i + 1] - cam.x) / cam.viewW) * this.canvas.clientWidth,
+            ((ev[i + 2] - cam.y) / cam.viewH) * this.canvas.clientHeight,
+          );
+        }
       } else if (type === EV.BUILD) {
         this.sfx.build();
       } else if (type === EV.SPLASH) {
@@ -425,7 +433,7 @@ export class Game {
         this.sfx.explode();
       } else if (type === EV.FUSE) {
         this.sfx.fuse();
-        this.overlay.hint('Fuse lit — get clear.', 1600);
+        this.overlay.hint('Fuse lit. Get clear.', 1600);
       } else if (type === EV.HIT) {
         this.sfx.clang();
       } else if (type === EV.LOAD || type === EV.UNLOAD) {
@@ -498,19 +506,21 @@ export class Game {
     };
   }
 
+  /** Frame timing and tick, for bug reports: add ?stats to the address. */
+  private readonly showStats = new URLSearchParams(location.search).has('stats');
+
   private updateHud(): void {
     const w = this.world;
     if (this.lockstep.waiting) this.overlay.net('Waiting for players…');
     else if (!this.desyncPaused) this.overlay.net(null);
 
-    this.overlay.showKeys(this.controls.desktop);
 
     if (++this.hudFrame % 4 === 0) {
       const team = w.playerTeam[this.opts.you];
       const crew: number[] = [];
       crewOf(w, this.opts.you, crew);
       this.overlay.setCrew(
-        TEAM_COLORS[team],
+        team,
         crew.map((c) => ({
           steered: c === w.playerEnt[this.opts.you],
           hp: (w.ents.hp[c] * 100) / CLONK_HP,
@@ -532,7 +542,7 @@ export class Game {
         used,
         wind(w),
         raining(w),
-        met.map((done, i) => [`Next: ${goals[i].say}`, done]),
+        met.map((done, i) => [goals[i].say, done]),
       );
       const me = w.playerEnt[this.opts.you];
       const pack = me >= 0 ? Array.from(w.pack.subarray(me * PACK, me * PACK + PACK)) : [0, 0, 0, 0];
@@ -543,26 +553,26 @@ export class Game {
         settling ? Int32Array.of(met.filter(Boolean).length) : melee ? w.kills : w.gold,
         w.teamCount,
         settling ? met.length : melee ? w.killsToWin : w.goldToWin,
-        melee,
+        settling ? 'goal' : melee ? 'melee' : 'gold',
       );
       this.overlay.setStock(w.stock, team);
       this.overlay.setVitals(
-        TEAM_COLORS[team] ?? '#d8453f',
+        team,
         id >= 0 ? Fx.idiv(w.ents.hp[id] * 100, CLONK_HP) : 0,
         id >= 0 ? Fx.idiv(w.ents.breath[id] * 100, MAX_BREATH) : 100,
         carry,
         id < 0,
       );
-      const packs = (g: number): boolean => pack.includes(g);
-      this.overlay.setToolAvailability([
-        true,
-        w.stock[team * CHUNK_KIND_COUNT + CHUNK_KIND.LOAM] > 0,
+      const packs = (g: number): number => pack.filter((p) => p === g).length;
+      this.overlay.setToolCounts([
+        -1,
+        w.stock[team * CHUNK_KIND_COUNT + CHUNK_KIND.LOAM],
         packs(GEAR.STICK),
         packs(GEAR.KEG),
         packs(GEAR.PROP),
         packs(GEAR.RAIL),
       ]);
-      this.overlay.debug(
+      if (this.showStats) this.overlay.debug(
         `${this.renderer.frameMs.toFixed(1)} ms/frame  tick ${w.tick}  ` +
           (this.lockstep.solo
             ? 'solo'
@@ -586,7 +596,7 @@ export class Game {
       for (let k = 0; k < CHUNK_KIND_COUNT; k++) hauled += w.stock[t * CHUNK_KIND_COUNT + k];
       rows +=
         `<li><span class="dot" style="background:var(--gold)"></span>` +
-        `Team ${t + 1} — ${w.gold[t]} gold banked, ${hauled} chunks hauled</li>`;
+        `Team ${t + 1}: ${w.gold[t]} gold banked, ${hauled} chunks hauled</li>`;
     }
     const card = this.overlay.showBanner(`
       <h1>${title}</h1>

@@ -29,7 +29,7 @@ import {
 } from '../data/materials';
 import { at, setCell } from './grid';
 import { BTN, TOOL, type InputFrame } from './input';
-import { columnSolid, grounded, inWater, moveX, moveY, setFlag, stepLooseBody } from './physics';
+import { columnSolid, grounded, inWater, moveX, moveY, setFlag, stepDown, stepLooseBody } from './physics';
 import {
   elevatorAt,
   placeLorry,
@@ -157,6 +157,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   const lift = elevatorAt(w, px, py);
   let onGround = grounded(w, id, HW, HH);
   let climbing = false;
+  let walking = false;
 
   if (lift >= 0 && !wet) {
     setFlag(w, id, EF.IN_LIFT, true);
@@ -206,6 +207,11 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
       climbing = true;
       onGround = false;
       e.vy[id] = CLIMB;
+    } else if (onGround && e.vy[id] >= 0) {
+      // Standing is standing: pulling a body into the floor every tick only
+      // makes it sink a fraction and snap back, which reads as trembling.
+      e.vy[id] = 0;
+      walking = true;
     } else {
       e.vy[id] += GRAV;
       if (e.vy[id] > MAX_FALL) e.vy[id] = MAX_FALL;
@@ -217,11 +223,13 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (grounded(w, id, HW, HH) && jumpEdge) {
       e.vy[id] = JUMP;
       onGround = false;
+      walking = false;
     }
   }
   setFlag(w, id, EF.CLIMBING, climbing);
 
   moveX(w, id, HW, HH, onGround ? 2 : 0);
+  if (walking) stepDown(w, id, HW, HH, 3);
   const impact = e.vy[id];
   const hitY = moveY(w, id, HW, HH);
   onGround = grounded(w, id, HW, HH);

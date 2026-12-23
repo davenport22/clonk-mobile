@@ -30,7 +30,7 @@ const has = (kind: number) => (w: World, t: number): boolean => countOf(w, t, ki
 const crew = (n: number) => (w: World, t: number): boolean => countOf(w, t, EK.CLONK) >= n;
 const gold = (n: number) => (w: World, t: number): boolean => w.gold[t] >= n;
 
-const FOUNDRY: Goal = { say: 'Build, Foundry. Then fell trees and carry 4 wood to it', met: has(EK.FOUNDRY) };
+const FOUNDRY: Goal = { say: 'Build a foundry: mark it out, then bring it 4 wood', met: has(EK.FOUNDRY) };
 
 function baseOf(w: World): [number, number] {
   const f = w.teamFlag[0];
@@ -62,11 +62,11 @@ export const SCENARIOS: Scenario[] = [
     setup: () => {},
     goals: [
       FOUNDRY,
-      { say: 'Build, Wind turbine. 3 wood and 1 metal, smelted from ore and coal', met: has(EK.TURBINE) },
-      { say: 'Build, Powder house. Charges are made there', met: has(EK.LAB) },
-      { say: `A crew of ${CREW_MAX - 1}. Hire with coins`, met: crew(CREW_MAX - 1) },
+      { say: 'Build a wind turbine. Metal is smelted from ore and coal', met: has(EK.TURBINE) },
+      { say: 'Build a powder house, where charges are made', met: has(EK.LAB) },
+      { say: `Hire a crew of ${CREW_MAX - 1}`, met: crew(CREW_MAX - 1) },
       { say: 'Blast out 5 gold', met: gold(5) },
-      { say: '80 coins. Sell goods at the base', met: (w, t) => w.coins[t] >= 80 },
+      { say: 'Earn 80 coins by selling goods at the base', met: (w, t) => w.coins[t] >= 80 },
     ],
   },
   {
@@ -90,8 +90,8 @@ export const SCENARIOS: Scenario[] = [
       stockUp(w, [[CHUNK_KIND.WOOD, 6], [CHUNK_KIND.METAL, 3]]);
     },
     goals: [
-      { say: 'Build, Wind turbine, for the pump to run on', met: has(EK.TURBINE) },
-      { say: 'Build, Pump, above the lake', met: has(EK.PUMP) },
+      { say: 'Build a wind turbine for the pump to run on', met: has(EK.TURBINE) },
+      { say: 'Build a pump above the lake', met: has(EK.PUMP) },
       { say: 'Blast 12 gold out of the lake bed', met: gold(12) },
     ],
   },
@@ -137,8 +137,8 @@ export const SCENARIOS: Scenario[] = [
     setup: (w) => stockUp(w, [[CHUNK_KIND.WOOD, 4]]),
     goals: [
       FOUNDRY,
-      { say: 'Build, Wind turbine', met: has(EK.TURBINE) },
-      { say: 'A crew of 4', met: crew(4) },
+      { say: 'Build a wind turbine', met: has(EK.TURBINE) },
+      { say: 'Hire a crew of 4', met: crew(4) },
       { say: 'Hold out until the tenth minute', met: (w) => w.tick >= 18000 },
     ],
   },

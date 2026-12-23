@@ -8,8 +8,9 @@
  * helmet with a lamp, a jacket with a reflective band, gloves and boots, and
  * still read cleanly at the zoom the game plays at.
  *
- * All original work: proportions are a person's, about six heads tall, not a
- * mascot's.
+ * All original work: a stout little miner of our own, about three heads tall,
+ * with a lamp helmet, a ginger beard, a satchel and a jacket in the team's colour. The head is
+ * large because at playing size the face is what carries the character.
  */
 import type { Rect } from './atlas';
 
@@ -18,40 +19,23 @@ export const WS = 6;
 /** Atlas cell for one worker frame, square. */
 export const WCELL = 128;
 
-/** Worker animation frames, in the order the renderer indexes them. */
-export const WF = {
-  IDLE: 0,
-  IDLE2: 1,
-  WALK1: 2,
-  WALK2: 3,
-  WALK3: 4,
-  WALK4: 5,
-  WALK5: 6,
-  WALK6: 7,
-  JUMP: 8,
-  FALL: 9,
-  DIG1: 10,
-  DIG2: 11,
-  DIG3: 12,
-  CLIMB1: 13,
-  CLIMB2: 14,
-  SWIM1: 15,
-  SWIM2: 16,
-};
-export const WORKER_FRAMES = 17;
+/** Worker animation: the first frame of each cycle, and how many it has. */
+export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34 };
+export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6 };
+export const WORKER_FRAMES = 40;
 
 /** Half the collision box height, world px: the feet sit this far below centre. */
 const HALF_H = 5.5;
 
 // Body measurements, world px.
-const THIGH = 3.1;
-const SHIN = 3.0;
+const THIGH = 2.3;
+const SHIN = 2.2;
 const FOOT_H = 0.55;
-const TORSO = 4.0;
-const NECK = 0.55;
-const HEAD_R = 1.3;
-const UPPER_ARM = 2.4;
-const FOREARM = 2.3;
+const TORSO = 3.7;
+const NECK = 0.2;
+const HEAD_R = 2.15;
+const UPPER_ARM = 2.0;
+const FOREARM = 1.9;
 
 interface Pose {
   /** Hip height offset from standing, world px (negative is up). */
@@ -75,60 +59,98 @@ interface Pose {
   ta?: number;
   /** Body rotated towards horizontal for swimming, radians. */
   roll?: number;
+  /** Eyes shut. */
+  blink?: boolean;
+  /** How far the scarf's tail lifts, 0 hanging to 1 streaming. */
+  wind?: number;
 }
 
 const D = Math.PI / 180;
 
 const POSES: Pose[] = [];
-POSES[WF.IDLE] = { bob: 0, lean: 2 * D, hipF: 4 * D, kneeF: 0, hipB: -4 * D, kneeB: 0, shF: 6 * D, elF: 14 * D, shB: -4 * D, elB: 10 * D, head: 0 };
-POSES[WF.IDLE2] = { bob: 0.12, lean: 3 * D, hipF: 4 * D, kneeF: 2 * D, hipB: -4 * D, kneeB: 2 * D, shF: 8 * D, elF: 16 * D, shB: -2 * D, elB: 12 * D, head: 2 * D };
+const TAU = Math.PI * 2;
 
-// A six-phase walk: contact, down, pass, up, contact, pass - mirrored halves.
-const walk = (t: number): Pose => {
-  const a = Math.sin(t * Math.PI * 2);
-  const b = Math.sin(t * Math.PI * 2 + Math.PI);
-  const kneeOf = (phase: number): number => -Math.max(0, Math.sin(phase * Math.PI * 2 + 0.9)) * 48 * D;
+/** Blends two poses; angles are small enough that plain mixing is right. */
+function mix(a: Pose, b: Pose, t: number): Pose {
+  const m = (x = 0, y = 0): number => x + (y - x) * t;
   return {
-    bob: -Math.abs(Math.cos(t * Math.PI * 2)) * 0.35 + 0.18,
-    lean: 6 * D,
-    hipF: a * 28 * D,
-    kneeF: a * 28 * D + kneeOf(t),
-    hipB: b * 28 * D,
-    kneeB: b * 28 * D + kneeOf(t + 0.5),
-    shF: b * 30 * D,
-    elF: b * 30 * D + 22 * D,
-    shB: a * 30 * D,
-    elB: a * 30 * D + 22 * D,
-    head: 0,
+    bob: m(a.bob, b.bob), lean: m(a.lean, b.lean), head: m(a.head, b.head),
+    hipF: m(a.hipF, b.hipF), kneeF: m(a.kneeF, b.kneeF), hipB: m(a.hipB, b.hipB), kneeB: m(a.kneeB, b.kneeB),
+    shF: m(a.shF, b.shF), elF: m(a.elF, b.elF), shB: m(a.shB, b.shB), elB: m(a.elB, b.elB),
+    tool: a.tool, ta: m(a.ta, b.ta), roll: m(a.roll, b.roll), wind: m(a.wind, b.wind),
   };
-};
-for (let i = 0; i < 6; i++) POSES[WF.WALK1 + i] = walk(i / 6);
+}
 
-POSES[WF.JUMP] = { bob: -0.3, lean: 8 * D, hipF: 40 * D, kneeF: -10 * D, hipB: -20 * D, kneeB: -70 * D, shF: 150 * D, elF: 170 * D, shB: -40 * D, elB: -10 * D, head: -4 * D };
-POSES[WF.FALL] = { bob: 0, lean: -4 * D, hipF: 20 * D, kneeF: 0, hipB: -10 * D, kneeB: -30 * D, shF: 120 * D, elF: 140 * D, shB: 100 * D, elB: 130 * D, head: 4 * D };
-// Digging: the shovel driven forward and down, levered, pulled back.
-POSES[WF.DIG1] = { bob: 0.2, lean: 16 * D, hipF: 30 * D, kneeF: 4 * D, hipB: -14 * D, kneeB: -6 * D, shF: 55 * D, elF: 80 * D, shB: 10 * D, elB: 95 * D, head: 12 * D, tool: 'shovel', ta: 38 * D };
-POSES[WF.DIG2] = { bob: 0.7, lean: 30 * D, hipF: 40 * D, kneeF: -14 * D, hipB: -8 * D, kneeB: -28 * D, shF: 30 * D, elF: 45 * D, shB: -10 * D, elB: 60 * D, head: 18 * D, tool: 'shovel', ta: 62 * D };
-POSES[WF.DIG3] = { bob: 0.2, lean: 8 * D, hipF: 24 * D, kneeF: 0, hipB: -16 * D, kneeB: -8 * D, shF: 70 * D, elF: 100 * D, shB: 30 * D, elB: 120 * D, head: 4 * D, tool: 'shovel', ta: 18 * D };
-// Climbing: facing the wall, hands reaching up alternately.
-POSES[WF.CLIMB1] = { bob: 0, lean: 4 * D, hipF: 50 * D, kneeF: -20 * D, hipB: 10 * D, kneeB: -40 * D, shF: 170 * D, elF: 175 * D, shB: 110 * D, elB: 150 * D, head: -10 * D };
-POSES[WF.CLIMB2] = { bob: 0, lean: 4 * D, hipF: 10 * D, kneeF: -40 * D, hipB: 50 * D, kneeB: -20 * D, shF: 110 * D, elF: 150 * D, shB: 170 * D, elB: 175 * D, head: -10 * D };
+/** Fills n frames that ease through the key poses and back to the first. */
+function cycle(first: number, n: number, keys: Array<[number, Pose]>): void {
+  for (let f = 0; f < n; f++) {
+    const t = f / n;
+    let k = 0;
+    while (k + 1 < keys.length && keys[k + 1][0] <= t) k++;
+    const [t0, a] = keys[k];
+    const [t1, b] = k + 1 < keys.length ? keys[k + 1] : [1, keys[0][1]];
+    const u = (t - t0) / (t1 - t0);
+    POSES[first + f] = mix(a, b, u * u * (3 - 2 * u));
+  }
+}
+
+// Standing: a slow breath, weight settling, one blink.
+for (let f = 0; f < WN.IDLE; f++) {
+  const b = (1 - Math.cos((f / WN.IDLE) * TAU)) / 2;
+  POSES[WF.IDLE + f] = {
+    bob: b * 0.22, lean: (2 + b) * D, hipF: (7 + b * 3) * D, kneeF: b * -4 * D, hipB: (-7 + b * 2) * D, kneeB: (-7 - b * 4) * D,
+    shF: (10 + b * 5) * D, elF: (24 + b * 6) * D, shB: (-8 + b * 3) * D, elB: (8 + b * 5) * D, head: b * 2 * D,
+    blink: f === 5, wind: 0.12 + b * 0.12,
+  };
+}
+
+// Walking: legs swing opposite, the trailing knee lifts, the body rises over
+// the standing leg. The renderer picks the frame from distance covered.
+for (let f = 0; f < WN.WALK; f++) {
+  const t = f / WN.WALK;
+  const a = Math.sin(t * TAU);
+  const knee = (p: number): number => -Math.max(0, Math.cos(p * TAU)) * 62 * D;
+  POSES[WF.WALK + f] = {
+    bob: 0.28 - Math.abs(Math.cos(t * TAU)) * 0.5, lean: 8 * D,
+    hipF: a * 36 * D + 4 * D, kneeF: a * 36 * D + knee(t), hipB: -a * 36 * D + 4 * D, kneeB: -a * 36 * D + knee(t + 0.5),
+    shF: -a * 38 * D, elF: -a * 38 * D + 38 * D, shB: a * 38 * D, elB: a * 38 * D + 38 * D,
+    head: Math.sin(t * TAU * 2) * 2 * D, wind: 0.6 + 0.25 * Math.sin(t * TAU * 2),
+  };
+}
+
+POSES[WF.JUMP] = { bob: -0.3, lean: 8 * D, hipF: 48 * D, kneeF: -10 * D, hipB: -20 * D, kneeB: -70 * D, shF: 140 * D, elF: 160 * D, shB: -40 * D, elB: -10 * D, head: -8 * D, wind: -0.3 };
+POSES[WF.FALL] = { bob: 0, lean: -4 * D, hipF: 26 * D, kneeF: 4 * D, hipB: -16 * D, kneeB: -34 * D, shF: 112 * D, elF: 134 * D, shB: -104 * D, elB: -128 * D, head: 6 * D, wind: 1.5 };
+
+// Digging: wind up, drive the blade in, lever, throw the spoil back.
+const raise: Pose = { bob: 0.1, lean: -4 * D, hipF: 20 * D, kneeF: 0, hipB: -20 * D, kneeB: -12 * D, shF: 78 * D, elF: 108 * D, shB: 40 * D, elB: 120 * D, head: -2 * D, tool: 'shovel', ta: 2 * D, wind: 0.3 };
+const drive: Pose = { bob: 0.7, lean: 30 * D, hipF: 44 * D, kneeF: -14 * D, hipB: -14 * D, kneeB: -34 * D, shF: 36 * D, elF: 52 * D, shB: -6 * D, elB: 62 * D, head: 12 * D, tool: 'shovel', ta: 56 * D, wind: 0.8 };
+const lever: Pose = { bob: 0.5, lean: 16 * D, hipF: 36 * D, kneeF: -4 * D, hipB: -16 * D, kneeB: -20 * D, shF: 58 * D, elF: 84 * D, shB: 12 * D, elB: 96 * D, head: 8 * D, tool: 'shovel', ta: 24 * D, wind: 0.5 };
+cycle(WF.DIG, WN.DIG, [[0, raise], [0.38, drive], [0.62, lever]]);
+
+// Climbing: hands reach up in turn, the opposite knee follows.
+const reachF: Pose = { bob: 0, lean: 4 * D, hipF: 58 * D, kneeF: -24 * D, hipB: 8 * D, kneeB: -36 * D, shF: 166 * D, elF: 174 * D, shB: 96 * D, elB: 146 * D, head: -10 * D, wind: 0.05 };
+const reachB: Pose = { ...reachF, hipF: 8 * D, kneeF: -36 * D, hipB: 58 * D, kneeB: -24 * D, shF: 96 * D, elF: 146 * D, shB: 166 * D, elB: 174 * D, head: -14 * D };
+cycle(WF.CLIMB, WN.CLIMB, [[0, reachF], [0.5, reachB]]);
+
 // Swimming: tipped forward, arms stroking, legs kicking.
-POSES[WF.SWIM1] = { bob: 0, lean: 0, hipF: 20 * D, kneeF: 0, hipB: -20 * D, kneeB: -30 * D, shF: 160 * D, elF: 170 * D, shB: 20 * D, elB: 30 * D, head: -30 * D, roll: 55 * D };
-POSES[WF.SWIM2] = { bob: 0, lean: 0, hipF: -20 * D, kneeF: -30 * D, hipB: 20 * D, kneeB: 0, shF: 40 * D, elF: 60 * D, shB: 140 * D, elB: 160 * D, head: -30 * D, roll: 55 * D };
+const strokeF: Pose = { bob: 0, lean: 0, hipF: 22 * D, kneeF: 0, hipB: -22 * D, kneeB: -34 * D, shF: 160 * D, elF: 170 * D, shB: 20 * D, elB: 30 * D, head: -34 * D, roll: 55 * D, wind: 0.4 };
+const strokeB: Pose = { ...strokeF, hipF: -22 * D, kneeF: -34 * D, hipB: 22 * D, kneeB: 0, shF: 40 * D, elF: 60 * D, shB: 140 * D, elB: 160 * D, wind: 0.7 };
+cycle(WF.SWIM, WN.SWIM, [[0, strokeF], [0.5, strokeB]]);
 
 // --- palette ----------------------------------------------------------------
 
 const SKIN = '#e6b994';
 const SKIN_DARK = '#b98a68';
-const TROUSER = '#3c4350';
-const TROUSER_DARK = '#272c35';
-const BOOT = '#6b4a2e';
-const BOOT_DARK = '#3d2a1a';
+const TROUSER = '#8a6a48';
+const TROUSER_DARK = '#5a4430';
+const BOOT = '#4d4640';
+const BOOT_DARK = '#2b2623';
 const GLOVE = '#c89a52';
 const GLOVE_DARK = '#8e6a36';
-const OUTLINE = 'rgba(18,14,12,0.92)';
-const REFLECT = '#e8ecef';
+const OUTLINE = 'rgba(52,30,18,0.95)';
+const STRAP = '#5d3d24';
+const BEARD = '#c46a34';
+const BEARD_DARK = '#8e4522';
 const LAMP = '#fff4c8';
 
 function shade(hex: string, f: number): string {
@@ -197,13 +219,13 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
     const ankle = along(knee, kneeA, SHIN);
     const l = front ? TROUSER : TROUSER_DARK;
     const d = front ? TROUSER_DARK : shade(TROUSER_DARK, 0.8);
-    capsule(g, hip, knee, 1.8, l, d);
-    capsule(g, knee, ankle, 1.5, l, d);
+    capsule(g, hip, knee, 2.1, l, d);
+    capsule(g, knee, ankle, 1.8, l, d);
     // Boot: a heel and a toe, pointing along the ground the way it faces.
     const toe: V = [ankle[0] + 1.25, ankle[1] + 0.25];
     const heel: V = [ankle[0] - 0.35, ankle[1] + 0.25];
-    capsule(g, heel, toe, 1.1, front ? BOOT : BOOT_DARK, BOOT_DARK);
-    capsule(g, [ankle[0], ankle[1] - 0.4], [ankle[0], ankle[1] + 0.2], 1.35, front ? BOOT : BOOT_DARK, BOOT_DARK);
+    capsule(g, heel, toe, 1.45, front ? BOOT : BOOT_DARK, BOOT_DARK);
+    capsule(g, [ankle[0], ankle[1] - 0.4], [ankle[0], ankle[1] + 0.2], 1.7, front ? BOOT : BOOT_DARK, BOOT_DARK);
   };
 
   const arm = (shA: number, elA: number, front: boolean): { hand: V; elbow: V } => {
@@ -211,13 +233,13 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
     const elbow = along(s, shA, UPPER_ARM);
     const hand = along(elbow, elA, FOREARM);
     const l = front ? jacketLight : jacketDark;
-    const d = front ? jacketDark : shade(jacketDark, 0.75);
-    capsule(g, s, elbow, 1.35, l, d);
-    capsule(g, elbow, hand, 1.15, l, d);
+    const d = front ? jacket : shade(jacketDark, 0.75);
+    capsule(g, s, elbow, 1.6, l, d);
+    capsule(g, elbow, hand, 1.4, l, d);
     // Glove.
     g.fillStyle = front ? GLOVE : GLOVE_DARK;
     g.beginPath();
-    g.arc(hand[0], hand[1], 0.66, 0, Math.PI * 2);
+    g.arc(hand[0], hand[1], 0.88, 0, Math.PI * 2);
     g.fill();
     return { hand, elbow };
   };
@@ -226,84 +248,153 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
   arm(pose.shB, pose.elB, false);
   leg(pose.hipB, pose.kneeB, false);
 
-  // Torso: a tapered jacket, belt and reflective band.
+  // Torso: a round quilted jacket with a hem, and a satchel on a strap.
   g.save();
   g.translate(hip[0], hip[1]);
   g.rotate(pose.lean);
-  const tw = 3.0;
+  const tw = 3.9;
+  const body = (): void => {
+    g.beginPath();
+    g.moveTo(-tw * 0.5, 0.8);
+    g.lineTo(tw * 0.5, 0.8);
+    g.quadraticCurveTo(tw * 0.66, -TORSO * 0.45, tw * 0.4, -TORSO - 0.1);
+    g.quadraticCurveTo(0, -TORSO - 0.5, -tw * 0.4, -TORSO - 0.1);
+    g.quadraticCurveTo(-tw * 0.62, -TORSO * 0.45, -tw * 0.5, 0.8);
+    g.closePath();
+  };
+  body();
   const gr = g.createLinearGradient(-tw / 2, 0, tw / 2, 0);
   gr.addColorStop(0, jacketDark);
-  gr.addColorStop(0.55, jacket);
+  gr.addColorStop(0.6, jacket);
   gr.addColorStop(1, jacketLight);
   g.fillStyle = gr;
-  g.beginPath();
-  g.moveTo(-tw * 0.5, 0.35);
-  g.lineTo(tw * 0.5, 0.35);
-  g.quadraticCurveTo(tw * 0.62, -TORSO * 0.6, tw * 0.48, -TORSO - 0.1);
-  g.quadraticCurveTo(0, -TORSO - 0.55, -tw * 0.5, -TORSO - 0.1);
-  g.quadraticCurveTo(-tw * 0.62, -TORSO * 0.6, -tw * 0.5, 0.35);
   g.fill();
-  // Reflective band across the chest, and a belt with a buckle.
-  g.fillStyle = REFLECT;
-  g.fillRect(-tw * 0.55, -TORSO * 0.62, tw * 1.1, 0.42);
-  g.fillStyle = 'rgba(0,0,0,0.18)';
-  g.fillRect(-tw * 0.55, -TORSO * 0.62 + 0.3, tw * 1.1, 0.12);
-  g.fillStyle = '#2b2622';
-  g.fillRect(-tw * 0.52, -0.25, tw * 1.04, 0.5);
-  g.fillStyle = '#b89a52';
-  g.fillRect(0.25, -0.22, 0.45, 0.44);
+  g.save();
+  body();
+  g.clip();
+  g.fillStyle = '#efe2c8';
+  g.fillRect(-tw, 0.2, tw * 2, 0.8);
+  g.strokeStyle = STRAP;
+  g.lineWidth = 0.62;
+  g.beginPath();
+  g.moveTo(1.5, -TORSO - 0.4);
+  g.lineTo(-1.9, -0.2);
+  g.stroke();
+  g.restore();
+  g.fillStyle = '#8a5c35';
+  g.beginPath();
+  g.ellipse(-1.75, 0, 1.05, 1.15, 0.1, 0, TAU);
+  g.fill();
+  g.fillStyle = STRAP;
+  g.fillRect(-2.75, -0.55, 2.0, 0.5);
   g.restore();
 
-  // Head: neck, face, helmet with brim and lamp.
+  // Scarf tail, behind the head: hangs when still, streams when moving.
+  const w = pose.wind ?? 0.1;
+  const tail: V = [sh[0] - 1.5 - 1.7 * Math.min(1, Math.max(0, w)), sh[1] + 1.9 - 2.4 * w];
+  g.strokeStyle = shade(team, 0.72);
+  g.lineWidth = 0.95;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(sh[0] - 0.6, sh[1] - 0.1);
+  g.quadraticCurveTo(sh[0] - 2.1, sh[1] - 0.3 - w * 0.6, tail[0], tail[1]);
+  g.stroke();
+
+  // Head: a round face, big eyes, a nose, a beard, and the lamp helmet.
   const neck = along(sh, Math.PI + pose.lean, NECK);
-  const hc: V = [neck[0] + Math.sin(pose.lean + pose.head) * HEAD_R * 0.9, neck[1] - Math.cos(pose.lean + pose.head) * HEAD_R * 0.9];
-  capsule(g, sh, neck, 0.85, SKIN, SKIN_DARK);
+  const tilt = pose.lean * 0.5 + pose.head;
+  const hc: V = [neck[0] + 0.25 + Math.sin(tilt) * HEAD_R * 0.9, neck[1] - Math.cos(tilt) * HEAD_R * 0.86];
   g.save();
   g.translate(hc[0], hc[1]);
-  g.rotate(pose.lean * 0.4 + pose.head);
-  const face = g.createRadialGradient(0.45, -0.1, 0.1, 0, 0, HEAD_R * 1.15);
-  face.addColorStop(0, '#f2cba8');
+  g.rotate(tilt);
+  const face = g.createRadialGradient(0.7, -0.3, 0.2, 0, 0, HEAD_R * 1.15);
+  face.addColorStop(0, '#ffdcb8');
+  face.addColorStop(0.65, SKIN);
   face.addColorStop(1, SKIN_DARK);
   g.fillStyle = face;
   g.beginPath();
-  g.ellipse(0.05, 0.1, HEAD_R * 0.92, HEAD_R, 0, 0, Math.PI * 2);
+  g.ellipse(0, 0.05, HEAD_R, HEAD_R * 0.96, 0, 0, TAU);
   g.fill();
-  // Nose, eye, a hint of stubble along the jaw.
+  // Ear, cheek.
   g.fillStyle = SKIN_DARK;
   g.beginPath();
-  g.ellipse(HEAD_R * 0.92, 0.15, 0.24, 0.3, 0, 0, Math.PI * 2);
+  g.ellipse(-0.85, 0.35, 0.36, 0.48, 0, 0, TAU);
   g.fill();
-  g.fillStyle = '#1d1712';
+  g.fillStyle = 'rgba(232,110,88,0.42)';
   g.beginPath();
-  g.ellipse(0.5, -0.05, 0.14, 0.2, 0, 0, Math.PI * 2);
+  g.ellipse(0.35, 0.75, 0.5, 0.36, 0, 0, TAU);
   g.fill();
-  g.fillStyle = 'rgba(70,48,32,0.35)';
+  // Eyes: whites with a dark pupil looking ahead, or two closed lids.
+  if (pose.blink) {
+    g.strokeStyle = '#6b4630';
+    g.lineWidth = 0.24;
+    for (const ex of [0.55, 1.5]) {
+      g.beginPath();
+      g.moveTo(ex - 0.34, 0.1);
+      g.lineTo(ex + 0.3, 0.1);
+      g.stroke();
+    }
+  } else {
+    for (const [ex, er] of [[0.52, 0.5], [1.5, 0.4]]) {
+      g.fillStyle = '#fffdf6';
+      g.beginPath();
+      g.ellipse(ex, 0.02, er, er * 1.2, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = '#2a1c14';
+      g.beginPath();
+      g.ellipse(ex + er * 0.3, 0.1, er * 0.52, er * 0.72, 0, 0, TAU);
+      g.fill();
+    }
+  }
+  // A full ginger beard with a curled tip, a small smile in it, a round nose.
+  const bd = g.createLinearGradient(1.6, 0.4, -1, 2.6);
+  bd.addColorStop(0, BEARD);
+  bd.addColorStop(1, BEARD_DARK);
+  g.fillStyle = bd;
   g.beginPath();
-  g.ellipse(0.2, 0.75, 0.75, 0.35, 0, 0, Math.PI * 2);
+  g.moveTo(-1.05, 0.35);
+  g.quadraticCurveTo(-0.2, 1.0, 0.5, 0.92);
+  g.quadraticCurveTo(1.3, 0.72, 2.1, 0.8);
+  g.quadraticCurveTo(2.6, 1.9, 1.9, 2.75);
+  g.quadraticCurveTo(0.9, 3.25, 0.05, 2.6);
+  g.quadraticCurveTo(-1.0, 1.8, -1.05, 0.35);
   g.fill();
-  // Ear.
-  g.fillStyle = SKIN_DARK;
+  g.strokeStyle = '#6a2f18';
+  g.lineWidth = 0.22;
   g.beginPath();
-  g.ellipse(-0.35, 0.15, 0.22, 0.32, 0, 0, Math.PI * 2);
+  g.arc(1.35, 1.1, 0.42, 0.25, 2.4);
+  g.stroke();
+  g.fillStyle = '#eda27e';
+  g.beginPath();
+  g.ellipse(1.72, 0.6, 0.46, 0.4, 0, 0, TAU);
   g.fill();
-  // Helmet: a dome with a brim, a highlight, and the lamp on its front.
-  const hg = g.createLinearGradient(-1.2, -1.8, 1.0, -0.2);
-  hg.addColorStop(0, shade(helmet, 1.25));
-  hg.addColorStop(1, shade(helmet, 0.7));
+  // Helmet: a dented steel dome with a team band, a brim and the lamp.
+  const hg = g.createLinearGradient(1.2, -2.4, -1.4, -0.2);
+  hg.addColorStop(0, '#f4f1ea');
+  hg.addColorStop(0.5, '#c3bfb6');
+  hg.addColorStop(1, '#77726a');
   g.fillStyle = hg;
   g.beginPath();
-  g.ellipse(0.05, -0.35, HEAD_R * 1.12, HEAD_R * 0.98, 0, Math.PI, Math.PI * 2);
+  g.ellipse(-0.05, -0.55, HEAD_R * 1.06, HEAD_R * 0.92, 0, Math.PI, TAU);
   g.fill();
-  g.fillRect(-HEAD_R * 1.05, -0.4, HEAD_R * 2.35, 0.38);
-  g.fillStyle = 'rgba(255,255,255,0.45)';
+  g.fillStyle = helmet;
+  g.fillRect(-HEAD_R * 1.08, -1.1, HEAD_R * 2.08, 0.55);
+  capsule(g, [-HEAD_R * 1.02, -0.5], [HEAD_R * 1.28, -0.5], 0.55, '#d8d4cb', '#6e6961');
+  g.fillStyle = 'rgba(255,255,255,0.6)';
   g.beginPath();
-  g.ellipse(-0.2, -1.05, 0.5, 0.22, -0.3, 0, Math.PI * 2);
+  g.ellipse(-0.35, -1.75, 0.6, 0.22, -0.35, 0, TAU);
   g.fill();
-  g.fillStyle = '#3a3a3a';
-  g.fillRect(HEAD_R * 0.75, -0.95, 0.5, 0.55);
+  g.fillStyle = '#6d5636';
+  g.beginPath();
+  g.arc(1.75, -1.35, 0.72, 0, TAU);
+  g.fill();
   g.fillStyle = LAMP;
-  g.fillRect(HEAD_R * 0.95, -0.88, 0.3, 0.4);
+  g.beginPath();
+  g.arc(1.9, -1.35, 0.5, 0, TAU);
+  g.fill();
   g.restore();
+  // The scarf's wrap closes the gap between chin and shirt.
+  capsule(g, [sh[0] - 0.95, sh[1] + 0.05], [sh[0] + 1.2, sh[1] + 0.1], 0.8, '#f2e7cf', '#cbbb98');
 
   // Front leg and arm, and the shovel held in both hands.
   leg(pose.hipF, pose.kneeF, true);
