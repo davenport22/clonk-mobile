@@ -8,13 +8,15 @@ import { GRID_H, GRID_W } from '../data/config';
  * of this camera showed 268 world pixels whatever the screen, which on a
  * monitor meant four screen pixels per world pixel - every material turned to
  * chunky pixel art and you saw a single hillside, which more than anything
- * else made it not look like Clonk. Desktop now sits near Clonk's own scale.
+ * else made it not look like Clonk. Desktop
+ * then went to the other extreme, where a worker was a dozen pixels tall; it now
+ * sits at about two and a half screen pixels to one, and the wheel does the rest.
  * A phone stays closer, because a finger has to be able to aim at something,
  * but still shows far more than it used to.
  */
 function baseView(cssWidth: number, touch: boolean): number {
   if (touch) return clamp(cssWidth / 2, 300, 520);
-  return clamp(cssWidth / 1.25, 420, 900);
+  return clamp(cssWidth / 2.6, 400, 760);
 }
 /** Two-finger tap tactical view (PRD 5.2), relative to the normal one. */
 const TACTICAL_FACTOR = 1.7;

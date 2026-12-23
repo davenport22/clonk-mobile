@@ -50,15 +50,19 @@ It plays properly with a mouse and keyboard, not just as a development stopgap:
 
 | Input | Does |
 |---|---|
-| `WASD` / arrows | Move, climb, swim, ride the elevator |
+| `A` `D`, `W` / Space | Walk; jump, climb and swim up |
 | Mouse | Aim. The shovel digs where the crosshair is, not where the legs are going |
 | Left click | Use the selected tool |
-| `1`-`4`, `Q`/`E`, right click | Pick a tool |
-| `G` | Throw what you are carrying |
-| Space | Jump |
-| Wheel, `+`/`-` | Zoom |
-| `Tab` | Tactical view |
-| `F` | Fullscreen |
+| `1`-`6`, or click the tool bar | Pick a tool |
+| `Q` | Throw what you are carrying |
+| `B`, then a number | Build |
+| `E` | Base: pack, workshop, trade, power |
+| `R` | Hold to put up a ladder |
+| Right click | Send the crew to a spot |
+| `C` `G` `V` | Crew: come here, work, stop |
+| `X` | Steer the next worker |
+| Wheel, `+`/`-`, `Tab` | Zoom, overview |
+| `F`, `?`, `Esc` | Fullscreen, all keys, close a window |
 
 The on-screen thumb controls hide themselves the moment you touch a mouse or a key, and
 come back the moment you touch the screen - so a laptop with a touchscreen works either
@@ -476,6 +480,9 @@ under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/):
 | coal | Newton |
 
 Resized, desaturated and normalised; see `ASSETS.csv` for the exact modifications.
+
+The typeface is **Fredoka** by The Fredoka Project Authors, under the SIL Open Font
+License 1.1 (`src/ui/fonts/OFL.txt`).
 
 The landscape generator (the classic map creator and its chunk zoom) and the landscape
 shading model (pattern modulation, nearest sampling, the doubling) are reimplemented from

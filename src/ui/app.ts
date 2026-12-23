@@ -3,7 +3,9 @@ import { GOLD_TO_WIN_SOLO, MODE, MODE_NAMES } from '../data/config';
 import { Game } from '../game/loop';
 import { Relay, defaultRelayUrl } from '../net/client';
 import type { PlayerInfo, ServerMsg } from '../net/protocol';
-import { TEAM_COLORS } from '../render/atlas';
+import { TEAM_COLORS, spriteUrl } from '../render/atlas';
+import { WF, WN } from '../render/worker';
+import { ICONS, sprite } from './icons';
 import { GameOverlay } from './gameui';
 
 const ATTRIBUTION =
@@ -100,36 +102,55 @@ export class App {
     this.teardownGame();
     const installHint =
       isIos() && !isStandalone()
-        ? '<p class="muted">Tip: Share → Add to Home Screen for full screen and no browser bars.</p>'
-        : isTouchFirst()
-          ? ''
-          : '<p class="muted">On a keyboard: <b>WASD</b> move, <b>mouse</b> aims, <b>click</b> digs,' +
-            ' <b>1-6</b> pick a tool, <b>G</b> throws, <b>wheel</b> zooms, <b>Tab</b> is the map,' +
-            ' <b>F</b> is fullscreen.</p>';
+        ? '<p class="muted">Tip: Share, then Add to Home Screen, for full screen without browser bars.</p>'
+        : '';
     const el = this.mount(`
-      <div class="card">
-        <h1>Undermine</h1>
-        <div class="tag">Dig, build, blast. Take your time.</div>
-        <input id="name" placeholder="Nickname" maxlength="16" value="${escapeHtml(this.name)}" />
-        <button class="primary" id="settle">Play alone, in peace</button>
-        <details id="scen"><summary>Scenarios</summary>${SCENARIOS.map((c, i) => i === 0 ? '' : `<button data-s="${i}"><b>${c.name}</b><br><small>${c.blurb}</small></button>`).join('')}</details>
-        <button id="solo">Play against a rival</button>
-        <button id="host">Create a room</button>
-        <div class="row">
-          <input id="code" placeholder="ROOM CODE" maxlength="6" value="${escapeHtml(prefillCode)}"
-                 autocapitalize="characters" autocomplete="off" spellcheck="false" />
-          <button id="join">Join</button>
+      <div class="scene" aria-hidden="true">
+        <svg viewBox="0 0 1200 400" preserveAspectRatio="xMidYMax slice">
+          <path fill="#a9c3df" d="M0 210 120 90l70 60 110-120 120 130 80-60 130 110 110-90 130 100 100-130 130 140 100-60v230H0z"/>
+          <path fill="#eef4fa" d="m120 90 34 29-22 6-16-8-26 5zM300 30l44 48-26 4-18-10-34 16-14-12zM970 90l42 45-24 2-18-9-30 12-8-8z"/>
+          <path fill="#6fa58f" d="M0 260q160-90 330-20t330-10 300-10 240-20v200H0z"/>
+          <path fill="#4f8f57" d="M0 310q200-60 420-14t420-8 360-16v130H0z"/>
+        </svg>
+        <div class="ground"></div>
+        <img class="home" src="${spriteUrl('base0_0')}" alt="">
+        <img class="cart" src="${spriteUrl('lorry1')}" alt="">
+        <img class="lump" src="${spriteUrl('item2')}" alt="">
+        <img class="miner" id="digger" src="${spriteUrl(`worker0_${WF.DIG}`)}" alt="">
+        <img class="miner" id="walker" src="${spriteUrl(`worker0_${WF.WALK}`)}" alt="">
+      </div>
+      <div class="menu">
+        <header>
+          <h1>Undermine</h1>
+          <p>Dig, build, blast. Take your time.</p>
+        </header>
+        <div class="card">
+          <button class="primary" id="settle">${ICONS.shovel}Play in peace</button>
+          <button id="solo">${ICONS.axe}Play against a rival</button>
+          <h2>Scenarios</h2>
+          <div id="scen">${SCENARIOS.map((c, i) => (i === 0 ? '' : `<button data-s="${i}">${sprite(['', 'pump', 'lorry1', 'rotor0'][i] ?? 'item2')}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`)).join('')}</div>
+          <details ${prefillCode || error ? 'open' : ''}>
+            <summary>Play with friends</summary>
+            <input id="name" placeholder="Your name" aria-label="Your name" maxlength="16" value="${escapeHtml(this.name)}" />
+            <button id="host">Create a room</button>
+            <div class="row">
+              <input id="code" placeholder="Room code" aria-label="Room code" maxlength="6" value="${escapeHtml(prefillCode)}"
+                     autocapitalize="characters" autocomplete="off" spellcheck="false" />
+              <button id="join">Join</button>
+            </div>
+            <label class="muted" for="relay">Relay server</label>
+            <input id="relay" value="${escapeHtml(defaultRelayUrl())}" />
+          </details>
+          <div class="err" id="err" role="alert">${escapeHtml(error)}</div>
+          ${installHint}
+          <details>
+            <summary>Credits</summary>
+            <p class="muted">${ATTRIBUTION} Typeface: Fredoka, SIL Open Font License.</p>
+          </details>
         </div>
-        <div class="err" id="err">${escapeHtml(error)}</div>
-        ${installHint}
-        <details>
-          <summary class="muted">Relay server</summary>
-          <input id="relay" value="${escapeHtml(defaultRelayUrl())}" />
-          <div class="muted">Run <code>npm run relay</code> for a local one.</div>
-        </details>
-        <p class="muted" style="margin-top:14px">${ATTRIBUTION}</p>
       </div>
     `);
+    this.animateScene(el);
 
     const nameEl = el.querySelector<HTMLInputElement>('#name')!;
     const codeEl = el.querySelector<HTMLInputElement>('#code')!;
@@ -177,6 +198,30 @@ export class App {
     codeEl.addEventListener('keydown', (ev) => {
       if ((ev as KeyboardEvent).key === 'Enter') el.querySelector<HTMLElement>('#join')!.click();
     });
+  }
+
+  /** Two miners at work under the title, for as long as the menu is up. */
+  private animateScene(el: HTMLElement): void {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const digger = el.querySelector<HTMLImageElement>('#digger')!;
+    const walker = el.querySelector<HTMLImageElement>('#walker')!;
+    const digs = Array.from({ length: WN.DIG }, (_, f) => spriteUrl(`worker0_${WF.DIG + f}`));
+    const walks = Array.from({ length: WN.WALK }, (_, f) => spriteUrl(`worker0_${WF.WALK + f}`));
+    const t0 = performance.now();
+    const step = (now: number): void => {
+      if (!el.isConnected) return;
+      requestAnimationFrame(step);
+      const t = (now - t0) / 1000;
+      digger.src = digs[Math.floor(t * 2 * WN.DIG) % WN.DIG];
+      // There and back along the meadow, feet matched to the distance.
+      const span = el.clientWidth * 0.3;
+      const way = (t * 62) % (span * 2);
+      const back = way > span;
+      const x = back ? span * 2 - way : way;
+      walker.src = walks[Math.floor(way / 6.5) % WN.WALK];
+      walker.style.transform = `translateX(${x}px) scaleX(${back ? -1 : 1})`;
+    };
+    requestAnimationFrame(step);
   }
 
   // --- lobby ---------------------------------------------------------------
@@ -270,7 +315,7 @@ export class App {
       ? this.players.length > 1
         ? `Start round (${this.players.length} players)`
         : 'Start round (solo in a room)'
-      : 'Waiting for the host…';
+      : 'Waiting for the host';
   }
 
   // --- transitions ---------------------------------------------------------

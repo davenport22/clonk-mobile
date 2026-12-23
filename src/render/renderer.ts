@@ -10,14 +10,13 @@ import {
 import { LIQUID, MAT, PALETTE } from "../data/materials";
 import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
-import { WF } from "./worker";
+import { WF, WN } from "./worker";
 import { ROTOR_FRAMES } from "./objects";
 import { GEAR } from "../sim/gear";
 import { HAZARD } from "../sim/hazard";
 import { costOf, lacks, powered, raining, wind } from "../sim/settle";
 
 /** Shovel stroke: drive in, lever, pull back, lever. */
-const DIG_CYCLE = [0, 1, 2, 1];
 import { Camera } from "./camera";
 import { createContext } from "./gl";
 import { Particles } from "./particles";
@@ -65,6 +64,8 @@ export class Renderer {
   private post: PostFx;
   private particles = new Particles();
   private prevX = new Float32Array(MAX_ENTITIES);
+  private shownY = new Float32Array(MAX_ENTITIES);
+  private stepOff = new Float32Array(MAX_ENTITIES);
   private prevY = new Float32Array(MAX_ENTITIES);
   private hasPrev = new Uint8Array(MAX_ENTITIES);
   private surface = new Int32Array(GRID_W);
@@ -424,31 +425,36 @@ export class Renderer {
     }
   }
 
-  /** Mouse crosshair: four ticks around the aim point, no cursor hiding. */
-  private drawReticle(x: number, y: number): void {
-    const rect = this.batch.atlas.sprites.particle;
-    if (!rect) return;
-    const r = 4;
-    const pulse = 0.8 + 0.2 * Math.sin(this.time * 7);
-    for (let i = 0; i < 4; i++) {
-      const dx = i === 0 ? -r : i === 1 ? r : 0;
-      const dy = i === 2 ? -r : i === 3 ? r : 0;
-      this.batch.pushWorld(rect, x + dx, y + dy, 1.4, 1.4, 255, 245, 210, Math.round(190 * pulse));
-    }
-    this.batch.pushWorld(rect, x, y, 0.8, 0.8, 255, 255, 255, 150);
-  }
-
-  private clonkFrame(w: World, id: number): number {
+  /**
+   * Which drawing of a worker to show. Walking and climbing are read off the
+   * distance covered, so feet stay where they were put; the rest runs on time,
+   * offset per worker so a crew does not move in step.
+   */
+  private clonkFrame(w: World, id: number, x: number, y: number): number {
     const e = w.ents;
     const flags = e.flags[id];
-    const tick = w.tick;
-    if ((flags & EF.IN_WATER) !== 0) return (tick >> 3) & 1 ? WF.SWIM2 : WF.SWIM1;
-    if ((flags & EF.DIGGING) !== 0) return WF.DIG1 + DIG_CYCLE[(tick >> 2) & 3];
-    if ((flags & EF.CLIMBING) !== 0) return (tick >> 3) & 1 ? WF.CLIMB2 : WF.CLIMB1;
-    if ((flags & EF.IN_LIFT) !== 0) return WF.IDLE;
+    const pick = (first: number, n: number, turn: number): number => first + Math.floor((turn - Math.floor(turn)) * n);
+    const t = this.time + id * 0.37;
+    if ((flags & EF.IN_WATER) !== 0) return pick(WF.SWIM, WN.SWIM, t * 1.3);
+    if ((flags & EF.DIGGING) !== 0) return pick(WF.DIG, WN.DIG, t * 2.1);
+    if ((flags & EF.CLIMBING) !== 0) return pick(WF.CLIMB, WN.CLIMB, y / 9);
+    if ((flags & EF.IN_LIFT) !== 0) return pick(WF.IDLE, WN.IDLE, t * 0.4);
     if ((flags & EF.GROUNDED) === 0) return e.vy[id] < 0 ? WF.JUMP : WF.FALL;
-    if (Fx.abs(e.vx[id]) > 8192) return WF.WALK1 + (Math.floor(tick / 3) % 6);
-    return (tick >> 5) & 1 ? WF.IDLE2 : WF.IDLE;
+    if (Fx.abs(e.vx[id]) > 8192) return pick(WF.WALK, WN.WALK, (x * (e.facing[id] < 0 ? -1 : 1)) / 13);
+    return pick(WF.IDLE, WN.IDLE, t * 0.4);
+  }
+
+  /** Eases a walker over one-cell steps in the ground instead of popping up them. */
+  private easeStep(id: number, y: number, grounded: boolean, dt: number): number {
+    let off = this.stepOff[id];
+    if (grounded) {
+      const jump = this.shownY[id] - y;
+      off = Math.abs(jump) <= 3.5 ? jump : 0;
+    }
+    off *= Math.exp(-dt * 16);
+    this.stepOff[id] = off;
+    this.shownY[id] = y + off;
+    return y + off;
   }
 
   frame(w: World, view: FrameView, dt: number): void {
@@ -601,7 +607,8 @@ export class Renderer {
             );
           }
         } else if (kind === EK.CLONK) {
-          const frame = this.clonkFrame(w, i);
+          y = this.easeStep(i, y, (e.flags[i] & EF.GROUNDED) !== 0, dt);
+          const frame = this.clonkFrame(w, i, x, y);
           const flip = e.facing[i] < 0 ? -1 : 1;
           // Flash red when badly hurt.
           const hp = e.hp[i];
@@ -629,7 +636,6 @@ export class Renderer {
       }
     }
 
-    if (view.showAim) this.drawReticle(view.aimX, view.aimY);
 
     this.particles.draw(this.batch);
     this.batch.flush(camX, camY, this.camera.viewW, this.camera.viewH);

@@ -159,7 +159,108 @@ const vec3 TUNNEL_COL = vec3(0.30, 0.23, 0.17);
 
 // --- surface shape ---------------------------------------------------------
 
-float solidF(ivec2 c) { return isVoid(matAt(c)) ? 0.0 : 1.0; }
+float solidF(ivec2 c) { uint m = matAt(c); return isVoid(m) || m == 12u ? 0.0 : 1.0; }
+
+/** How much foliage surrounds a point, blurred well past the cell grid. */
+float leafCover(vec2 w) {
+  vec2 p = w - 0.5;
+  ivec2 b = ivec2(floor(p));
+  float sum = 0.0;
+  float tot = 0.0;
+  for (int y = -1; y <= 2; y++) for (int x = -1; x <= 2; x++) {
+    vec2 d = vec2(float(x), float(y)) - fract(p);
+    float k = max(0.0, 1.0 - dot(d, d) / 5.0);
+    k *= k;
+    tot += k;
+    if (matAt(b + ivec2(x, y)) == 12u) sum += k;
+  }
+  return sum / tot;
+}
+
+/**
+ * A crown as round puffs of leaves: the nearest of a jittered field of balls,
+ * each lit from the upper right like the sun in the sky. rgb is the colour, w
+ * the coverage, so crowns have scalloped outlines rather than cell edges.
+ */
+vec4 foliage(vec2 w) {
+  vec2 sway = vec2(sin(uTime * 1.1 + w.x * 0.04) * 0.5, 0.0);
+  vec2 q = (w + sway) / 4.6;
+  vec2 g = floor(q);
+  float best = 9.0;
+  vec3 blend = vec3(0.0);
+  float mass = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    ivec2 id = ivec2(g) + ivec2(x, y);
+    vec2 o = vec2(hash1(id), hash1(id + ivec2(57, 113)));
+    vec2 d = g + vec2(float(x), float(y)) + 0.2 + 0.6 * o - q;
+    float l = dot(d, d);
+    best = min(best, l);
+    // Neighbouring puffs melt into each other instead of meeting at a crease.
+    float k = exp(-l * 9.0);
+    blend += vec3(-d, o.x) * k;
+    mass += k;
+  }
+  vec2 rel = blend.xy / mass;
+  float tone = blend.z / mass;
+  float r = sqrt(best);
+  float cover = leafCover(w + sway) + (0.42 - r) * 0.34;
+  float a = smoothstep(0.40, 0.48, cover);
+  float light = clamp(0.5 + dot(rel, vec2(0.62, -0.9)), 0.0, 1.0);
+  float high = 1.0 - leafCover(w + vec2(2.6, -4.2));
+  float v = light * 0.62 + high * 0.42 - smoothstep(0.5, 0.85, r) * 0.3 + (vnoise(w * 1.7) - 0.5) * 0.16;
+  vec3 col = mix(vec3(0.13, 0.30, 0.15), vec3(0.30, 0.52, 0.19), smoothstep(0.12, 0.5, v));
+  col = mix(col, vec3(0.62, 0.77, 0.30), smoothstep(0.5, 0.95, v));
+  col *= 0.92 + 0.16 * tone;
+  // A soft dark rim holds the crown against the sky.
+  col = mix(vec3(0.10, 0.21, 0.12), col, smoothstep(0.44, 0.60, cover));
+  return vec4(col, a);
+}
+
+/** Whether any leaf is near enough for foliage() to matter here. */
+bool leafNear(ivec2 c) {
+  return matAt(c) == 12u || matAt(c + ivec2(2, 0)) == 12u || matAt(c - ivec2(2, 0)) == 12u
+      || matAt(c + ivec2(0, 2)) == 12u || matAt(c - ivec2(0, 2)) == 12u;
+}
+
+/**
+ * The material to draw at a point inside solid ground, with how clear-cut the
+ * choice is. A weighted vote of the nine cells around it rounds the corners of
+ * veins and boulders, which the raw grid draws as stairs.
+ */
+uint votedMaterial(uint m, ivec2 c, out float margin) {
+  margin = 1.0;
+  // Inside a vein, which is nearly everywhere, there is nothing to decide.
+  if (matAt(c + ivec2(1, 0)) == m && matAt(c - ivec2(1, 0)) == m
+      && matAt(c + ivec2(0, 1)) == m && matAt(c - ivec2(0, 1)) == m) return m;
+  uint around[9];
+  float wt[9];
+  vec2 f = fract(vWorld) - 0.5;
+  for (int k = 0; k < 9; k++) {
+    ivec2 o = ivec2(k % 3 - 1, k / 3 - 1);
+    around[k] = matAt(c + o);
+    vec2 d = vec2(o) - f;
+    wt[k] = exp(-dot(d, d) * 1.1);
+  }
+  float top = 0.0;
+  float second = 0.0;
+  uint pick = m;
+  for (int k = 0; k < 9; k++) {
+    uint n = around[k];
+    if (isVoid(n) || isLiquidM(n) || n == 11u || n == 12u || n == 10u) continue;
+    bool seen = false;
+    float sum = 0.0;
+    for (int j = 0; j < 9; j++) {
+      if (around[j] != n) continue;
+      if (j < k) { seen = true; break; }
+      sum += wt[j];
+    }
+    if (seen) continue;
+    if (sum > top) { second = top; top = sum; pick = n; }
+    else if (sum > second) second = sum;
+  }
+  margin = second <= 0.0 ? 1.0 : clamp((top - second) / (top + second), 0.0, 1.0);
+  return pick;
+}
 
 /** Smoothly interpolated solidity, so cell corners round off. */
 float coverage(vec2 w) {
@@ -212,12 +313,13 @@ vec3 tunnelColour(ivec2 c) {
  * and the march would cost eight texture fetches for nothing.
  */
 float sunShadow(ivec2 c, float surf) {
-  if (float(c.y) > surf + 34.0) return 0.0;
+  float reach = 1.0 - smoothstep(14.0, 34.0, float(c.y) - surf);
+  if (reach <= 0.0) return 0.0;
   const int STEPS[8] = int[8](2, 4, 7, 11, 16, 22, 30, 40);
   for (int i = 0; i < 8; i++) {
     float d = float(STEPS[i]);
     ivec2 q = c + ivec2(int(-0.48 * d), int(-0.88 * d));
-    if (!isVoid(matAt(q))) return 1.0 - float(i) / 9.0;
+    if (!isVoid(matAt(q))) return (1.0 - float(i) / 9.0) * reach;
   }
   return 0.0;
 }
@@ -225,14 +327,14 @@ float sunShadow(ivec2 c, float surf) {
 /** Material of the nearest solid neighbour, for antialiasing the silhouette. */
 uint nearestSolid(ivec2 c) {
   uint m;
-  m = matAt(c + ivec2(0, 1)); if (!isVoid(m)) return m;
-  m = matAt(c + ivec2(0, -1)); if (!isVoid(m)) return m;
-  m = matAt(c + ivec2(-1, 0)); if (!isVoid(m)) return m;
-  m = matAt(c + ivec2(1, 0)); if (!isVoid(m)) return m;
-  m = matAt(c + ivec2(-1, 1)); if (!isVoid(m)) return m;
-  m = matAt(c + ivec2(1, 1)); if (!isVoid(m)) return m;
-  m = matAt(c + ivec2(-1, -1)); if (!isVoid(m)) return m;
-  m = matAt(c + ivec2(1, -1)); if (!isVoid(m)) return m;
+  m = matAt(c + ivec2(0, 1)); if (!isVoid(m) && m != 12u) return m;
+  m = matAt(c + ivec2(0, -1)); if (!isVoid(m) && m != 12u) return m;
+  m = matAt(c + ivec2(-1, 0)); if (!isVoid(m) && m != 12u) return m;
+  m = matAt(c + ivec2(1, 0)); if (!isVoid(m) && m != 12u) return m;
+  m = matAt(c + ivec2(-1, 1)); if (!isVoid(m) && m != 12u) return m;
+  m = matAt(c + ivec2(1, 1)); if (!isVoid(m) && m != 12u) return m;
+  m = matAt(c + ivec2(-1, -1)); if (!isVoid(m) && m != 12u) return m;
+  m = matAt(c + ivec2(1, -1)); if (!isVoid(m) && m != 12u) return m;
   return 0u;
 }
 
@@ -251,18 +353,6 @@ vec3 lightAt(vec2 p) {
 }
 
 // --- sky -------------------------------------------------------------------
-
-/**
- * Cumulus field.
- *
- * Four octaves rather than the two the ground textures use, because a cloud
- * needs a billowed edge and two octaves give a smooth blob. This is the one
- * place in the shader where the extra samples earn their cost.
- */
-float cloudField(vec2 p) {
-  return vnoise(p) * 0.41 + vnoise(p * 2.07) * 0.28
-       + vnoise(p * 4.13) * 0.19 + vnoise(p * 8.31) * 0.12;
-}
 
 /**
  * A ridge line for a distant mountain range, in layer pixels. Two octaves of
@@ -287,43 +377,78 @@ vec3 sky(vec2 world, vec2 screen) {
   float sd = length((screen - sunScreen) * vec2(aspect, 1.0));
   col += vec3(1.0, 0.93, 0.78) * (0.22 * smoothstep(0.55, 0.0, sd) + 0.5 * smoothstep(0.035, 0.0, sd));
 
-  // Fair-weather cumulus: sparse, soft-edged, sunlit on top and grey-blue
-  // underneath. Screen space, drifting slowly with a little parallax.
+  // Fair-weather cumulus: heaped puffs on a flat base, sunlit on top. Two
+  // rows drift at different speeds.
   vec2 sp = vec2(screen.x * aspect, screen.y);
-  vec2 q = sp * vec2(2.6, 4.2) + vec2(uCam.x * 0.0006 + uTime * 0.003, uCam.y * 0.0003);
-  float c = cloudField(q);
-  float below = cloudField(q + vec2(0.0, 0.06));
-  float body = smoothstep(0.58, 0.70, c) * (1.0 - smoothstep(0.35, 0.75, h));
-  float shade = clamp((below - c) * 3.0 + 0.35, 0.0, 1.0);
-  vec3 cloud = mix(vec3(1.0, 0.99, 0.96), vec3(0.66, 0.72, 0.82), shade);
-  col = mix(col, cloud, body * 0.92);
+  for (int row = 0; row < 2 && h < 0.8; row++) {
+    float size = row == 0 ? 0.62 : 0.9;
+    vec2 q = vec2(sp.x + uCam.x * (row == 0 ? 0.0005 : 0.0009) + uTime * (row == 0 ? 0.002 : 0.0035), sp.y + uCam.y * 0.0003) / size;
+    float cell = floor(q.x);
+    float body = 0.0;
+    float lightC = 0.0;
+    float fray = -1.0;
+    for (int n = -1; n <= 1; n++) {
+      ivec2 id = ivec2(int(cell) + n, 300 + row * 17);
+      float h0 = hash1(id);
+      if (h0 < 0.3) continue;
+      vec2 at0 = vec2(cell + float(n) + 0.3 + 0.4 * hash1(id + ivec2(0, 5)), (row == 0 ? 0.34 : 0.10) + 0.22 * hash1(id + ivec2(0, 9)));
+      float wide = 0.20 + 0.14 * h0;
+      // Most of the sky is nowhere near this cloud.
+      vec2 off = q - at0;
+      if (abs(off.x) > wide * 1.35 || off.y > 0.013 || off.y < -wide) continue;
+      if (fray < 0.0) fray = (vnoise(q * 30.0) - 0.5) * 0.12;
+      for (int k = 0; k < 6; k++) {
+        float t = float(k) / 5.0 * 2.0 - 1.0;
+        float rad = wide * (0.46 - 0.24 * t * t) * (0.8 + 0.4 * hash1(id + ivec2(k, 21)));
+        vec2 ctr = at0 + vec2(t * wide, -rad * 0.75);
+        vec2 d = q - ctr;
+        float l = length(d) / rad;
+        float a = smoothstep(1.0, 0.86, l + fray) * smoothstep(0.012, -0.012, q.y - at0.y);
+        float lit = clamp(0.62 + dot(d / rad, vec2(0.35, -0.5)), 0.0, 1.0) * smoothstep(0.02, -0.16, q.y - at0.y - 0.0);
+        lightC = mix(lightC, lit, a);
+        body = max(body, a);
+      }
+    }
+    vec3 cloud = mix(vec3(0.74, 0.82, 0.92), vec3(1.0, 0.995, 0.97), lightC);
+    col = mix(col, cloud, body * (row == 0 ? 0.8 : 0.96) * (1.0 - smoothstep(0.45, 0.8, h)));
+  }
 
   // Distant ranges, two layers. Each is drawn in its own parallax space so it
   // slides behind the island more slowly the further away it is, and fades
   // towards the horizon colour with distance: aerial perspective.
-  for (int L = 0; L < 2; L++) {
-    float k = L == 0 ? 0.12 : 0.28;
+  for (int L = 0; L < 3; L++) {
+    float k = L == 0 ? 0.08 : L == 1 ? 0.18 : 0.32;
     vec2 lp = world - uCam * (1.0 - k);
-    float base = uSea - (L == 0 ? 150.0 : 95.0);
-    float amp = L == 0 ? 160.0 : 90.0;
-    float r = ridge(lp.x, float(L) * 31.0);
-    float top = base - r * amp;
+    float base = uSea - (L == 0 ? 165.0 : L == 1 ? 118.0 : 78.0);
+    float amp = L == 0 ? 120.0 : L == 1 ? 105.0 : 70.0;
+    float seed = float(L) * 31.0;
+    float r = ridge(lp.x, seed);
+    // Crags on the far range, treetops on the hills.
+    float crag = L == 0 ? abs(vnoise(vec2(lp.x * 0.05, 3.0)) - 0.5) * 22.0 + abs(vnoise(vec2(lp.x * 0.16, 9.0)) - 0.5) * 7.0 : 0.0;
+    float fir = 0.0;
+    if (L > 0) {
+      float pitch = L == 1 ? 4.0 : 7.0;
+      float u = lp.x / pitch;
+      float hgt = hash1(ivec2(int(floor(u)), 40 + L));
+      fir = (1.0 - abs(fract(u) * 2.0 - 1.0)) * pitch * (0.7 + 1.1 * hgt);
+    }
+    float top = base - r * amp - crag - fir;
     if (lp.y > top) {
       float under = lp.y - top;
       vec3 col0;
       if (L == 0) {
-        // Far range: blue-grey rock, snow on the high peaks.
-        col0 = vec3(0.50, 0.58, 0.68);
-        float snowLine = smoothstep(0.66, 0.74, r) * (1.0 - smoothstep(4.0, 6.0 + 40.0 * (r - 0.66), under));
-        col0 = mix(col0, vec3(0.93, 0.95, 0.98), snowLine);
+        // Faces turned to the sun or away from it, snow lying on the upper parts.
+        float face = vnoise(vec2(lp.x * 0.05 + under * 0.03, 3.0)) - vnoise(vec2(lp.x * 0.05 + under * 0.03 + 0.35, 3.0));
+        col0 = mix(vec3(0.42, 0.50, 0.66), vec3(0.62, 0.68, 0.78), smoothstep(-0.10, 0.12, face));
+        float line = 14.0 + 60.0 * (r - 0.45) + 16.0 * vnoise(vec2(lp.x * 0.09, 17.0));
+        float snow = smoothstep(line, line - 5.0, under);
+        col0 = mix(col0, mix(vec3(0.80, 0.87, 0.97), vec3(1.0, 0.99, 0.97), smoothstep(-0.08, 0.08, face)), snow);
       } else {
-        // Near hills: forested, green going blue with distance.
-        col0 = vec3(0.30, 0.44, 0.34) * (0.92 + 0.16 * vnoise(lp * vec2(0.08, 0.12)));
+        vec3 far = L == 1 ? vec3(0.33, 0.52, 0.47) : vec3(0.27, 0.49, 0.30);
+        col0 = far * (0.86 + 0.28 * vnoise(lp * vec2(0.10, 0.16)));
+        col0 = mix(col0, far * 1.45, 0.4 * smoothstep(10.0, 60.0, under));
       }
-      // Light from the sun's side, from the ridge's slope, softly.
-      float slope = ridge(lp.x + 12.0, float(L) * 31.0) - ridge(lp.x - 12.0, float(L) * 31.0);
-      col0 *= 1.0 + clamp(slope * 2.5, -0.12, 0.12);
-      float haze = (L == 0 ? 0.42 : 0.22) + 0.3 * smoothstep(0.0, 200.0, under);
+      float haze = (L == 0 ? 0.46 : L == 1 ? 0.26 : 0.10) + 0.34 * smoothstep(0.0, 170.0, under);
       col = mix(col0, horizon, clamp(haze, 0.0, 0.85));
     }
   }
@@ -363,25 +488,6 @@ vec3 material(uint m, ivec2 c, vec2 w) {
     vec3 col = mix(vec3(0.24, 0.17, 0.11), vec3(0.50, 0.38, 0.26), furrow);
     col *= 0.55 + 0.45 * round_ + 0.25 * across;
     if (vnoise(p * 0.4) > 0.82) col *= 0.7;
-    return col;
-  }
-  if (m == 12u) {
-    // Foliage: overlapping leaf clusters, sunlit on their upper right, darker
-    // the deeper into the crown a point lies, with gaps of shadow between.
-    int fromTop = 8;
-    for (int k = 1; k <= 8; k++) { if (matAt(c - ivec2(0, k)) != 12u) { fromTop = k - 1; break; } }
-    int fromRight = 6;
-    for (int k = 1; k <= 6; k++) { if (matAt(c + ivec2(k, 0)) != 12u) { fromRight = k - 1; break; } }
-    float clusters = vnoise(p * 0.42) * 0.6 + vnoise(p * 1.05) * 0.4;
-    float leaf = vnoise(p * 2.4);
-    vec3 deep = vec3(0.10, 0.20, 0.08);
-    vec3 mid = vec3(0.22, 0.38, 0.13);
-    vec3 lit = vec3(0.50, 0.64, 0.24);
-    float sun = clamp(1.0 - float(fromTop) / 6.0, 0.0, 1.0) * 0.7 + clamp(1.0 - float(fromRight) / 5.0, 0.0, 1.0) * 0.3;
-    vec3 col = mix(deep, mid, smoothstep(0.25, 0.6, clusters));
-    col = mix(col, lit, smoothstep(0.45, 0.85, clusters * 0.6 + sun * 0.5 + leaf * 0.15) * (0.4 + 0.6 * sun));
-    col *= 0.9 + 0.2 * leaf;
-    if (clusters < 0.26) col *= 0.6;
     return col;
   }
   if (m == 18u) {
@@ -442,13 +548,16 @@ vec4 grassBlade(ivec2 c, float surf) {
   if (g < 0) return vec4(0.0);
   float sway = sin(uTime * 1.3 + vWorld.x * 0.05) * 0.25;
   float above = float(c.y + g) - vWorld.y;            // height above the ground, cells
-  float fx = floor((vWorld.x + sway * above * 0.4) * 3.0);
-  float r = hash1(ivec2(int(fx), 77));
-  float hgt = 0.6 + r * 2.2;
-  if (r < 0.25 || above > hgt) return vec4(0.0);
-  vec3 base = vec3(0.24, 0.42, 0.14);
-  vec3 tip = vec3(0.56, 0.72, 0.28);
-  return vec4(mix(base, tip, clamp(above / hgt, 0.0, 1.0)) * (0.9 + 0.2 * r), 1.0);
+  float gx = (vWorld.x + sway * above * 0.5) * 1.15;
+  float r = hash1(ivec2(int(floor(gx)), 77));
+  float hgt = 1.0 + r * 2.4;
+  if (above > hgt) return vec4(0.0);
+  float body = abs(fract(gx) - 0.5) * 2.0;
+  float a = smoothstep(0.0, 0.25, 1.0 - above / hgt - body * 0.9);
+  vec3 col = mix(vec3(0.27, 0.50, 0.17), vec3(0.66, 0.82, 0.32), clamp(above / hgt, 0.0, 1.0)) * (0.9 + 0.2 * r);
+  // Now and then a flower.
+  if (r > 0.955 && above > hgt - 1.1) { col = hash1(ivec2(int(floor(gx)), 5)) > 0.5 ? vec3(1.0, 0.93, 0.55) : vec3(1.0, 0.72, 0.74); a = 1.0 - smoothstep(0.55, 0.75, body); }
+  return vec4(col, a);
 }
 
 /** Colour of the open air at a point: sky above the ground, tunnel below it. */
@@ -557,6 +666,8 @@ vec3 waterColour(ivec2 c, float depth) {
 /** Fully shaded material colour, including relief and edge lighting. */
 vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad) {
   if (isLiquidM(m)) return waterColour(c, depth);
+  float margin = 1.0;
+  if (m != 10u && m != 11u) m = votedMaterial(m, c, margin);
   vec3 col = material(m, c, vWorld);
   float below = float(c.y) - surf;
 
@@ -571,15 +682,8 @@ vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad)
   }
   col = mix(col, col * vec3(0.86, 0.88, 0.94), smoothstep(10.0, 260.0, below));
 
-  // Seams: a slight darkening where two different solids meet, so veins sit
-  // in the rock instead of looking pasted on.
-  uint n1 = matAt(c + ivec2(1, 0));
-  uint n2 = matAt(c + ivec2(0, 1));
-  uint n3 = matAt(c + ivec2(-1, 0));
-  uint n4 = matAt(c + ivec2(0, -1));
-  bool seam = (!isVoid(n1) && !isLiquidM(n1) && n1 != m) || (!isVoid(n2) && !isLiquidM(n2) && n2 != m)
-           || (!isVoid(n3) && !isLiquidM(n3) && n3 != m) || (!isVoid(n4) && !isLiquidM(n4) && n4 != m);
-  if (seam) col *= 0.86;
+  // Seams: a soft dark line where two solids meet, so veins sit in the rock.
+  col *= mix(0.62, 1.0, smoothstep(0.0, 0.42, margin));
 
   // Relief from the coverage gradient, lit from the sun's side.
   float slope = length(grad);
@@ -613,6 +717,13 @@ void main() {
   ivec2 c = ivec2(floor(vWorld));
   uint m = matAt(c);
   float surf = float(texelFetch(uSurf, ivec2(clamp(c.x, 0, int(uGrid.x) - 1), 0), 0).r);
+  // Shading that depends on depth uses a rounded surface line, or every cliff
+  // casts a vertical edge straight down through the soil.
+  float soft = surf;
+  if (!isVoid(m) && float(c.y) < surf + 60.0) {
+    for (int k = -2; k <= 2; k++) if (k != 0) soft += float(texelFetch(uSurf, ivec2(clamp(c.x + k * 9, 0, int(uGrid.x) - 1), 0), 0).r);
+    soft = max(surf, soft / 5.0);
+  }
   float depth = clamp((float(c.y) - surf) / 260.0, 0.0, 1.0);
 
   // Antialiased silhouette. The smoothed coverage field decides how much of
@@ -626,8 +737,10 @@ void main() {
   vec3 col;
   bool lit = true;
 
+  // Behind foliage is whatever the air there would show.
+  if (m == 12u) m = 0u;
   if (!isVoid(m) && fill >= 0.999) {
-    col = solidColour(m, c, surf, depth, cov, grad);
+    col = solidColour(m, c, soft, depth, cov, grad);
   } else if (isVoid(m) && fill <= 0.001) {
     col = airColour(c, surf, depth);
     if (float(c.y) <= surf) lit = false;
@@ -636,22 +749,20 @@ void main() {
     // what antialiases the outline.
     uint sm = isVoid(m) ? nearestSolid(c) : m;
     vec3 air = airColour(c, surf, depth);
-    vec3 solid = sm == 0u ? air : solidColour(sm, c, surf, depth, cov, grad);
+    vec3 solid = sm == 0u ? air : solidColour(sm, c, soft, depth, cov, grad);
     col = mix(air, solid, fill);
   }
 
-  // Ragged crowns: open air right beside foliage sometimes holds a stray
-  // cluster of leaves, so a crown's outline is leafy rather than cell-shaped.
-  if (isVoid(m) && fill < 0.5) {
-    bool nearLeaf = matAt(c + ivec2(1, 0)) == 12u || matAt(c - ivec2(1, 0)) == 12u
-                 || matAt(c + ivec2(0, 1)) == 12u || matAt(c - ivec2(0, 1)) == 12u;
-    if (nearLeaf && vnoise(vWorld * 1.3) > 0.56) {
-      col = material(12u, c, vWorld) * (1.0 - 0.18 * sunShadow(c, surf));
-    }
-  }
   if (isVoid(m) && fill < 0.5) {
     vec4 gb = grassBlade(c, surf);
-    if (gb.w > 0.0) col = gb.rgb * (1.0 - 0.18 * sunShadow(c, surf));
+    col = mix(col, gb.rgb * (1.0 - 0.18 * sunShadow(c, surf)), gb.w);
+  }
+
+  // Crowns stand in front of trunks and sky alike.
+  if (float(c.y) < surf + 40.0 && leafNear(c)) {
+    vec4 lf = foliage(vWorld);
+    col = mix(col, lf.rgb, lf.w);
+    if (lf.w > 0.5) lit = true;
   }
 
   // Lava glows by itself: no shading pass dims it.
