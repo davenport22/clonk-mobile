@@ -1,13 +1,15 @@
 import * as Fx from '../fx/fx';
-import { BLAST_HURT_RADIUS, BLAST_RADIUS, BOT_THINK, CLONK_H, GRID_H, GRID_W, HIRE_COST, MODE } from '../data/config';
+import { BLAST_HURT_RADIUS, BLAST_RADIUS, BOT_THINK, CLONK_H, GRID_H, GRID_W, HIRE_COST, LORRY_CAPACITY, LORRY_W, MODE } from '../data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
-import { GEAR, hasGear, inStore, make } from './gear';
+import { GEAR, PACK, equip, hasGear, inStore, make, propSpan, stow } from './gear';
+import { HAZARD, weakRoof } from './hazard';
+import { roadbed, trackGap } from './lorry';
 import { at } from './grid';
 import { TOOL, BTN, type InputFrame } from './input';
 import { navigate } from './nav';
 import { hire } from './crew';
 import { BUY, SELL, costOf, countOf, drawable, lacks, openSite, placeSite, plotTrouble, SIZE, buy, sell } from './settle';
-import { EF, EK, atHome, teamStock, type World } from './world';
+import { EF, EK, atHome, lorryLoad, teamStock, type World } from './world';
 
 /**
  * Workers that find their own work.
@@ -32,9 +34,13 @@ const JOB = {
   SUPPLY: 7,
   /** Set a charge against a seam that no shovel moves. */
   BLAST: 8,
+  /** Lay track from a lorry to the base. */
+  RAIL: 9,
 };
 
 const SIGHT = 420;
+
+const road = new Int16Array(GRID_W);
 
 /** Half the width, and the depth, of the ground kept under a team's base. */
 const KEEP_X = 36;
@@ -45,6 +51,7 @@ function findMaterial(w: World, cx: number, cy: number, want: number, radius: nu
   const flag = w.teamFlag[team];
   const hx = flag < 0 ? -1000 : Fx.floor(w.ents.x[flag]);
   const hy = flag < 0 ? 0 : Fx.floor(w.ents.y[flag]);
+  const roads = roadbed(w, team, road);
   let best = -1;
   let bestD = radius;
   const x0 = Math.max(2, cx - radius);
@@ -63,8 +70,11 @@ function findMaterial(w: World, cx: number, cy: number, want: number, radius: nu
       if (want === MAT.WOOD && SOLID[at(w, x, y + 4)] === 0 && SOLID[at(w, x, y + 6)] === 0 && SOLID[at(w, x, y + 8)] === 0) continue;
       const d = dy + (x > cx ? x - cx : cx - x);
       if (d < bestD) {
+        if (want === MAT.WOOD && buried(w, x, y)) continue;
         if (spare && (tooClose(w, team, x, y) || !worthCharge(w, x, y))) continue;
         if (hot(w, x, y)) continue;
+        // Nor from under a lorry's road.
+        if (roads && road[x] > 0 && y > road[x] - 3 && y < road[x] + 20) continue;
         bestD = d;
         best = y * GRID_W + x;
       }
@@ -126,6 +136,37 @@ function buildSite(w: World, team: number, kind: number): number {
   return -1;
 }
 
+/** Range of a pump, less a margin: to either side, and down. */
+const PUMP_X = 70;
+const PUMP_Y = 150;
+
+/** A plot for a pump over the gold this worker would go for, if that lies under water; or -1. */
+function pumpSite(w: World, id: number, team: number): number {
+  const cell = goldToBlast(w, id, team);
+  if (cell < 0) return -1;
+  const gx = cell % GRID_W;
+  const gy = cell >> 10;
+  let wet = 0;
+  for (let dy = -30; dy <= 5; dy += 5) {
+    for (let dx = -20; dx <= 20; dx += 5) if (at(w, gx + dx, gy + dy) === MAT.WATER) wet++;
+  }
+  if (wet < 12) return -1;
+  // One that is there already just needs time.
+  for (let i = 0; i < w.entCount; i++) {
+    if (w.ents.kind[i] === EK.PUMP && Math.abs(Fx.floor(w.ents.x[i]) - gx) <= PUMP_X + 20) return -1;
+  }
+  for (let off = 0; off <= PUMP_X; off += 5) {
+    for (let s = -1; s <= 1; s += 2) {
+      const x = gx + off * s;
+      if (x < 20 || x > GRID_W - 20) continue;
+      let y = Math.max(3, gy - PUMP_Y);
+      while (y < gy && SOLID[at(w, x, y)] === 0) y++;
+      if (y < gy && plotTrouble(w, x, y - 1, EK.PUMP) === 0) return (y - 1) * GRID_W + x;
+    }
+  }
+  return -1;
+}
+
 /** Which material to dig for each kind of chunk. Metal comes out of ore and coal. */
 const SOURCE = [MAT.COAL, MAT.ORE, MAT.GOLD, MAT.ORE, MAT.WOOD, MAT.LOAM, MAT.BRIM];
 
@@ -175,6 +216,7 @@ export function botTrade(w: World, p: number): void {
     if (SELL[k] > 0 && spare > 0) sell(w, team, k, spare);
   }
   if (inStore(w, team, GEAR.STICK) < 4) make(w, team, GEAR.STICK);
+  if (w.meta[0] !== 0 && inStore(w, team, GEAR.PROP) < 1 && teamStock(w, team, CHUNK_KIND.WOOD) >= 3) make(w, team, GEAR.PROP);
   if (crew < 4 && w.coins[team] >= HIRE_COST) hire(w, p);
   if (w.mode === MODE.MELEE) return;
   // Coins lying about dig no gold: get what the next step is waiting for.
@@ -202,7 +244,7 @@ function think(w: World, id: number, bot: boolean): void {
   const site = openSite(w, team);
   if (e.carry[id] >= 0) {
     if (site >= 0 && lacks(w, site, e.item[e.carry[id]]) > 0) return set(JOB.SUPPLY, 0, 0, site);
-    return set(JOB.HAUL, 0, 0, -1);
+    return set(JOB.HAUL, 0, 0, lorryOnTheWay(w, id));
   }
 
   if (bot) {
@@ -218,6 +260,9 @@ function think(w: World, id: number, bot: boolean): void {
         const spot = buildSite(w, team, next);
         if (spot >= 0) return set(JOB.BUILD, spot % GRID_W, spot >> 10, next);
       }
+      if (e.aux2[id] === JOB.BUILD && e.ordT[id] === EK.PUMP && plotTrouble(w, e.ordX[id], e.ordY[id], EK.PUMP) === 0) return;
+      const wet = countOf(w, team, EK.TURBINE) > 0 && countOf(w, team, EK.PUMP) < 2 ? pumpSite(w, id, team) : -1;
+      if (wet >= 0) return set(JOB.BUILD, wet % GRID_W, wet >> 10, EK.PUMP);
     }
   }
   if (site >= 0 && drawable(w, team, site) >= 0) {
@@ -225,6 +270,17 @@ function think(w: World, id: number, bot: boolean): void {
     let others = 0;
     for (let i = 0; i < w.entCount; i++) if (i !== id && e.kind[i] === EK.CLONK && e.team[i] === team && e.aux2[i] === JOB.DRAW) others++;
     if (others < 2) return set(JOB.DRAW, 0, 0, site);
+  }
+
+  // Track for a lorry that stands out there, one worker at a time.
+  if (hasGear(w, id, GEAR.RAIL) || inStore(w, team, GEAR.RAIL) > 0) {
+    let busy = false;
+    for (let i = 0; i < w.entCount; i++) if (i !== id && e.kind[i] === EK.CLONK && e.team[i] === team && e.aux2[i] === JOB.RAIL) busy = true;
+    for (let i = 0; i < w.entCount && !busy; i++) {
+      if (e.kind[i] !== EK.LORRY || e.team[i] !== team) continue;
+      const gap = trackGap(w, i);
+      if (gap >= 0) return set(JOB.RAIL, gap % GRID_W, gap >> 10, i);
+    }
   }
 
   // On the way to a seam with a charge: loose chunks can wait.
@@ -251,6 +307,50 @@ function think(w: World, id: number, bot: boolean): void {
     return set(JOB.MINE, cell % GRID_W, m === MAT.WOOD ? y - 5 : y, m);
   }
   set(JOB.NONE, 0, 0, -1);
+}
+
+/** A lorry with a finished track, room for more, and a shorter walk than the base; or -1. */
+function lorryOnTheWay(w: World, id: number): number {
+  const e = w.ents;
+  const flag = w.teamFlag[e.team[id]];
+  if (flag < 0) return -1;
+  const far = (i: number): number => Math.abs(Fx.floor(e.x[i] - e.x[id])) + Math.abs(Fx.floor(e.y[i] - e.y[id]));
+  for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] !== EK.LORRY || e.team[i] !== e.team[id] || lorryLoad(w, i) >= LORRY_CAPACITY) continue;
+    if (far(i) + 40 < far(flag) && trackGap(w, i) === -2) return i;
+  }
+  return -1;
+}
+
+/**
+ * Whoever hears the roof creak and has a prop puts it up; whoever has none
+ * steps out from under it. Returns true while seeing to that.
+ */
+export function mindRoof(w: World, id: number, out: InputFrame): boolean {
+  if (w.meta[0] === 0) return false;
+  const e = w.ents;
+  const cx = Fx.floor(e.x[id]);
+  const cy = Fx.floor(e.y[id]);
+  for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] !== EK.HAZARD || e.aux[i] !== HAZARD.ROOF) continue;
+    const hx = Fx.floor(e.x[i]);
+    const hy = Fx.floor(e.y[i]);
+    const dx = hx - cx;
+    if (Math.abs(dx) > 30 || cy <= hy || cy - hy > 60 || !weakRoof(w, hx, hy)) continue;
+    if (hasGear(w, id, GEAR.PROP) && propSpan(w, hx, hy + 3) !== null) {
+      if (Math.abs(dx) > 6) out.dx = dx > 0 ? 64 : -64;
+      else if ((e.flags[id] & EF.GROUNDED) !== 0 && propSpan(w, cx, cy) !== null) {
+        out.sel = TOOL.PROP;
+        if ((e.pbtn[id] & BTN.ACTION) === 0) out.buttons |= BTN.ACTION;
+      }
+      return true;
+    }
+    if (Math.abs(dx) < 15) {
+      out.dx = dx > 0 ? -64 : 64;
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Nearest burning charge within reach of its blast and a bit, or -1. */
@@ -320,6 +420,13 @@ function goldToBlast(w: World, id: number, team: number): number {
   return findMaterial(w, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]), MAT.GOLD, SIGHT * 2, team, true);
 }
 
+/** Whether a trunk has ground on top of it: nobody digs up a road for a stump. */
+function buried(w: World, x: number, y: number): boolean {
+  let up = y;
+  while (up > 0 && at(w, x, up) === MAT.WOOD) up--;
+  return SOLID[at(w, x, up)] === 1 || SOLID[at(w, x, up - 2)] === 1;
+}
+
 /** Whether lava or acid stands close enough to run into the hole. */
 function hot(w: World, x: number, y: number): boolean {
   for (let dy = -18; dy <= 12; dy += 6) {
@@ -371,7 +478,13 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
 
   if ((w.tick + id * 5) % BOT_THINK === 0) think(w, id, w.isBot[e.player[id]] === 1);
 
-  if (takeCover(w, id, out)) return out;
+  // A prop goes along on every trip, where roofs can come down.
+  if (
+    w.meta[0] !== 0 && (w.tick & 15) === 0 && !hasGear(w, id, GEAR.PROP) && inStore(w, e.team[id], GEAR.PROP) > 0 &&
+    hasGear(w, id, GEAR.NONE) && atHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]))
+  ) equip(w, id, GEAR.PROP);
+
+  if (takeCover(w, id, out) || mindRoof(w, id, out)) return out;
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
   const job = e.aux2[id];
@@ -379,7 +492,14 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
 
   if (job === JOB.HAUL) {
     const flag = w.teamFlag[e.team[id]];
-    if (flag >= 0 && e.carry[id] >= 0) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+    if (t >= 0 && e.kind[t] === EK.LORRY && e.carry[id] >= 0) {
+      const lx = Fx.floor(e.x[t]);
+      const ly = Fx.floor(e.y[t]);
+      if (Math.abs(lx - cx) <= LORRY_W >> 1 && Math.abs(ly - cy) <= 10) {
+        // Let go right over it: it takes what lands on it.
+        if ((e.pbtn[id] & BTN.THROW) === 0) out.buttons |= BTN.THROW;
+      } else navigate(w, id, lx, ly - 4, false, out);
+    } else if (flag >= 0 && e.carry[id] >= 0) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
   } else if (job === JOB.FETCH) {
     if (t >= 0 && e.kind[t] === EK.ITEM) navigate(w, id, Fx.floor(e.x[t]), Fx.floor(e.y[t]) - 2, true, out);
   } else if (job === JOB.MINE) {
@@ -393,6 +513,31 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
     } else navigate(w, id, x, y, true, out);
   } else if (job === JOB.BLAST) {
     blastAt(w, id, e.ordX[id], e.ordY[id], out);
+  } else if (job === JOB.RAIL) {
+    const flag = w.teamFlag[e.team[id]];
+    if (flag < 0) return out;
+    const home = atHome(w, e.team[id], cx, cy);
+    if (!hasGear(w, id, GEAR.RAIL)) {
+      if (!home) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+      else if ((w.tick & 15) === 0) {
+        if (!hasGear(w, id, GEAR.NONE)) stow(w, id, PACK - 1);
+        equip(w, id, GEAR.RAIL);
+      }
+      return out;
+    }
+    // From the base's side, back towards the lorry: whoever walks up to it to
+    // begin there only shoves it along.
+    const hx = Fx.floor(e.x[flag]);
+    const dir = hx > e.ordX[id] ? -1 : 1;
+    const x = e.ordX[id] - dir * Math.min(46, Math.max(4, Math.abs(hx - e.ordX[id]) - 12));
+    const y = e.ordY[id] - (CLONK_H >> 1);
+    if (Math.abs(cx - x) > 3 || Math.abs(cy - y) > 8) navigate(w, id, x, y, false, out);
+    else {
+      // Aimed, not walked: a step to turn round would lead off the spot.
+      out.ax = dir * 64;
+      out.sel = TOOL.RAIL;
+      if ((e.pbtn[id] & BTN.ACTION) === 0) out.buttons |= BTN.ACTION;
+    }
   } else if (job === JOB.FIGHT) {
     if (t >= 0 && e.kind[t] === EK.CLONK) {
       const fx = Fx.floor(e.x[t]);

@@ -4,7 +4,7 @@ import { DIGGABLE, MAT } from '../data/materials';
 import { HH, resetClonk } from './clonk';
 import { at } from './grid';
 import { TOOL, type InputFrame } from './input';
-import { blastAt, botWorkerInput, charge, takeCover } from './bot';
+import { blastAt, botWorkerInput, charge, mindRoof, takeCover } from './bot';
 import { navigate } from './nav';
 import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
 import { equip, make, stow } from './gear';
@@ -265,6 +265,8 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
     if (order === ORDER.BLAST) e.ordT[id] = 1;
     return out;
   }
+
+  if (mindRoof(w, id, out)) return out;
 
   if (order === ORDER.BLAST) {
     // The charge has gone off: bring in what it shook loose.

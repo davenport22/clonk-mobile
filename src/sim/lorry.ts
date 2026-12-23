@@ -1,11 +1,12 @@
 import * as Fx from '../fx/fx';
 import {
+  GRID_W,
   LORRY_CAPACITY,
   LORRY_H,
   LORRY_PUSH,
   LORRY_W,
 } from '../data/config';
-import { CHUNK_KIND, CHUNK_KIND_COUNT, MAT } from '../data/materials';
+import { CHUNK_KIND, CHUNK_KIND_COUNT, MAT, SOLID } from '../data/materials';
 import { elevatorAt } from './build';
 import { at } from './grid';
 import { moveY, stepLooseBody } from './physics';
@@ -90,6 +91,87 @@ export function stepLorry(w: World, id: number): void {
 export function onRails(w: World, x: number, y: number): boolean {
   for (let dy = 0; dy <= LORRY_HH + 2; dy++) if (at(w, x, y + dy) === MAT.RAIL) return true;
   return false;
+}
+
+/** Steepest step a lorry takes on track, and the shortest gap worth a length of rail. */
+const RAIL_STEP = 3;
+const GAP = 8;
+
+/**
+ * Follows the ground from a lorry towards its base. Returns the cell where the
+ * track first breaks off, -2 when it is laid all the way (or to a lift), or -1
+ * when no track could ever run there.
+ */
+export function trackGap(w: World, lorry: number): number {
+  const e = w.ents;
+  const team = e.team[lorry];
+  const flag = team < w.teamCount ? w.teamFlag[team] : -1;
+  if (flag < 0) return -1;
+  let x = Fx.floor(e.x[lorry]);
+  let y = Fx.floor(e.y[lorry]);
+  const dir = Fx.floor(e.x[flag]) > x ? 1 : -1;
+  let gap = -1;
+  let bare = 0;
+  for (let k = 0; k < GRID_W; k++, x += dir) {
+    let step = 0;
+    while (SOLID[at(w, x, y)] === 1 && step <= RAIL_STEP) {
+      y--;
+      step++;
+    }
+    if (step > RAIL_STEP) return -1;
+    let drop = 0;
+    while (SOLID[at(w, x, y + 1)] === 0 && drop < 12) {
+      y++;
+      drop++;
+    }
+    if (drop >= 12) return -1;
+    if (atHome(w, team, x, y - LORRY_HH) || elevatorAt(w, x, y) >= 0) return bare >= GAP ? gap : -2;
+    if (at(w, x, y) === MAT.RAIL || at(w, x, y - 1) === MAT.RAIL) {
+      if (bare >= GAP) return gap;
+      bare = 0;
+    } else {
+      if (bare === 0) gap = y * GRID_W + x;
+      bare++;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Marks the ground a team's lorries would roll home on: for every column the
+ * height of the floor, or 0. Returns false when the team has no lorry out.
+ */
+export function roadbed(w: World, team: number, out: Int16Array): boolean {
+  const e = w.ents;
+  const flag = team < w.teamCount ? w.teamFlag[team] : -1;
+  let any = false;
+  for (let i = 0; i < w.entCount && flag >= 0; i++) {
+    if (e.kind[i] !== EK.LORRY || e.team[i] !== team) continue;
+    let x = Fx.floor(e.x[i]);
+    let y = Fx.floor(e.y[i]);
+    if (atHome(w, team, x, y)) continue;
+    if (!any) out.fill(0);
+    any = true;
+    const dir = Fx.floor(e.x[flag]) > x ? 1 : -1;
+    // Its own stand too, and a little beyond.
+    for (let k = 1; k <= LORRY_W && x - dir * k > 0 && x - dir * k < GRID_W; k++) out[x - dir * k] = y + LORRY_HH + 1;
+    for (; x !== Fx.floor(e.x[flag]); x += dir) {
+      let step = 0;
+      while (SOLID[at(w, x, y)] === 1 && step <= RAIL_STEP) {
+        y--;
+        step++;
+      }
+      if (step > RAIL_STEP) break;
+      let drop = 0;
+      while (SOLID[at(w, x, y + 1)] === 0 && drop < 12) {
+        y++;
+        drop++;
+      }
+      if (drop >= 12) break;
+      out[x] = y + 1;
+    }
+  }
+  return any;
 }
 
 export function load(w: World, id: number, kind: number): boolean {

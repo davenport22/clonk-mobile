@@ -3,6 +3,7 @@ import { GRID_H, GRID_W } from '../data/config';
 import { DIGGABLE, DIG_COST, MAT, SOLID } from '../data/materials';
 import { HH, HW, crumb } from './clonk';
 import { at } from './grid';
+import { roadbed } from './lorry';
 import { BTN, type InputFrame } from './input';
 import { hash2 } from './rng';
 import { EF, type World } from './world';
@@ -34,10 +35,18 @@ const grip = new Uint8Array(COUNT);
  * one can stand on it or walk under it, but never pass through it.
  */
 const slab = new Uint8Array(COUNT);
+/**
+ * What it costs to dig out the floor in the last row of a node. Whoever walks
+ * through stands on it and digs nothing; only going down or coming up does.
+ */
+const floor = new Int32Array(COUNT);
 const seen = new Int32Array(COUNT);
 const dist = new Int32Array(COUNT);
 const next = new Int32Array(COUNT);
 let run = 0;
+/** Ground a lorry of the planning team is to roll over, by column. */
+const road = new Int16Array(GRID_W);
+let roads = false;
 
 const heapN: number[] = [];
 const heapD: number[] = [];
@@ -90,8 +99,17 @@ function survey(w: World, n: number, digWeight: number): void {
   let wet = 0;
   let rungs = 0;
   let rows = 0;
+  let above = 0;
+  let last = 0;
+  let lastHard = 0;
+  let track = 0;
   for (let y = y0 + 1; y < y0 + 8; y += 2) {
     let across = 0;
+    if (y === y0 + 7) {
+      above = solid;
+      last = work;
+      lastHard = hard;
+    }
     for (let x = x0 + 1; x < x0 + 8; x += 2) {
       const m = w.mat[y * GRID_W + x];
       if (SOLID[m] === 1) {
@@ -104,6 +122,7 @@ function survey(w: World, n: number, digWeight: number): void {
       } else if (m === MAT.LAVA || m === MAT.FIRE || m === MAT.ACID) danger++;
       else if (m === MAT.WATER || m === MAT.OIL) wet++;
       else if (m === MAT.LADDER) rungs = 1;
+      else if (m === MAT.RAIL) track = 1;
     }
     if (across >= 2) rows |= 1 << ((y - y0) >> 1);
   }
@@ -113,6 +132,17 @@ function survey(w: World, n: number, digWeight: number): void {
     if (m === MAT.LAVA || m === MAT.ACID) danger++;
   }
   grip[n] = solid > 0 || rungs > 0 ? 1 : 0;
+  floor[n] = 0;
+  if (above === 0) {
+    floor[n] = (work - last) * digWeight;
+    work = last;
+  }
+  // The lorry's road is worth a long way round: whoever digs through it stops
+  // the lorry.
+  if (track === 1 || (roads && road[x0 + 4] >= y0 && road[x0 + 4] < y0 + 12)) {
+    floor[n] += 600;
+    if (work > 0) work += 600;
+  }
   // Digging out what a building stands on leaves the crew under its floor.
   if (work > 0) {
     for (let up = 1; up <= 4; up++) {
@@ -125,7 +155,7 @@ function survey(w: World, n: number, digWeight: number): void {
   slab[n] = rows;
   // A slab across the middle leaves no room for a body above or below it.
   const shut = (rows & 6) !== 0 || rows === 9 || hard >= 8;
-  enter[n] = shut ? CLOSED : 8 + work * digWeight + danger * 160 + wet * 2 + hard * 20;
+  enter[n] = shut ? CLOSED : 8 + work * digWeight + danger * 160 + wet * 2 + (above === 0 ? lastHard : hard) * 20;
   dist[n] = CLOSED;
   next[n] = -1;
   seen[n] = run;
@@ -162,8 +192,9 @@ function footing(w: World, n: number, depth: number, digWeight: number): boolean
 }
 
 /** Searches back from the target until it meets the start. Returns the node to go to next, or -1. */
-function plan(w: World, from: number, to: number, digWeight: number): number {
+function plan(w: World, team: number, from: number, to: number, digWeight: number): number {
   run++;
+  roads = team >= 0 && roadbed(w, team, road);
   heapN.length = 0;
   heapD.length = 0;
   look(w, to, digWeight);
@@ -185,13 +216,15 @@ function plan(w: World, from: number, to: number, digWeight: number): number {
       if (ax < 0 || ay < 0 || ax >= NW || ay >= NH) continue;
       const a = ay * NW + ax;
       look(w, a, digWeight);
+      let down = 0;
       if (k >= 2) {
         const top = k === 2 ? a : n;
         const low = k === 2 ? n : a;
         // From one to the other means through whatever slab lies between.
         if ((slab[top] & 14) !== 0 || (slab[low] & 3) !== 0) continue;
+        down = floor[top];
       }
-      let c = into;
+      let c = into + down;
       if (k === 3) {
         // From below: a climb, which needs a wall in reach, or a ladder, which
         // the worker puts up as it goes.
@@ -225,6 +258,28 @@ const SHAKE = 45;
 const LADDER_COST = 22;
 /** Fall speed at which a worker reaches for the wall. */
 const BRAKE = Fx.ratio(32, 10);
+
+/** Whether there is ground right below the feet. */
+function under(w: World, cx: number, cy: number): boolean {
+  for (let y = cy + HH + 1; y <= cy + HH + 3; y++) {
+    for (let x = cx - HW; x <= cx + HW; x++) if (SOLID[at(w, x, y)] === 1) return true;
+  }
+  return false;
+}
+
+/** After a plan that begins by going down: the side the route turns off to further below, or 0. */
+function turnAhead(from: number, way: number): number {
+  if (way !== from + NW) return 0;
+  let n = way;
+  for (let k = 0; k < 6 && n >= 0; k++) {
+    const to = next[n];
+    if (to === n + 1) return 1;
+    if (to === n - 1) return -1;
+    if (to !== n + NW) return 0;
+    n = to;
+  }
+  return 0;
+}
 
 /**
  * Which way to shift to get clear of undiggable ground directly above (dir -1)
@@ -323,14 +378,16 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
     if ((ax !== 0 || ay !== 0) && swingAt(w, cx, cy, ax, ay, out)) return;
   }
   if (here !== goal) {
-    let way = e.nav[id] - 1;
+    let way = (e.nav[id] & 0xffff) - 1;
+    let lean = (e.nav[id] >> 16) - 1;
     // A waypoint is only good from the node it was given for. Leaning over to a
     // wall can cross into the next one, and the old waypoint would pull straight
     // back: a worker shivering on the spot beside a lit fuse.
     const off = Math.abs((way % NW) - (here % NW)) + Math.abs((way >> 7) - (here >> 7));
     if (way < 0 || off !== 1 || (w.tick + id) % REPLAN === 0) {
-      way = plan(w, here, goal, eager ? 1 : 4);
-      e.nav[id] = way + 1;
+      way = plan(w, e.team[id], here, goal, eager ? 1 : 4);
+      lean = way < 0 ? 0 : turnAhead(here, way);
+      e.nav[id] = way < 0 ? 0 : ((lean + 1) << 16) | (way + 1);
     }
     if (way >= 0) {
       const col = (way % NW) - (here % NW);
@@ -345,7 +402,18 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
           if (dx <= 1 && dx >= -1 && !roofed(w, cx, cy)) out.buttons |= BTN.LADDER;
         }
       }
-      else dx = ((way % NW) << SH) + 4 - cx;
+      else {
+        // Down from about the middle will do. Insisting on the very centre
+        // pulls a worker back under the ledge it has just stepped clear of.
+        dx = ((way % NW) << SH) + 4 - cx;
+        if (dx <= 3 && dx >= -3) dx = 0;
+        // In mid-air, steer for where the route turns off below: dropping
+        // straight down first ends up back in the ditch it leapt out of.
+        if (
+          lean !== 0 && (e.flags[id] & (EF.GROUNDED | EF.CLIMBING)) === 0 &&
+          !sideSolid(w, cx + lean * (HW + 1), cy - HH, cy + HH) && !sideSolid(w, cx + lean * (HW + 3), cy - HH, cy + HH)
+        ) dx = lean * 8;
+      }
     }
   } else {
     e.nav[id] = 0;
@@ -378,8 +446,14 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
   if (e.stall[id] > 0) {
     // Wedged, perhaps on a lip a cell high: dig at whatever is in reach.
     out.dx = sx * 64;
-    if (up) out.dy = -64;
+    out.dy = up ? -64 : 64;
     if ((w.tick & 31) === 0) out.buttons |= BTN.JUMP;
+    // On open ground nothing holds it, it only turned round: no digging up the
+    // floor it stands on.
+    if (
+      (e.flags[id] & EF.GROUNDED) !== 0 && !roofed(w, cx, cy) &&
+      !sideSolid(w, cx - HW - 2, cy - HH, cy + HH - 1) && !sideSolid(w, cx + HW + 2, cy - HH, cy + HH - 1)
+    ) return;
     if (
       swingAt(w, cx, cy, sx, up ? -1 : 0, out) || swingAt(w, cx, cy, sx, 0, out) ||
       swingAt(w, cx, cy, sx, 1, out) || swingAt(w, cx, cy, -sx, 1, out)
@@ -424,13 +498,21 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
     const wall = sideSolid(w, edge, cy - HH, cy + HH - 2) || sideSolid(w, edge + sx, cy - HH, cy + HH - 2);
     if (wall && !up) {
       if (swingAt(w, cx, cy, sx, 0, out) || swingAt(w, cx, cy, sx, -1, out) || swingAt(w, cx, cy, sx, 1, out)) return;
-      // Bedrock or a building in the way: over the top.
+      // Bedrock, gold or a building in the way: over the top, or under it when
+      // it only catches the head.
+      const low = sideSolid(w, edge, cy, cy + HH - 2) || sideSolid(w, edge + sx, cy, cy + HH - 2);
+      out.dy = low ? -64 : 64;
+    } else if (!up && (e.flags[id] & EF.GROUNDED) === 0 && sideSolid(w, edge, cy + HH - 1, cy + HH)) {
+      // Hanging just below a lip: with ground underfoot that is a step, from
+      // a ladder it takes a pull.
       out.dy = -64;
     }
   }
   if (down) {
     out.dy = 64;
-    if (sx === 0 || here === goal) {
+    // Only what it has come down to: still dropping, it would hack at a floor
+    // it merely means to land on.
+    if ((sx === 0 || here === goal) && under(w, cx, cy)) {
       const side = e.facing[id];
       if (!swingAt(w, cx, cy, 0, 1, out) && !swingAt(w, cx, cy, side, 1, out)) swingAt(w, cx, cy, -side, 1, out);
     }

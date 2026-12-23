@@ -312,7 +312,6 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   }
 }
 
-/** Returns true when there was something to dig. */
 /**
  * A diggable cell right against the body on the side of a stroke, or -1. The
  * shovel aims from the middle, and one crumb at knee height would otherwise
@@ -336,6 +335,7 @@ export function crumb(w: World, cx: number, cy: number, dx: number, dy: number):
   return -1;
 }
 
+/** Returns true when there was something to dig. */
 function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boolean {
   const e = w.ents;
   const ax = stickDir(inp.ax);
