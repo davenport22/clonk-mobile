@@ -13,6 +13,7 @@ import {
   ELEVATOR_SPEED,
   FALL_HURT_SPEED,
   FUSE_TICKS,
+  GRID_W,
   MAX_BREATH,
 } from '../data/config';
 import {
@@ -21,6 +22,7 @@ import {
   CHUNK_KIND_COUNT,
   DIGGABLE,
   DIG_COST,
+  LIQUID,
   MAT,
   SOLID,
   YIELD,
@@ -67,12 +69,47 @@ const DIG_PROBE = 10;
 const DIG_MULT = 8;
 
 const STICK_DEAD = 20;
+/** How far to either side a climbing worker reaches for a wall, in cells. */
+const CLING_REACH = 6;
+const LADDER_SPEED = Fx.ratio(9, 10);
 
 /** Ticks an untouched chunk survives on the ground (90 s). */
 const ITEM_LIFETIME = 2700;
 
 function stickDir(v: number): number {
   return v > STICK_DEAD ? 1 : v < -STICK_DEAD ? -1 : 0;
+}
+
+function onLadder(w: World, px: number, py: number): boolean {
+  for (let y = py - 2; y <= py + HH; y++) {
+    for (let x = px - 3; x <= px + 3; x++) if (at(w, x, y) === MAT.LADDER) return true;
+  }
+  return false;
+}
+
+/**
+ * Puts up ladder where the worker is, from its feet to just over its head.
+ * Held down while climbing it grows with the climb, which is how a crew gets
+ * out of a cavern too wide to have walls.
+ */
+function layLadder(w: World, id: number): void {
+  const e = w.ents;
+  // Columns eight apart, so ladders put up at different times line up and get
+  // used again instead of standing side by side.
+  const cx = (Fx.floor(e.x[id]) & ~7) + 4;
+  const cy = Fx.floor(e.y[id]);
+  for (let y = cy - HH - 2; y <= cy + HH; y++) {
+    for (let x = cx - 1; x <= cx + 1; x++) if (at(w, x, y) === MAT.SKY) setCell(w, x, y, MAT.LADDER);
+  }
+}
+
+/** Side of the nearest wall within arm's reach, the facing side winning a tie, or 0. */
+function wallNear(w: World, px: number, py: number, facing: number): number {
+  for (let r = 1; r <= CLING_REACH; r++) {
+    if (columnSolid(w, px + facing * (HW + r), py - HH + 1, py + HH - 1)) return facing;
+    if (columnSolid(w, px - facing * (HW + r), py - HH + 1, py + HH - 1)) return -facing;
+  }
+  return 0;
 }
 
 /**
@@ -83,8 +120,11 @@ function stickDir(v: number): number {
 export function moveClonk(w: World, id: number, inp: InputFrame): void {
   const e = w.ents;
   const p = e.player[id];
-  const prevBtn = p >= 0 ? w.prevBtn[p] : 0;
-  const prevDy = p >= 0 ? w.prevDy[p] : 0;
+  // The steered worker keeps its edge state per player, so prediction can
+  // replay it; every other worker keeps its own.
+  const steered = p >= 0 && w.playerEnt[p] === id;
+  const prevBtn = steered ? w.prevBtn[p] : e.pbtn[id];
+  const prevDy = steered ? w.prevDy[p] : e.pdy[id];
 
   const sx = stickDir(inp.dx);
   const sy = stickDir(inp.dy);
@@ -105,7 +145,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
 
   // Breath. Submerged means the head is under, not the feet, so a clonk can
   // wade through a puddle without drowning.
-  const headUnder = at(w, px, py - HH + 1) === MAT.WATER;
+  const headUnder = LIQUID[at(w, px, py - HH + 1)] === 1;
   if (headUnder) {
     if (e.breath[id] > 0) e.breath[id]--;
     else if ((w.tick & 7) === 0) hurt(w, id, 4, 255);
@@ -113,6 +153,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     e.breath[id] += 3;
     if (e.breath[id] > MAX_BREATH) e.breath[id] = MAX_BREATH;
   }
+  hazards(w, id, px, py);
   if (e.kind[id] !== EK.CLONK) return;
 
   const lift = elevatorAt(w, px, py);
@@ -133,11 +174,24 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (sy < 0) e.vy[id] = SWIM_UP;
     else if (sy > 0) e.vy[id] += WATER_GRAV * 2;
     if (e.vy[id] > MAX_SINK) e.vy[id] = MAX_SINK;
+  } else if (onLadder(w, px, py) && (sy !== 0 || (e.flags[id] & EF.CLIMBING) !== 0) && !(sy > 0 && onGround)) {
+    // On a ladder: up, down, or hang on. Letting go is stepping off sideways.
+    setFlag(w, id, EF.IN_LIFT, false);
+    climbing = true;
+    onGround = false;
+    e.vx[id] = sx * LADDER_SPEED;
+    e.vy[id] = sy * LADDER_SPEED;
   } else {
     setFlag(w, id, EF.IN_LIFT, false);
-    const wall = sx !== 0 && sx === e.facing[id] && columnSolid(w, px + sx * (HW + 1), py - HH + 1, py + HH - 1);
+    // Holding up is enough to climb: with no sideways push the worker reaches
+    // for the nearest wall itself. In a shaft it just dug that is always one
+    // of the two sides, and on a phone "up" is all a thumb should have to say.
+    let cling = sx;
+    if (sx === 0 && sy < 0) cling = wallNear(w, px, py, e.facing[id]);
+    const wall = cling !== 0 && columnSolid(w, px + cling * (HW + 1), py - HH + 1, py + HH - 1);
 
     if (sx !== 0) e.vx[id] = sx * (onGround ? WALK : AIR);
+    else if (cling !== 0) e.vx[id] = cling * AIR;
     else if (onGround) e.vx[id] = 0;
 
     // Shoving a lorry: no button, you just lean on it.
@@ -149,8 +203,9 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
       }
     }
 
-    if (wall && sy < 0 && !onGround) {
+    if (wall && sy < 0) {
       climbing = true;
+      onGround = false;
       e.vy[id] = CLIMB;
     } else {
       e.vy[id] += GRAV;
@@ -160,7 +215,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     const jumpEdge =
       (sy < 0 && prevDy > -STICK_DEAD) ||
       ((inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0);
-    if (onGround && jumpEdge) {
+    if (grounded(w, id, HW, HH) && jumpEdge) {
       e.vy[id] = JUMP;
       onGround = false;
     }
@@ -186,12 +241,14 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
 
   const sx = stickDir(inp.dx);
   const sy = stickDir(inp.dy);
-  const prevBtn = e.player[id] >= 0 ? w.prevBtn[e.player[id]] : 0;
+  const owner = e.player[id];
+  const prevBtn = owner >= 0 && w.playerEnt[owner] === id ? w.prevBtn[owner] : e.pbtn[id];
 
   const actionHeld = (inp.buttons & BTN.ACTION) !== 0;
   const actionEdge = actionHeld && (prevBtn & BTN.ACTION) === 0;
   const throwEdge = (inp.buttons & BTN.THROW) !== 0 && (prevBtn & BTN.THROW) === 0;
   if (throwEdge) throwCarried(w, id, sx, sy);
+  if ((inp.buttons & BTN.LADDER) !== 0 && (w.tick & 3) === 0) layLadder(w, id);
 
   if (e.timer[id] > 0) e.timer[id]--;
 
@@ -205,7 +262,10 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
         !swing(w, id, sx, sy, inp) &&
         !chopTree(w, Fx.floor(e.x[id]), feet, facing, inp.ay) &&
         !dig(w, id, sx, sy, inp) &&
-        actionEdge
+        actionEdge &&
+        // Only a person means it as a throw. A worker on its own that swings
+        // at nothing must not fling away the gold it is bringing home.
+        owner >= 0 && w.playerEnt[owner] === id && w.isBot[owner] === 0
       ) {
         throwCarried(w, id, sx, sy);
       }
@@ -228,6 +288,10 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   pickup(w, id);
   deposit(w, id);
   carryFollow(w, id);
+  if (e.kind[id] === EK.CLONK) {
+    e.pbtn[id] = inp.buttons;
+    e.pdy[id] = inp.dy;
+  }
 }
 
 /** Returns true when there was something to dig. */
@@ -386,6 +450,7 @@ function placeDynamite(w: World, id: number): void {
 }
 
 function carve(w: World, id: number, tx: number, ty: number, material: number): void {
+  let cut = false;
   for (let dy = -DIG_RADIUS; dy <= DIG_RADIUS; dy++) {
     for (let dx = -DIG_RADIUS; dx <= DIG_RADIUS; dx++) {
       if (dx * dx + dy * dy > DIG_RADIUS_SQ) continue;
@@ -394,10 +459,12 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
       const m = at(w, x, y);
       if (DIGGABLE[m] !== 1) continue;
       setCell(w, x, y, MAT.SKY);
+      if (m === MAT.WOOD) cut = true;
       const yk = YIELD[m];
       if (yk !== 255) w.digRemainder[yk]++;
     }
   }
+  if (cut) fellAround(w, tx, ty);
   for (let k = 0; k < CHUNK_KIND_COUNT; k++) {
     const per = CELLS_PER_ITEM[k];
     if (per <= 0) continue;
@@ -407,6 +474,61 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
     }
   }
   pushEvent(w, EV.DIG, tx, ty, material, w.ents.team[id]);
+}
+
+const fellStack: number[] = [];
+const fellSeen = new Set<number>();
+
+/**
+ * A cut trunk comes down. Every piece of wood left round the cut is traced, and
+ * a piece that no longer stands on anything falls: its wood drops as logs where
+ * the axe is, and its crown goes with it.
+ */
+function fellAround(w: World, tx: number, ty: number): void {
+  const R = DIG_RADIUS + 2;
+  fellSeen.clear();
+  for (let y = ty - R; y <= ty + R; y++) {
+    for (let x = tx - R; x <= tx + R; x++) {
+      if (at(w, x, y) !== MAT.WOOD || fellSeen.has(y * GRID_W + x)) continue;
+      const piece: number[] = [];
+      let held = false;
+      let topX = x;
+      let topY = y;
+      fellStack.length = 0;
+      fellStack.push(y * GRID_W + x);
+      fellSeen.add(y * GRID_W + x);
+      while (fellStack.length > 0) {
+        const c = fellStack.pop()!;
+        piece.push(c);
+        const cx = c % GRID_W;
+        const cy = c >> 10;
+        if (cy < topY) {
+          topY = cy;
+          topX = cx;
+        }
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const m = at(w, cx + dx, cy + dy);
+            if (m === MAT.WOOD) {
+              const n = (cy + dy) * GRID_W + cx + dx;
+              if (fellSeen.has(n)) continue;
+              fellSeen.add(n);
+              fellStack.push(n);
+            } else if (dy === 1 && SOLID[m] === 1) held = true;
+          }
+        }
+      }
+      if (held) continue;
+      for (const c of piece) setCell(w, c % GRID_W, c >> 10, MAT.SKY);
+      w.digRemainder[CHUNK_KIND.WOOD] += piece.length;
+      for (let yy = topY - 14; yy <= topY + 14; yy++) {
+        for (let xx = topX - 14; xx <= topX + 14; xx++) {
+          if (at(w, xx, yy) === MAT.LEAVES) setCell(w, xx, yy, MAT.SKY);
+        }
+      }
+      pushEvent(w, EV.FELL, topX, topY, 0, 255);
+    }
+  }
 }
 
 export function spawnChunk(w: World, x: number, y: number, kind: number): number {
@@ -514,8 +636,12 @@ function thrownImpact(w: World, id: number): void {
   const thrower = e.aux2[id] - 1;
   const x = Fx.floor(e.x[id]);
   const y = Fx.floor(e.y[id]);
+  // A throw passes through the thrower's own crew: with several workers
+  // standing together at the base, anything else makes every throw hit a
+  // teammate first.
+  const throwerTeam = thrower >= 0 && e.kind[thrower] === EK.CLONK ? e.team[thrower] : -1;
   for (let i = 0; i < w.entCount; i++) {
-    if (e.kind[i] !== EK.CLONK || i === thrower) continue;
+    if (e.kind[i] !== EK.CLONK || i === thrower || e.team[i] === throwerTeam) continue;
     const dx = Fx.floor(e.x[i]) - x;
     const dy = Fx.floor(e.y[i]) - y;
     if (Fx.ilen(dx, dy) > 6) continue;
@@ -546,4 +672,26 @@ export function stepItem(w: World, id: number): void {
     return;
   }
   stepLooseBody(w, id, 2, 2);
+}
+
+/**
+ * What the ground does to a body standing in it. Lava kills in a couple of
+ * seconds, fire scorches, acid eats. Sampled at the feet, the middle and the
+ * head, worst first, so wading into a pool hurts before diving into it does.
+ */
+function hazards(w: World, id: number, px: number, py: number): void {
+  let worst = 0;
+  for (let k = 0; k < 3; k++) {
+    const m = at(w, px, py + (k === 0 ? HH - 1 : k === 1 ? 0 : 1 - HH));
+    if (m === MAT.LAVA) worst = 3;
+    else if (m === MAT.FIRE && worst < 2) worst = 2;
+    else if (m === MAT.ACID && worst < 1) worst = 1;
+  }
+  if (worst === 3) {
+    if ((w.tick & 3) === 0) hurt(w, id, 14, 255);
+  } else if (worst === 2) {
+    if ((w.tick & 7) === 0) hurt(w, id, 6, 255);
+  } else if (worst === 1) {
+    if ((w.tick & 7) === 0) hurt(w, id, 4, 255);
+  }
 }

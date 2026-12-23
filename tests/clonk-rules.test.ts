@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
 import {
+  CREW_START,
   BLAST_RADIUS,
   CLONK_HP,
   FUSE_TICKS,
@@ -15,6 +16,7 @@ import { at, setCell } from '../src/sim/grid';
 import { BTN, TOOL, makeInput, type InputFrame } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { EK, addStock, teamStock, type World } from '../src/sim/world';
+import { moveToSite } from './helpers';
 
 function input(over: Partial<InputFrame> = {}): InputFrame[] {
   return [{ ...makeInput(), sel: TOOL.SHOVEL, ...over }];
@@ -94,6 +96,7 @@ describe('forest and wood', () => {
   it('a foundry costs wood, so the forest is on the critical path', () => {
     const { world } = startRound({ seed: 13, playerCount: 1, teamCount: 1 });
     const id = world.playerEnt[0];
+    moveToSite(world, id);
     expect(FOUNDRY_COST[0].kind).toBe(CHUNK_KIND.WOOD);
     expect(placeFoundry(world, id)).toBe(false);
     addStock(world, 0, CHUNK_KIND.WOOD, 4);
@@ -165,14 +168,16 @@ describe('dynamite', () => {
   it('destroys a foundry caught in the blast', () => {
     const { world } = startRound({ seed: 25, playerCount: 1, teamCount: 1 });
     const id = world.playerEnt[0];
+    moveToSite(world, id);
     addStock(world, 0, CHUNK_KIND.WOOD, 4);
+    const baseOnly = count(world, MAT.STRUCT);
     placeFoundry(world, id);
     expect(ents(world, EK.FOUNDRY)).toBe(1);
-    const structBefore = count(world, MAT.STRUCT);
-    expect(structBefore).toBeGreaterThan(0);
+    expect(count(world, MAT.STRUCT)).toBeGreaterThan(baseOnly);
     explode(world, Fx.floor(world.ents.x[id]), Fx.floor(world.ents.y[id]), 1);
     expect(ents(world, EK.FOUNDRY)).toBe(0);
-    expect(count(world, MAT.STRUCT)).toBe(0);
+    // The foundry's floor is gone, the base's foundation is not.
+    expect(count(world, MAT.STRUCT)).toBe(baseOnly);
   });
 
   it('chains: a charge in the blast gets a short fuse instead of surviving', () => {
@@ -279,13 +284,32 @@ describe('life and death', () => {
     run(world, MAX_BREATH + 40);
     expect(world.ents.breath[world.playerEnt[0]] ?? 0).toBeLessThan(MAX_BREATH);
 
-    // Force the ending rather than waiting out the full drown.
-    hurt(world, world.playerEnt[0], CLONK_HP, 255);
+    // Force the ending rather than waiting out the full drown. Each death
+    // hands control to the next worker of the crew; only when the whole crew
+    // is gone does the player wait for a respawn.
+    for (let k = 0; k < CREW_START; k++) {
+      expect(world.playerEnt[0]).toBeGreaterThanOrEqual(0);
+      hurt(world, world.playerEnt[0], CLONK_HP, 255);
+    }
     expect(world.playerEnt[0]).toBe(-1);
     expect(world.respawn[0]).toBe(RESPAWN_TICKS);
     run(world, RESPAWN_TICKS + 3);
     expect(world.playerEnt[0]).toBeGreaterThanOrEqual(0);
     expect(world.ents.hp[world.playerEnt[0]]).toBe(CLONK_HP);
+  });
+
+  it('burns a clonk that walks into lava', () => {
+    const { world } = startRound({ seed: 33, playerCount: 1, teamCount: 1, goldToWin: 99 });
+    const id = world.playerEnt[0];
+    const cx = Fx.floor(world.ents.x[id]);
+    const cy = Fx.floor(world.ents.y[id]);
+    for (let y = cy - 8; y < cy + 6; y++) {
+      for (let x = cx - 6; x <= cx + 6; x++) {
+        if (at(world, x, y) === MAT.SKY) setCell(world, x, y, MAT.LAVA);
+      }
+    }
+    run(world, 60);
+    expect(world.playerEnt[0]).toBe(-1);
   });
 
   it('drops what it was carrying when it dies', () => {
