@@ -85,6 +85,7 @@ exactly as deterministic as a phone player's stick. It also answers open questio
 | M7 | Procedural island generator | Done. Seeded, deterministic, 2D density field with cliffs, overhangs, arches, chasms and a cave network. |
 | M8 | One win condition | Done. Gold Rush: first team to bank N gold, or most gold at the 15 minute mark. |
 | M9 | Minimal build system | Done. Flagpole, Foundry, Elevator, Lorry, Shovel - plus dynamite and loam, which need no building. |
+| - | Crews that work | Route finding through open and solid ground (`src/sim/nav.ts`), climbing by holding up, ladders, whole trees felled, a walk-in base on ground nobody can dig, and bots that mine, haul, fell and build. |
 | M10 | PWA shell | Done. Installable, offline shell, wake lock, safe-area HUD, rotate prompt, audio unlocked on the join tap. |
 | S3 | Basic sound | Done, synthesised — no audio files. |
 | S1 | Melee mode | **Done.** Shovel melee, thrown chunks that hurt, kill scoring, chosen in the lobby. |

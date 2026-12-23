@@ -21,9 +21,11 @@ export const MAT = {
   ICE: 17,
   SNOW: 18,
   FIRE: 19,
+  /** Not solid: a body passes through it and can climb it. */
+  LADDER: 20,
 } as const;
 
-export const MAT_COUNT = 20;
+export const MAT_COUNT = 21;
 
 /** Carryable chunk kinds. Index into team stock arrays. */
 export const CHUNK_KIND = {
@@ -75,7 +77,7 @@ export const VISCOSITY = table([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 4, 1, 
  * Flammability: the chance, out of 256 per tick, that fire next to the cell
  * catches it. Zero means it never burns.
  */
-export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 14, 70, 0, 0, 0, 160, 0, 0, 0]);
+export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 14, 70, 0, 0, 0, 160, 0, 0, 0, 20]);
 /** Eaten by acid, as a chance out of 256 per tick of contact. */
 export const DISSOLVES = table([0, 26, 4, 10, 6, 0, 40, 0, 0, 40, 8, 22, 60, 30, 0, 0, 0, 30, 60, 0]);
 /** Melts to water next to lava or fire. */
@@ -89,7 +91,7 @@ export const EMISSIVE = table([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0
 
 /** Chunk kind yielded when a cell is dug out, or 255 for nothing. */
 //                         sky  ea   rk   co ore gld  sa   wa   gr   el   st  wd   lv  lm  la   ac   oi   ic   sn   fi
-export const YIELD = table([255, 255, 255, 0, 1, 2, 255, 255, 255, 255, 255, 4, 255, 5, 255, 255, 255, 255, 255, 255]);
+export const YIELD = table([255, 255, 255, 0, 1, 2, 255, 255, 255, 255, 255, 4, 255, 5, 255, 255, 255, 255, 255, 255, 255]);
 
 /**
  * Material colours.
@@ -122,4 +124,5 @@ export const PALETTE: readonly number[][] = [
   [0xb8, 0xdc, 0xf0], // ice
   [0xf2, 0xf5, 0xfa], // snow
   [0xff, 0xa8, 0x30], // fire
+  [0xa8, 0x7a, 0x46], // ladder
 ];

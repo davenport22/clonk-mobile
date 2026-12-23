@@ -1,10 +1,12 @@
 import * as Fx from '../fx/fx';
 import { CREW_MAX, HIRE_COST } from '../data/config';
-import { DIGGABLE, MAT } from '../data/materials';
+import { DIGGABLE } from '../data/materials';
 import { HH, resetClonk } from './clonk';
 import { at } from './grid';
-import { BTN, TOOL, type InputFrame } from './input';
-import { EF, EK, EV, atHome, pushEvent, spawn, type World } from './world';
+import { TOOL, type InputFrame } from './input';
+import { botWorkerInput } from './bot';
+import { navigate } from './nav';
+import { EF, EK, EV, pushEvent, spawn, type World } from './world';
 
 /**
  * The crew.
@@ -27,6 +29,8 @@ export const ORDER = {
   DIG: 2,
   HAUL: 3,
   FOLLOW: 4,
+  /** Look for work alone: dig, gather, fell trees, bring it home. */
+  WORK: 5,
 };
 
 export const CMD = {
@@ -45,6 +49,8 @@ export const CMD = {
   STOP: 6,
   /** Steer the cx-th worker. */
   TAKE: 7,
+  /** The selection looks for work on its own. */
+  WORK: 8,
 };
 
 /** Fills out with the player's workers, lowest entity id first, and returns how many. */
@@ -100,7 +106,7 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     hire(w, p);
     return;
   }
-  if (f.cmd === CMD.ORDER || f.cmd === CMD.FOLLOW || f.cmd === CMD.STOP) {
+  if (f.cmd === CMD.ORDER || f.cmd === CMD.FOLLOW || f.cmd === CMD.STOP || f.cmd === CMD.WORK) {
     const tx = Fx.clamp(f.cx, 0, 1023);
     const ty = Fx.clamp(f.cy, 0, 511);
     const item = f.cmd === CMD.ORDER ? itemNear(w, tx, ty, 10) : -1;
@@ -111,6 +117,9 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
       e.ordT[id] = -1;
       if (f.cmd === CMD.STOP) {
         e.order[id] = ORDER.IDLE;
+      } else if (f.cmd === CMD.WORK) {
+        e.order[id] = ORDER.WORK;
+        e.aux2[id] = 0;
       } else if (f.cmd === CMD.FOLLOW) {
         e.order[id] = ORDER.FOLLOW;
       } else if (item >= 0) {
@@ -176,40 +185,6 @@ function itemNear(w: World, x: number, y: number, r: number): number {
   return best;
 }
 
-function sign(v: number): number {
-  return v < 0 ? -1 : v > 0 ? 1 : 0;
-}
-
-/**
- * Steering shared by every order: walk towards a point, climb or jump what is
- * in the way, and optionally hold the shovel aimed at the point, which digs
- * straight through anything diggable between here and there.
- */
-function steer(w: World, id: number, tx: number, ty: number, dig: boolean, out: InputFrame): void {
-  const e = w.ents;
-  const cx = Fx.floor(e.x[id]);
-  const cy = Fx.floor(e.y[id]);
-  const dx = tx - cx;
-  const dy = ty - cy;
-  out.dx = sign(dx) * 64;
-  if (dy > 6 || dy < -6) out.dy = sign(dy) * 64;
-  if (dx !== 0 || dy !== 0) {
-    const len = Fx.ilen(dx, dy);
-    if (len > 0) {
-      out.ax = Fx.clamp(Fx.idiv(dx * 64, len), -64, 64);
-      out.ay = Fx.clamp(Fx.idiv(dy * 64, len), -64, 64);
-    }
-  }
-  const ahead = cx + sign(dx) * 6;
-  if (sign(dx) !== 0 && (e.flags[id] & EF.GROUNDED) !== 0) {
-    const m = at(w, ahead, cy);
-    // A wall that cannot be dug: jump it. A diggable one is dug if digging,
-    // jumped if only walking.
-    if ((m !== MAT.SKY && DIGGABLE[m] === 0) || (!dig && m !== MAT.SKY)) out.buttons |= BTN.JUMP;
-  }
-  if (dig) out.buttons |= BTN.ACTION;
-}
-
 /** Produces the input of a worker nobody steers, from its standing order. */
 export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
   out.dx = 0;
@@ -230,6 +205,8 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
   const team = e.team[id];
   const order = e.order[id];
 
+  if (order === ORDER.WORK) return botWorkerInput(w, id, out);
+
   if (order === ORDER.FOLLOW) {
     const lead = p >= 0 ? w.playerEnt[p] : -1;
     if (lead < 0 || e.kind[lead] !== EK.CLONK) {
@@ -239,7 +216,7 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
     // Trail behind the leader, spaced by id so a crew does not stack up.
     const lx = Fx.floor(e.x[lead]) - e.facing[lead] * (8 + (id & 3) * 5);
     const ly = Fx.floor(e.y[lead]);
-    if (Math.abs(lx - cx) > 5 || ly - cy < -14) steer(w, id, lx, ly, false, out);
+    if (Math.abs(lx - cx) > 6 || Math.abs(ly - cy) > 14) navigate(w, id, lx, ly, false, out);
     return out;
   }
 
@@ -250,7 +227,7 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
       e.order[id] = ORDER.IDLE;
       return out;
     }
-    steer(w, id, e.ordX[id], e.ordY[id], false, out);
+    navigate(w, id, e.ordX[id], e.ordY[id], false, out);
     return out;
   }
 
@@ -264,10 +241,12 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
       if (DIGGABLE[at(w, tx, ty + d)] === 1) left++;
     }
     if (left === 0) {
-      e.order[id] = ORDER.IDLE;
+      // The hole is dug; now bring home what came out of it.
+      e.order[id] = ORDER.HAUL;
+      e.ordT[id] = -1;
       return out;
     }
-    steer(w, id, tx, ty, true, out);
+    navigate(w, id, tx, ty, true, out);
     return out;
   }
 
@@ -280,7 +259,7 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
         return out;
       }
       e.ordT[id] = -2;
-      steer(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]), !atHome(w, team, cx, cy), out);
+      navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
       return out;
     }
     let item = e.ordT[id];
@@ -294,7 +273,7 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
         return out;
       }
     }
-    steer(w, id, Fx.floor(e.x[item]), Fx.floor(e.y[item]), false, out);
+    navigate(w, id, Fx.floor(e.x[item]), Fx.floor(e.y[item]) - 2, false, out);
     return out;
   }
 

@@ -2,7 +2,6 @@ import * as Fx from "../fx/fx";
 import {
   CLONK_HP,
   ELEVATOR_LEN,
-  FLAG_RADIUS,
   FUSE_TICKS,
   GRID_H,
   GRID_W,
@@ -349,7 +348,7 @@ export class Renderer {
         const yy = startY + d;
         if (yy < 0 || yy >= GRID_H) break;
         const mm = w.mat[yy * GRID_W + gx];
-        if (mm !== MAT.SKY && LIQUID[mm] === 0 && mm !== MAT.LEAVES && mm !== MAT.FIRE) {
+        if (mm !== MAT.SKY && LIQUID[mm] === 0 && mm !== MAT.LEAVES && mm !== MAT.FIRE && mm !== MAT.LADDER) {
           gy = yy;
           break;
         }
@@ -456,29 +455,6 @@ export class Renderer {
 
     this.batch.begin();
 
-    // Ownership rings, under everything else.
-    for (let t = 0; t < w.teamCount; t++) {
-      const flag = w.teamFlag[t];
-      if (flag < 0 || e.kind[flag] !== EK.FLAG) continue;
-      const fx = Fx.floor(e.x[flag]);
-      const fy = Fx.floor(e.y[flag]) + 10;
-      const rgb = TEAM_COLORS_RGB[t];
-      for (let i = 0; i < 44; i++) {
-        const ang = (i / 44) * Math.PI * 2 + this.time * 0.12;
-        this.batch.pushWorld(
-          this.batch.atlas.sprites.particle,
-          fx + Math.cos(ang) * FLAG_RADIUS,
-          fy + Math.sin(ang) * FLAG_RADIUS * 0.85,
-          1.6,
-          1.6,
-          rgb[0],
-          rgb[1],
-          rgb[2],
-          85,
-        );
-      }
-    }
-
     const wave = ((this.time * 4) | 0) & 1;
 
     this.drawShadows(w, view);
@@ -504,7 +480,7 @@ export class Renderer {
         }
 
         if (kind === EK.FLAG) {
-          this.batch.named(`flag${e.team[i]}_${wave}`, x, y, 1);
+          this.batch.named(`base${e.team[i]}_${wave}`, x, y - 5, 1);
         } else if (kind === EK.FOUNDRY) {
           this.batch.named("foundry", x, y - 4, 1);
           // Chimney smoke while it has something to smelt.

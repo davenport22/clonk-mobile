@@ -61,7 +61,7 @@ interface WakeLockSentinelLike {
  * darkness. Only needed on round start and after a resync.
  */
 function isGround(m: number): boolean {
-  return m !== MAT.SKY && LIQUID[m] === 0 && m !== MAT.LEAVES && m !== MAT.WOOD && m !== MAT.FIRE;
+  return m !== MAT.SKY && LIQUID[m] === 0 && m !== MAT.LEAVES && m !== MAT.WOOD && m !== MAT.FIRE && m !== MAT.LADDER;
 }
 
 function surfaceFrom(w: World): Int32Array {
@@ -153,6 +153,8 @@ export class Game {
     };
     this.overlay.onTake = (k) => this.controls.issue(CMD.TAKE, k);
     this.overlay.onCall = () => this.controls.issue(CMD.FOLLOW);
+    this.overlay.onWork = () => this.controls.issue(CMD.WORK);
+    this.overlay.onLadder = (down) => (this.controls.ladder = down);
     this.overlay.onHire = () => this.controls.issue(CMD.HIRE);
 
     const id = this.world.playerEnt[opts.you];
@@ -399,7 +401,7 @@ export class Game {
         this.sfx.dig(ev[i + 3]);
         if (!this.firstDigDone) {
           this.firstDigDone = true;
-          this.overlay.hint('Carry what you dig back inside your flag ring to bank it.', 4500);
+          this.overlay.hint('Carry what you dig into your winding house to bank it.', 4500);
         }
       } else if (type === EV.DEPOSIT) {
         this.sfx.deposit();

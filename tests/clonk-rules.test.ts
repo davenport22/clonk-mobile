@@ -16,6 +16,7 @@ import { at, setCell } from '../src/sim/grid';
 import { BTN, TOOL, makeInput, type InputFrame } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { EK, addStock, teamStock, type World } from '../src/sim/world';
+import { moveToSite } from './helpers';
 
 function input(over: Partial<InputFrame> = {}): InputFrame[] {
   return [{ ...makeInput(), sel: TOOL.SHOVEL, ...over }];
@@ -95,6 +96,7 @@ describe('forest and wood', () => {
   it('a foundry costs wood, so the forest is on the critical path', () => {
     const { world } = startRound({ seed: 13, playerCount: 1, teamCount: 1 });
     const id = world.playerEnt[0];
+    moveToSite(world, id);
     expect(FOUNDRY_COST[0].kind).toBe(CHUNK_KIND.WOOD);
     expect(placeFoundry(world, id)).toBe(false);
     addStock(world, 0, CHUNK_KIND.WOOD, 4);
@@ -166,14 +168,16 @@ describe('dynamite', () => {
   it('destroys a foundry caught in the blast', () => {
     const { world } = startRound({ seed: 25, playerCount: 1, teamCount: 1 });
     const id = world.playerEnt[0];
+    moveToSite(world, id);
     addStock(world, 0, CHUNK_KIND.WOOD, 4);
+    const baseOnly = count(world, MAT.STRUCT);
     placeFoundry(world, id);
     expect(ents(world, EK.FOUNDRY)).toBe(1);
-    const structBefore = count(world, MAT.STRUCT);
-    expect(structBefore).toBeGreaterThan(0);
+    expect(count(world, MAT.STRUCT)).toBeGreaterThan(baseOnly);
     explode(world, Fx.floor(world.ents.x[id]), Fx.floor(world.ents.y[id]), 1);
     expect(ents(world, EK.FOUNDRY)).toBe(0);
-    expect(count(world, MAT.STRUCT)).toBe(0);
+    // The foundry's floor is gone, the base's foundation is not.
+    expect(count(world, MAT.STRUCT)).toBe(baseOnly);
   });
 
   it('chains: a charge in the blast gets a short fuse instead of surviving', () => {

@@ -556,7 +556,11 @@ body.using-mouse #rotate {
   right: calc(10px + var(--safe-r));
   bottom: calc(10px + var(--safe-b));
   display: none;
-  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  /* Clear of the vitals in the other corner. */
+  max-width: calc(100% - 230px);
+  gap: 2px 10px;
   padding: 6px 10px;
   background: #0d0b09a8;
   border: 1px solid #ffffff1c;
@@ -580,6 +584,10 @@ body.using-mouse #rotate {
 /* --- crew bar ------------------------------------------------------------ */
 #crew {
   position: absolute;
+  /* Above the full-screen input layer, which would otherwise take every tap. */
+  z-index: 30;
+  user-select: none;
+  -webkit-user-select: none;
   left: calc(10px + env(safe-area-inset-left));
   top: calc(52px + env(safe-area-inset-top));
   display: flex;

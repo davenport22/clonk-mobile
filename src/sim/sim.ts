@@ -3,6 +3,7 @@ import {
   CREW_START,
   FOUNDRY_PERIOD,
   GOLD_TO_WIN,
+  HIRE_COST,
   HUT_H,
   KILLS_TO_WIN,
   MAX_PLAYERS,
@@ -11,7 +12,7 @@ import {
 } from '../data/config';
 import { CHUNK_KIND } from '../data/materials';
 import { botInput, botWorkerInput } from './bot';
-import { addWorker, applyCommand } from './crew';
+import { addWorker, applyCommand, crewOf, hire } from './crew';
 import { HH, resetClonk, stepClonk, stepItem } from './clonk';
 import { explode } from './explode';
 import { stepLorry } from './lorry';
@@ -89,6 +90,7 @@ export function startRound(opts: RoundOpts): RoundInfo {
 
 /** Scratch frame for workers that compute their own input. Rewritten before every use. */
 const crewFrame = makeInput();
+const crewIds: number[] = [];
 
 /** Advances the world by exactly one tick. The only mutator of world state. */
 export function tickWorld(w: World, inputs: InputFrame[]): void {
@@ -107,6 +109,8 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
   if (w.phase === 0) {
     for (let p = 0; p < w.playerCount; p++) {
       if (w.isBot[p] === 0) applyCommand(w, p, w.frames[p]);
+      // A bot makes good its losses, and otherwise saves its gold.
+      else if ((w.tick + p * 40) % 300 === 0 && w.gold[w.playerTeam[p]] >= HIRE_COST && crewOf(w, p, crewIds) < CREW_START) hire(w, p);
     }
     // Every worker, lowest id first: the steered one takes its player's frame,
     // the rest compute their own from their orders (or, for a bot's crew,

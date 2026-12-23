@@ -8,6 +8,7 @@ import { at, setCell } from '../src/sim/grid';
 import { BTN, TOOL, makeInput, type InputFrame } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { EK, addStock, teamStock, type World } from '../src/sim/world';
+import { moveToSite } from './helpers';
 
 function input(over: Partial<InputFrame> = {}): InputFrame[] {
   return [{ ...makeInput(), sel: TOOL.SHOVEL, ...over }];
@@ -52,6 +53,7 @@ describe('the core loop', () => {
   it('digging removes material and sinks the clonk into its own shaft', () => {
     const { world } = startRound({ seed: 20260909, playerCount: 1, teamCount: 1 });
     const id = world.playerEnt[0];
+    moveToSite(world, id);
     const y0 = Fx.floor(world.ents.y[id]);
     const before = countMat(world, MAT.SKY);
     run(world, 300, input({ dy: 64, buttons: BTN.ACTION }));
@@ -81,7 +83,8 @@ describe('the core loop', () => {
       const sp = spawns[0];
       let gold = 0;
       for (let y = sp.y; y < sp.y + 34; y++) {
-        for (let x = sp.x - 12; x <= sp.x + 12; x++) {
+        // Just off the east end of the base.
+        for (let x = sp.x + 10; x <= sp.x + 42; x++) {
           if (at(world, x, y) === MAT.GOLD) gold++;
         }
       }
@@ -125,6 +128,7 @@ describe('the core loop', () => {
   it('a foundry smelts ore plus coal into metal', () => {
     const { world } = startRound({ seed: 8, playerCount: 1, teamCount: 1 });
     const id = world.playerEnt[0];
+    moveToSite(world, id);
     addStock(world, 0, CHUNK_KIND.WOOD, 4);
     addStock(world, 0, CHUNK_KIND.COAL, 2);
     addStock(world, 0, CHUNK_KIND.ORE, 2);

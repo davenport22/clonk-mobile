@@ -33,7 +33,7 @@ export function serialize(w: World): Uint8Array {
     MAX_PLAYERS * 4 + // playerEnt
     MAX_PLAYERS * 6 + // playerTeam, playerAlive, prevBtn, prevDy, cmdSeq, crewSel
     MAX_PLAYERS * 4 + // respawn
-    MAX_ENTITIES * 61 + // entity SoA
+    MAX_ENTITIES * 70 + // entity SoA
     MAX_TEAMS * 4 + // kills
     MAX_ENTITIES * CHUNK_KIND_COUNT * 4 + // lorry contents
     MAX_PLAYERS + // isBot
@@ -115,6 +115,9 @@ export function serialize(w: World): Uint8Array {
   wi(e.ordX, 4, true);
   wi(e.ordY, 4, true);
   wi(e.ordT, 4, true);
+  wi(e.nav, 4, true);
+  wi(e.mark, 4, true);
+  wi(e.stall, 1, false);
   wi(e.pbtn, 1, false);
   wi(e.pdy, 1, true);
 
@@ -223,6 +226,9 @@ export function deserialize(data: Uint8Array): World {
   ri(e.ordX, 4, true);
   ri(e.ordY, 4, true);
   ri(e.ordT, 4, true);
+  ri(e.nav, 4, true);
+  ri(e.mark, 4, true);
+  ri(e.stall, 1, false);
   ri(e.pbtn, 1, false);
   ri(e.pdy, 1, true);
 

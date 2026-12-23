@@ -96,6 +96,11 @@ export interface Entities {
   /** Order target entity (the chunk to haul), or -1. */
   ordT: Int32Array;
   /** Previous buttons and stick-Y of an autonomous worker, for edge detection. */
+  /** Next route node plus one, or 0 for none (nav.ts). */
+  nav: Int32Array;
+  /** Where a self-steering worker was at its last progress check, and ticks left of shaking loose. */
+  mark: Int32Array;
+  stall: Uint8Array;
   pbtn: Uint8Array;
   pdy: Int8Array;
 }
@@ -185,6 +190,9 @@ function makeEntities(): Entities {
     ordX: new Int32Array(MAX_ENTITIES),
     ordY: new Int32Array(MAX_ENTITIES),
     ordT: new Int32Array(MAX_ENTITIES).fill(-1),
+    nav: new Int32Array(MAX_ENTITIES),
+    mark: new Int32Array(MAX_ENTITIES),
+    stall: new Uint8Array(MAX_ENTITIES),
     pbtn: new Uint8Array(MAX_ENTITIES),
     pdy: new Int8Array(MAX_ENTITIES),
   };
@@ -265,6 +273,9 @@ export function spawn(w: World, kind: number): number {
       e.ordX[i] = 0;
       e.ordY[i] = 0;
       e.ordT[i] = -1;
+      e.nav[i] = 0;
+      e.mark[i] = 0;
+      e.stall[i] = 0;
       e.pbtn[i] = 0;
       e.pdy[i] = 0;
       for (let k = 0; k < CHUNK_KIND_COUNT; k++) w.lorryStore[i * CHUNK_KIND_COUNT + k] = 0;

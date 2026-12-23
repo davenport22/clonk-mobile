@@ -49,45 +49,88 @@ function hrand(i: number): number {
 
 // --- the objects ------------------------------------------------------------
 
-function flag(g: CanvasRenderingContext2D, cloth: string, wave: number): void {
-  // Stone plinth.
-  g.fillStyle = lin(g, 0, 23, 0, 27, [[0, '#a9a8a4'], [1, '#5f5e5b']]);
-  rrect(g, 2.5, 23.2, 11, 3.6, 0.8);
-  g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.25)';
-  g.fillRect(3.2, 23.4, 9.6, 0.5);
-  // Pole: turned timber with a brass finial.
-  g.fillStyle = lin(g, 7, 0, 9, 0, [[0, '#a87c4c'], [0.4, '#c89a62'], [1, '#5e4024']]);
-  g.fillRect(7.2, 2.2, 1.5, 21.2);
-  g.fillStyle = lin(g, 6.8, 0.8, 9.2, 2.6, [[0, '#ffe9a0'], [1, '#a77a1a']]);
-  g.beginPath();
-  g.arc(7.95, 1.8, 1.05, 0, Math.PI * 2);
-  g.fill();
-  // Cloth: a waving sheet, shaded along its folds.
-  const top = (t: number): number => 3.0 + Math.sin((t * 1.7 + wave * 0.55) * Math.PI) * 0.9 + t * 0.6;
-  const bot = (t: number): number => 10.2 + Math.sin((t * 1.7 + wave * 0.55) * Math.PI) * 0.9 - t * 1.0;
-  g.beginPath();
-  g.moveTo(8.7, top(0));
-  for (let i = 1; i <= 20; i++) g.lineTo(8.7 + (i / 20) * 10.3, top(i / 20));
-  for (let i = 20; i >= 0; i--) g.lineTo(8.7 + (i / 20) * 10.3, bot(i / 20));
-  g.closePath();
-  const gr = g.createLinearGradient(8.7, 0, 19, 0);
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8;
-    const fold = 0.82 + 0.26 * Math.cos((t * 1.7 + wave * 0.55) * Math.PI * 2);
-    gr.addColorStop(t, shadeHex(cloth, fold));
+/**
+ * The base: a winding house. A barrel roof of corrugated steel over an open
+ * front, so whoever is inside stays visible, with a cable drum under the
+ * ridge, a lamp, and the team's pennant and door frame.
+ */
+function base(g: CanvasRenderingContext2D, team: string, wave: number): void {
+  const L = 4;
+  const R = 34;
+  const F = 34;
+  // Back wall, dim, planked.
+  g.fillStyle = lin(g, 0, 16, 0, F, [[0, '#3b2f27'], [1, '#594636']]);
+  g.fillRect(L, 15, R - L, F - 15);
+  for (let i = 1; i < 10; i++) {
+    g.fillStyle = 'rgba(0,0,0,0.22)';
+    g.fillRect(L + i * 3, 15, 0.25, F - 15);
   }
-  g.fillStyle = gr;
-  g.fill();
-  // An emblem: a crossed pick and shovel in pale stitching.
-  g.strokeStyle = 'rgba(255,248,230,0.75)';
-  g.lineWidth = 0.4;
+  const glow = g.createRadialGradient(19, 19.5, 0.4, 19, 21, 13);
+  glow.addColorStop(0, 'rgba(255,214,130,0.75)');
+  glow.addColorStop(1, 'rgba(255,190,90,0)');
+  g.fillStyle = glow;
+  g.fillRect(L, 15, R - L, F - 15);
+  // Shelf with crates.
+  g.fillStyle = '#8a6740';
+  g.fillRect(6.5, 25, 7, 0.7);
+  for (const [x, w, c] of [[7, 2.6, '#a57b48'], [10, 3, '#7e8894']] as Array<[number, number, string]>) {
+    g.fillStyle = c;
+    g.fillRect(x, 22.8, w, 2.2);
+    g.fillStyle = 'rgba(0,0,0,0.25)';
+    g.fillRect(x, 23.8, w, 0.3);
+  }
+  // Cable drum.
+  g.fillStyle = '#4d545e';
   g.beginPath();
-  g.moveTo(11.5, 4.8);
-  g.lineTo(15.2, 8.6);
-  g.moveTo(15.2, 4.8);
-  g.lineTo(11.5, 8.6);
-  g.stroke();
+  g.arc(27, 21, 3.2, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#b9a27a';
+  g.lineWidth = 0.4;
+  for (const r of [1.2, 1.9, 2.6]) {
+    g.beginPath();
+    g.arc(27, 21, r, 0, Math.PI * 2);
+    g.stroke();
+  }
+  // Posts and threshold in the team's colour.
+  for (const x of [L, R - 1.8]) {
+    g.fillStyle = lin(g, x, 0, x + 1.8, 0, [[0, shadeHex(team, 0.65)], [0.6, team], [1, shadeHex(team, 1.2)]]);
+    g.fillRect(x, 14, 1.8, F - 14);
+  }
+  g.fillStyle = '#6f6d69';
+  g.fillRect(L - 1, F - 1, R - L + 2, 1);
+  // Barrel roof, ribbed.
+  g.beginPath();
+  g.moveTo(1.4, 16);
+  g.quadraticCurveTo(3, 6.2, 19, 6);
+  g.quadraticCurveTo(35, 6.2, 36.6, 16);
+  g.lineTo(33.5, 16);
+  g.quadraticCurveTo(30, 12.6, 19, 12.5);
+  g.quadraticCurveTo(8, 12.6, 4.5, 16);
+  g.closePath();
+  g.fillStyle = lin(g, 0, 6, 0, 16, [[0, '#c3cbd2'], [0.5, '#87919b'], [1, '#4f5862']]);
+  g.fill();
+  g.save();
+  g.clip();
+  for (let i = 0; i < 18; i++) {
+    g.fillStyle = i & 1 ? 'rgba(20,26,34,0.18)' : 'rgba(255,255,255,0.12)';
+    g.fillRect(1 + i * 2, 5, 1, 12);
+  }
+  g.restore();
+  // Lamp.
+  g.fillStyle = '#ffe9ac';
+  g.beginPath();
+  g.arc(19, 16.2, 1.1, 0, Math.PI * 2);
+  g.fill();
+  // Pennant.
+  g.fillStyle = '#d9d3c6';
+  g.fillRect(18.7, 0.6, 0.6, 6);
+  g.fillStyle = team;
+  g.beginPath();
+  g.moveTo(19.3, 0.8);
+  g.quadraticCurveTo(23, 0.8 + (wave ? 1.2 : -0.2), 27, 2.6);
+  g.quadraticCurveTo(23, 3.4 + (wave ? 0.8 : 0), 19.3, 4.4);
+  g.closePath();
+  g.fill();
 }
 
 function foundry(g: CanvasRenderingContext2D): void {
@@ -418,7 +461,7 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   const specs: ObjectSpec[] = [];
   for (let t = 0; t < teamColors.length; t++) {
     for (let wv = 0; wv < 2; wv++) {
-      specs.push({ name: `flag${t}_${wv}`, w: 20, h: 28.67, draw: (g) => flag(g, teamColors[t], wv) });
+      specs.push({ name: `base${t}_${wv}`, w: 38, h: 34, draw: (g) => base(g, teamColors[t], wv) });
     }
   }
   specs.push({ name: 'foundry', w: 28, h: 21.33, draw: foundry });

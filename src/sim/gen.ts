@@ -1,5 +1,5 @@
 import * as Fx from '../fx/fx';
-import { GRID_H, GRID_W, LAND_LEVEL, SEA_LEVEL } from '../data/config';
+import { GRID_H, GRID_W, HUT_W, LAND_LEVEL, SEA_LEVEL } from '../data/config';
 import { MAT } from '../data/materials';
 import { createMap, plugChunks, veinChunks, zoomMap } from './mapgen';
 import { Rng } from './rng';
@@ -180,6 +180,13 @@ function prepareSpawn(w: World, surface: Int32Array, sp: Spawn): void {
   }
 }
 
+/** The slab the base stands on, which nobody can dig away. */
+function foundation(w: World, sp: Spawn): void {
+  for (let y = sp.y; y < sp.y + 3; y++) {
+    for (let x = sp.x - (HUT_W >> 1); x <= sp.x + (HUT_W >> 1); x++) w.mat[y * GRID_W + x] = MAT.STRUCT;
+  }
+}
+
 export function generate(w: World, teamCount: number): GenResult {
   const rng = new Rng(w.seed ^ 0x5bf03635);
   zoomMap(w, createMap(rng), rng.int(1 << 30));
@@ -202,10 +209,15 @@ export function generate(w: World, teamCount: number): GenResult {
     // Deepest first: a vein never overwrites another, so the shallowest - the
     // one the player is meant to find first - goes last only to keep it clear
     // of the others' fallback rock.
-    starterVein(w, rng, sp, 54, 74, MAT.ORE, 45, 8);
-    starterVein(w, rng, sp, 30, 46, MAT.COAL, 60, 8);
-    starterVein(w, rng, sp, 14, 22, MAT.GOLD, 45, 6);
-    starterVein(w, rng, sp, 8, 16, MAT.LOAM, 40, 8);
+    // To either side of the base rather than under it: its foundation is not
+    // for digging through, and a base with its floor mined out looks absurd.
+    const east = { x: sp.x + 26, y: sp.y };
+    const west = { x: sp.x - 26, y: sp.y };
+    starterVein(w, rng, east, 54, 74, MAT.ORE, 45, 8);
+    starterVein(w, rng, west, 30, 46, MAT.COAL, 60, 8);
+    starterVein(w, rng, east, 16, 24, MAT.GOLD, 45, 6);
+    starterVein(w, rng, west, 10, 18, MAT.LOAM, 40, 8);
+    foundation(w, sp);
   }
 
   snowCaps(w, surface, spawns);

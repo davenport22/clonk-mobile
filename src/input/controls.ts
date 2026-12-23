@@ -51,6 +51,8 @@ export class Controls {
   private keys = new Set<string>();
   private mouseDown = false;
   private detach: Array<() => void> = [];
+  /** Held by the ladder button or L. */
+  ladder = false;
   private seq = 0;
   private pressId = -1;
   private pressX = 0;
@@ -337,6 +339,7 @@ export class Controls {
       if (k === 'f') void toggleFullscreen();
       if (k === 'x') this.issue(CMD.NEXT);
       if (k === 'c') this.issue(CMD.FOLLOW);
+      if (k === 'b') this.issue(CMD.WORK);
       if (k === 'v') this.issue(CMD.STOP);
       if (k === 'r') this.issue(CMD.HIRE);
       if (k === '+' || k === '=') this.onZoom(-1);
@@ -364,6 +367,7 @@ export class Controls {
     if (this.radialId !== -1) buttons |= BTN.ALT;
     if (this.keys.has(' ')) buttons |= BTN.JUMP;
     if (this.keys.has('g') || this.keys.has('shift')) buttons |= BTN.THROW;
+    if (this.ladder || this.keys.has('l')) buttons |= BTN.LADDER;
     this.frame.buttons = buttons;
     if (!this.desktop) {
       this.frame.ax = 0;

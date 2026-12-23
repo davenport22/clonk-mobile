@@ -84,6 +84,9 @@ export function stateHash(w: World): number {
   h = hashBytes(h, bytesOf(e.ordX));
   h = hashBytes(h, bytesOf(e.ordY));
   h = hashBytes(h, bytesOf(e.ordT));
+  h = hashBytes(h, bytesOf(e.nav));
+  h = hashBytes(h, bytesOf(e.mark));
+  h = hashBytes(h, e.stall);
   h = hashBytes(h, e.pbtn);
   h = hashBytes(h, bytesOf(e.pdy));
 

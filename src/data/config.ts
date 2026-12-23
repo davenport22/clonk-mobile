@@ -21,8 +21,9 @@ export const MAX_ENTITIES = 512;
 
 /** 15 minutes at 30 Hz (PRD principle 3). */
 export const ROUND_TICKS = 27000;
-export const GOLD_TO_WIN = 10;
-export const GOLD_TO_WIN_SOLO = 5;
+/** Set against crews that work: a bot team banks this in several minutes, not in one. */
+export const GOLD_TO_WIN = 40;
+export const GOLD_TO_WIN_SOLO = 20;
 
 /**
  * Height of the island's ground, and of the sea, in cells from the top.
@@ -74,8 +75,8 @@ export const FUSE_TICKS = 100;
 export const BLAST_RADIUS = 22;
 export const BLAST_HURT_RADIUS = 34;
 
-/** Radius of blast-proof ground around a flag, in cells. Drawn as the team's ownership ring. */
-export const FLAG_RADIUS = 14;
+/** Radius of blast-proof ground around a base, in cells: enough for its whole foundation. */
+export const FLAG_RADIUS = 20;
 
 export const FOUNDRY_W = 26;
 export const FOUNDRY_H = 18;

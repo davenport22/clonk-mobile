@@ -1,5 +1,5 @@
 import { CHUNK, CHUNKS_X, CHUNK_COUNT, GRID_H, GRID_W, SEA_LEVEL } from '../data/config';
-import { MAT_COUNT, PALETTE } from '../data/materials';
+import { MAT, MAT_COUNT, PALETTE } from '../data/materials';
 import type { World } from '../sim/world';
 import { program, uniforms } from './gl';
 
@@ -103,14 +103,14 @@ uint matAt(ivec2 c) {
 }
 
 /** Passable to a clonk. Used by the shading that asks "is there open space". */
-bool isAir(uint m) { return m == 0u || m == 7u || m == 12u || (m >= 14u && m <= 16u) || m == 19u; }
+bool isAir(uint m) { return m == 0u || m == 7u || m == 12u || (m >= 14u && m <= 16u) || m >= 19u; }
 bool isLiquidM(uint m) { return m == 7u || (m >= 14u && m <= 16u); }
 /**
  * Empty space, as far as the eye is concerned. Only sky. Water and leaves are
  * passable but visible, so they are drawn as materials and get an antialiased
  * outline against the sky like anything else.
  */
-bool isVoid(uint m) { return m == 0u || m == 19u; }
+bool isVoid(uint m) { return m == 0u || m >= 19u; }
 bool isSoil(uint m) { return m == 1u || m == 9u || m == 6u; }
 
 /** Texture layer for a material, or -1 for the ones still drawn by hand. */
@@ -656,6 +656,16 @@ void main() {
   if (m == 14u) lit = false;
   if (lit) col *= 1.0 + lightAt(vWorld);
 
+  // Ladders: two rails and a rung every fourth cell, over whatever is behind.
+  if (m == 20u) {
+    int lx = c.x & 7;
+    bool rung = (c.y & 3) == 1 && fract(vWorld.y) < 0.75;
+    if (lx != 4 || rung) {
+      vec3 wood = uPalette[20] * (0.8 + 0.3 * hash1(ivec2(c.x, c.y >> 2)));
+      col = wood * (lx == 5 ? 1.12 : 0.92) * (lit ? mix(1.0, 0.62, smoothstep(8.0, 200.0, float(c.y) - surf)) + 0.6 * lightAt(vWorld).r : 1.0);
+    }
+  }
+
   // Fire is drawn over whatever is behind it: a flickering tongue, white-hot
   // at its root and red at its tips, bright enough to bloom.
   if (m == 19u) {
@@ -847,6 +857,13 @@ export class TerrainRenderer {
     const gl = this.gl;
     if (!this.bgCaptured) {
       this.bgCaptured = true;
+      // What stands on the ground leaves sky behind when it goes, not a tunnel
+      // wall in the shape of a tree.
+      const behind = w.mat.slice();
+      for (let i = 0; i < behind.length; i++) {
+        const m = behind[i];
+        if (m === MAT.WOOD || m === MAT.LEAVES || m === MAT.LADDER || m === MAT.FIRE) behind[i] = MAT.SKY;
+      }
       gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
       gl.texSubImage2D(
         gl.TEXTURE_2D,
@@ -857,7 +874,7 @@ export class TerrainRenderer {
         GRID_H,
         gl.RED_INTEGER,
         gl.UNSIGNED_BYTE,
-        w.mat,
+        behind,
       );
     }
     gl.bindTexture(gl.TEXTURE_2D, this.matTex);

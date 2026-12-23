@@ -70,7 +70,9 @@ export function placeFoundry(w: World, clonk: number): boolean {
     return false;
   }
   const cx = Fx.floor(e.x[clonk]);
-  const feet = Fx.floor(e.y[clonk]) + (CLONK_H >> 1) + 1;
+  // The lowest row the worker itself occupies. One further down is the ground
+  // it stands on, which would make every level site read as obstructed.
+  const feet = Fx.floor(e.y[clonk]) + (CLONK_H >> 1);
   const hw = FOUNDRY_W >> 1;
   const x0 = cx - hw;
   const x1 = cx + hw;
@@ -88,6 +90,14 @@ export function placeFoundry(w: World, clonk: number): boolean {
     return false;
   }
 
+  for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] !== EK.FOUNDRY && e.kind[i] !== EK.FLAG) continue;
+    if (Math.abs(Fx.floor(e.x[i]) - cx) < FOUNDRY_W + 2 && Math.abs(Fx.floor(e.y[i]) - feet) < FOUNDRY_H * 2) {
+      pushEvent(w, EV.DENY, cx, feet, 1, 0);
+      return false;
+    }
+  }
+
   payCost(w, team, FOUNDRY_COST);
   // Building clears any foliage standing in the hut's footprint.
   for (let y = y0; y <= y1; y++) {
@@ -101,13 +111,10 @@ export function placeFoundry(w: World, clonk: number): boolean {
   e.x[id] = Fx.of(cx);
   e.y[id] = Fx.of((y0 + y1) >> 1);
   e.timer[id] = 0;
-  // Structures are stamped into the grid so the existing physics and support
-  // rules treat them as terrain for free.
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
-      if (y === y0 || y === y1 || x === x0 || x === x1) setCell(w, x, y, MAT.STRUCT);
-    }
-  }
+  // Only its floor is part of the terrain. The building itself is a front one
+  // walks past: a solid box this size on the surface walls a crew off from
+  // everything behind it.
+  for (let x = x0; x <= x1; x++) setCell(w, x, y1, MAT.STRUCT);
   pushEvent(w, EV.BUILD, cx, Fx.floor(e.y[id]), EK.FOUNDRY, team);
   return true;
 }

@@ -40,6 +40,8 @@ export const BTN = {
   /** Explicit throw. The contextual action covers it on a phone, but a mouse
    *  player aiming at diggable ground would otherwise never be able to throw. */
   THROW: 8,
+  /** Put up a ladder where the worker stands. */
+  LADDER: 16,
 };
 
 /**

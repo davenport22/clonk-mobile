@@ -1,53 +1,49 @@
 import * as Fx from '../fx/fx';
-import { BOT_THINK, GRID_H, GRID_W, MODE } from '../data/config';
-import { CHUNK_KIND, DIGGABLE, MAT } from '../data/materials';
+import { BOT_THINK, CLONK_H, FOUNDRY_W, GRID_H, GRID_W, MODE } from '../data/config';
+import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
+import { FOUNDRY_COST, canAfford } from './build';
 import { at } from './grid';
-import { BTN, TOOL, type InputFrame } from './input';
-import { nearestTree } from './tree';
-import { EF, EK, atHome, type World } from './world';
+import { TOOL, BTN, type InputFrame } from './input';
+import { navigate } from './nav';
+import { EF, EK, teamStock, type World } from './world';
 
 /**
- * Bots.
+ * Workers that find their own work.
  *
- * PRD C4 lists bot fill as a could-have and R9 names the reason it matters: a
- * multiplayer-only game with nobody online is unplayable, including for the
- * person who wrote it. A round you can always start is worth more than a
- * clever opponent, so this aims at competent rather than good.
+ * Drives every worker of a bot, and any worker of a person told to work on its
+ * own. Runs inside the tick from world state alone, so it is as deterministic
+ * as any other input and costs no bandwidth.
  *
- * Everything here runs inside the tick and reads only world state, so bots are
- * as deterministic as any other input and travel through lockstep identically
- * on every client. They are not sent over the wire at all - each client
- * computes the same bot input from the same world.
+ * What to do is decided on a slow cadence and kept in the entity: the job in
+ * aux2, its place in ordX and ordY, its chunk or opponent in ordT. How to get
+ * there is nav.ts.
  */
-
-/** What a bot is currently trying to do. Stored in the clonk's aux2 slot. */
 const JOB = {
-  SEEK: 0,
-  HAUL: 1,
-  FIGHT: 2,
+  NONE: 0,
+  MINE: 1,
+  HAUL: 2,
+  FIGHT: 3,
+  FETCH: 4,
+  BUILD: 5,
 };
 
-const REACH = 220;
+const SIGHT = 420;
 
-function sign(v: number): number {
-  return v < 0 ? -1 : v > 0 ? 1 : 0;
-}
-
-/** Nearest cell of a wanted material within a box, or -1. */
+/** Nearest cell of a material, by walking distance as the crow digs, or -1. */
 function findMaterial(w: World, cx: number, cy: number, want: number, radius: number): number {
   let best = -1;
-  let bestD = radius * radius;
-  const x0 = cx - radius < 1 ? 1 : cx - radius;
-  const x1 = cx + radius >= GRID_W - 1 ? GRID_W - 2 : cx + radius;
-  const y0 = cy - 20 < 1 ? 1 : cy - 20;
-  const y1 = cy + radius >= GRID_H - 1 ? GRID_H - 2 : cy + radius;
-  // Coarse scan: bots do not need the exact nearest cell, only a direction.
-  for (let y = y0; y <= y1; y += 2) {
-    for (let x = x0; x <= x1; x += 2) {
+  let bestD = radius;
+  const x0 = Math.max(2, cx - radius);
+  const x1 = Math.min(GRID_W - 3, cx + radius);
+  const y0 = Math.max(2, cy - radius);
+  const y1 = Math.min(GRID_H - 3, cy + radius);
+  // Coarse: the target only has to be in the seam, not on its edge.
+  for (let y = y0; y <= y1; y += 3) {
+    const dy = y > cy ? y - cy : cy - y;
+    if (dy >= bestD) continue;
+    for (let x = x0; x <= x1; x += 3) {
       if (w.mat[y * GRID_W + x] !== want) continue;
-      const dx = x - cx;
-      const dy = y - cy;
-      const d = dx * dx + dy * dy;
+      const d = dy + (x > cx ? x - cx : cx - x);
       if (d < bestD) {
         bestD = d;
         best = y * GRID_W + x;
@@ -57,18 +53,13 @@ function findMaterial(w: World, cx: number, cy: number, want: number, radius: nu
   return best;
 }
 
-function nearestEnemy(w: World, id: number): number {
+function nearestEnemy(w: World, id: number, reach: number): number {
   const e = w.ents;
-  const team = e.team[id];
-  const cx = Fx.floor(e.x[id]);
-  const cy = Fx.floor(e.y[id]);
   let best = -1;
-  let bestD = REACH * REACH;
+  let bestD = reach;
   for (let i = 0; i < w.entCount; i++) {
-    if (i === id || e.kind[i] !== EK.CLONK || e.team[i] === team) continue;
-    const dx = Fx.floor(e.x[i]) - cx;
-    const dy = Fx.floor(e.y[i]) - cy;
-    const d = dx * dx + dy * dy;
+    if (e.kind[i] !== EK.CLONK || e.team[i] === e.team[id]) continue;
+    const d = Fx.ilen(Fx.floor(e.x[i] - e.x[id]), Fx.floor(e.y[i] - e.y[id]));
     if (d < bestD) {
       bestD = d;
       best = i;
@@ -77,19 +68,112 @@ function nearestEnemy(w: World, id: number): number {
   return best;
 }
 
-/**
- * Produces one bot's input for this tick.
- *
- * Deliberately written as "steer towards a target and hold dig": a bot that
- * paths properly would be a much larger piece of code and would still lose to
- * a person, while this one digs, hauls, banks gold and swings back when hit,
- * which is enough to make a round feel populated.
- */
+/** Nearest loose chunk that no crewmate is already on its way to. */
+function looseChunk(w: World, id: number, reach: number): number {
+  const e = w.ents;
+  let best = -1;
+  let bestD = reach;
+  for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] !== EK.ITEM || (e.flags[i] & (EF.CARRIED | EF.THROWN)) !== 0) continue;
+    let d = Fx.ilen(Fx.floor(e.x[i] - e.x[id]), Fx.floor(e.y[i] - e.y[id]));
+    if (e.item[i] === CHUNK_KIND.GOLD) d >>= 1;
+    if (d >= bestD) continue;
+    let taken = false;
+    for (let k = 0; k < w.entCount; k++) {
+      if (k !== id && e.kind[k] === EK.CLONK && e.team[k] === e.team[id] && e.aux2[k] === JOB.FETCH && e.ordT[k] === i) taken = true;
+    }
+    if (taken) continue;
+    bestD = d;
+    best = i;
+  }
+  return best;
+}
+
+function hasFoundry(w: World, team: number): boolean {
+  const e = w.ents;
+  for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.FOUNDRY && e.team[i] === team) return true;
+  return false;
+}
+
+/** Open, level ground wide enough for a foundry, nearest the base, or -1. */
+function buildSite(w: World, team: number): number {
+  const flag = w.teamFlag[team];
+  const bx = Fx.floor(w.ents.x[flag]);
+  const by = Fx.floor(w.ents.y[flag]);
+  const hw = (FOUNDRY_W >> 1) + 1;
+  for (let off = 34; off < 200; off += 4) {
+    for (let s = -1; s <= 1; s += 2) {
+      const x = bx + off * s;
+      if (x < hw + 4 || x > GRID_W - hw - 4) continue;
+      let y = by - 40;
+      while (y < by + 60 && SOLID[at(w, x, y)] === 0) y++;
+      if (y <= by - 39 || y >= by + 60) continue;
+      let good = true;
+      for (let dx = -hw; dx <= hw && good; dx++) {
+        for (let up = 1; up <= 18; up++) if (SOLID[at(w, x + dx, y - up)] === 1) good = false;
+      }
+      let ground = 0;
+      for (let dx = -hw; dx <= hw; dx++) if (SOLID[at(w, x + dx, y)] === 1) ground++;
+      if (good && ground * 10 > hw * 14) return (y - 1) * GRID_W + x;
+    }
+  }
+  return -1;
+}
+
+/** What this team is short of, as the material to go and dig. */
+function wanted(w: World, id: number, team: number): number[] {
+  const wood = teamStock(w, team, CHUNK_KIND.WOOD);
+  const coal = teamStock(w, team, CHUNK_KIND.COAL);
+  const ore = teamStock(w, team, CHUNK_KIND.ORE);
+  // Every second worker sees to supplies while there is something to build.
+  if ((id & 1) === 1) {
+    if (!hasFoundry(w, team)) {
+      if (wood < FOUNDRY_COST[0].n) return [MAT.WOOD, MAT.GOLD];
+    } else if (coal < 2) return [MAT.COAL, MAT.GOLD];
+    else if (ore < 2) return [MAT.ORE, MAT.GOLD];
+  }
+  return [MAT.GOLD, MAT.ORE, MAT.COAL];
+}
+
+function think(w: World, id: number, bot: boolean): void {
+  const e = w.ents;
+  const cx = Fx.floor(e.x[id]);
+  const cy = Fx.floor(e.y[id]);
+  const team = e.team[id];
+  const set = (job: number, x: number, y: number, t: number): void => {
+    e.aux2[id] = job;
+    e.ordX[id] = x;
+    e.ordY[id] = y;
+    e.ordT[id] = t;
+  };
+
+  if (e.carry[id] >= 0) return set(JOB.HAUL, 0, 0, -1);
+
+  if (bot) {
+    const foe = nearestEnemy(w, id, w.mode === MODE.MELEE ? 2000 : 40);
+    if (foe >= 0) return set(JOB.FIGHT, 0, 0, foe);
+    if (w.mode !== MODE.MELEE && w.playerEnt[e.player[id]] === id && canAfford(w, team, FOUNDRY_COST) && !hasFoundry(w, team)) {
+      const site = buildSite(w, team);
+      if (site >= 0) return set(JOB.BUILD, site % GRID_W, site >> 10, -1);
+    }
+  }
+
+  const item = looseChunk(w, id, 110);
+  if (item >= 0) return set(JOB.FETCH, 0, 0, item);
+
+  // Stay with a seam until it is worked out.
+  if (e.aux2[id] === JOB.MINE && at(w, e.ordX[id], e.ordY[id]) === e.ordT[id]) return;
+  for (const m of wanted(w, id, team)) {
+    const cell = findMaterial(w, cx, cy, m, SIGHT);
+    if (cell >= 0) return set(JOB.MINE, cell % GRID_W, cell >> 10, m);
+  }
+  set(JOB.NONE, 0, 0, -1);
+}
+
 export function botInput(w: World, player: number, out: InputFrame): InputFrame {
   return botWorkerInput(w, w.playerEnt[player], out);
 }
 
-/** The same, for any one worker of a bot's crew. */
 export function botWorkerInput(w: World, id: number, out: InputFrame): InputFrame {
   out.dx = 0;
   out.dy = 0;
@@ -101,114 +185,44 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
   out.seq = 0;
   out.cx = 0;
   out.cy = 0;
-
-  if (id < 0 || w.ents.kind[id] !== EK.CLONK) return out;
-  // Spreads the bots' thinking over ticks; any per-worker number will do.
-  const player = id;
-
   const e = w.ents;
+  if (id < 0 || e.kind[id] !== EK.CLONK) return out;
+
+  if ((w.tick + id * 5) % BOT_THINK === 0) think(w, id, w.isBot[e.player[id]] === 1);
+
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
-  const team = e.team[id];
-  const flag = w.teamFlag[team];
+  const job = e.aux2[id];
+  const t = e.ordT[id];
 
-  // Re-plan on a slow cadence, offset per player so four bots do not all think
-  // on the same tick.
-  const think = (w.tick + player * 5) % BOT_THINK === 0;
-  let job = e.aux2[id];
-
-  const enemy = nearestEnemy(w, id);
-  const carrying = e.carry[id] >= 0;
-
-  if (think) {
-    if (w.mode === MODE.MELEE) {
-      job = enemy >= 0 ? JOB.FIGHT : JOB.SEEK;
-    } else if (carrying) {
-      job = JOB.HAUL;
-    } else if (enemy >= 0 && w.rng.chance(1, 6)) {
-      job = JOB.FIGHT;
-    } else {
-      job = JOB.SEEK;
+  if (job === JOB.HAUL) {
+    const flag = w.teamFlag[e.team[id]];
+    if (flag >= 0 && e.carry[id] >= 0) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+  } else if (job === JOB.FETCH) {
+    if (t >= 0 && e.kind[t] === EK.ITEM) navigate(w, id, Fx.floor(e.x[t]), Fx.floor(e.y[t]) - 2, true, out);
+  } else if (job === JOB.MINE) {
+    navigate(w, id, e.ordX[id], e.ordY[id], true, out);
+  } else if (job === JOB.FIGHT) {
+    if (t >= 0 && e.kind[t] === EK.CLONK) {
+      const fx = Fx.floor(e.x[t]);
+      const fy = Fx.floor(e.y[t]);
+      navigate(w, id, fx, fy, true, out);
+      if (Fx.ilen(fx - cx, fy - cy) <= 10) {
+        out.ax = fx >= cx ? 64 : -64;
+        out.ay = 0;
+        out.buttons |= BTN.ACTION;
+      }
     }
-    e.aux2[id] = job;
+  } else if (job === JOB.BUILD) {
+    const x = e.ordX[id];
+    const y = e.ordY[id] - (CLONK_H >> 1);
+    if (Math.abs(cx - x) <= 2 && Math.abs(cy - y) <= 6) {
+      if ((e.flags[id] & EF.GROUNDED) !== 0) {
+        out.sel = TOOL.FOUNDRY;
+        // A fresh press each time, or a refusal would never be retried.
+        if ((w.tick & 15) === 0) out.buttons |= BTN.ACTION;
+      }
+    } else navigate(w, id, x, y, false, out);
   }
-
-  let tx = cx;
-  let ty = cy;
-  let dig = false;
-
-  if (job === JOB.FIGHT && enemy >= 0) {
-    tx = Fx.floor(e.x[enemy]);
-    ty = Fx.floor(e.y[enemy]);
-    // Close the distance, then hold the action down: in reach that is a swing,
-    // out of reach it is digging through whatever is in the way.
-    dig = true;
-  } else if (job === JOB.HAUL && flag >= 0) {
-    tx = Fx.floor(e.x[flag]);
-    ty = Fx.floor(e.y[flag]);
-    // Tunnel home until inside the hut; walking in drops the load.
-    dig = !atHome(w, team, cx, cy);
-  } else {
-    // Look for something worth digging, nearest first.
-    let cell = findMaterial(w, cx, cy, MAT.GOLD, 150);
-    if (cell < 0) cell = findMaterial(w, cx, cy, MAT.COAL, 120);
-    if (cell < 0) cell = findMaterial(w, cx, cy, MAT.ORE, 120);
-    const tree = cell < 0 ? nearestTree(w, cx, cy, 120) : -1;
-    if (cell >= 0) {
-      tx = cell % GRID_W;
-      ty = Fx.idiv(cell, GRID_W);
-      dig = true;
-    } else if (tree >= 0) {
-      // Wood comes from trees, which are objects: walk up to the trunk and
-      // swing level at it, which is what the shovel reads as a chop.
-      tx = Fx.floor(e.x[tree]);
-      ty = Fx.floor(e.y[tree]) - 5;
-      dig = true;
-    } else {
-      // Nothing in sight: dig downward and sideways to open new ground.
-      tx = cx + (((w.tick + player * 97) >> 7) & 1 ? 40 : -40);
-      ty = cy + 30;
-      dig = true;
-    }
-  }
-
-  const dx = tx - cx;
-  const dy = ty - cy;
-
-  out.dx = sign(dx) * 64;
-  // Only steer vertically when it matters, or the bot refuses to walk along
-  // level ground towards something slightly above it.
-  if (dy > 6 || dy < -6) out.dy = sign(dy) * 64;
-  // Aim at the target, which is what actually points the shovel.
-  if (dx !== 0 || dy !== 0) {
-    const len = Fx.ilen(dx, dy);
-    if (len > 0) {
-      out.ax = Fx.clamp(Fx.idiv(dx * 64, len), -64, 64);
-      out.ay = Fx.clamp(Fx.idiv(dy * 64, len), -64, 64);
-    }
-  }
-
-  // Jump at a wall it cannot climb, so it does not grind against cliffs.
-  const ahead = cx + sign(dx) * 6;
-  if (sign(dx) !== 0 && (e.flags[id] & EF.GROUNDED) !== 0) {
-    const blocked = DIGGABLE[at(w, ahead, cy)] === 0 && at(w, ahead, cy) !== MAT.SKY;
-    if (blocked || (dy < -10 && w.rng.chance(1, 4))) out.buttons |= BTN.JUMP;
-  }
-
-  if (dig) out.buttons |= BTN.ACTION;
-
-  // Spend loam on a gap it is about to walk into, which is most of what makes
-  // a bot look like it understands the terrain.
-  if (
-    w.mode !== MODE.MELEE &&
-    w.stock[team * 6 + CHUNK_KIND.LOAM] > 0 &&
-    (e.flags[id] & EF.GROUNDED) !== 0 &&
-    at(w, ahead + sign(dx) * 6, cy + 8) === MAT.SKY &&
-    at(w, ahead + sign(dx) * 6, cy + 14) === MAT.SKY
-  ) {
-    out.sel = TOOL.LOAM;
-    out.buttons |= BTN.ACTION;
-  }
-
   return out;
 }

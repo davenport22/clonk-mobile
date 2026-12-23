@@ -49,6 +49,8 @@ export class GameOverlay {
   onTake: (index: number) => void = () => {};
   onCall: () => void = () => {};
   onHire: () => void = () => {};
+  onWork: () => void = () => {};
+  onLadder: (down: boolean) => void = () => {};
 
   constructor(parent: HTMLElement) {
     const root = document.createElement('div');
@@ -73,6 +75,8 @@ export class GameOverlay {
       <div id="crew">
         <div id="crewSlots"></div>
         <div class="crewbtn" id="crewCall" title="Call the crew (C)">Call</div>
+        <div class="crewbtn" id="crewWork" title="Let the crew find work (B)">Work</div>
+        <div class="crewbtn" id="ladder" title="Hold to put up a ladder (L)">Ladder</div>
         <div class="crewbtn" id="crewHire" title="Hire a worker for 1 gold (R)">+ Hire</div>
       </div>
       <div id="net"></div>
@@ -90,7 +94,7 @@ export class GameOverlay {
         <span><b>G</b> throw</span><span><b>Wheel</b> zoom</span>
         <span><b>Tab</b> map</span><span><b>F</b> fullscreen</span>
         <span><b>X</b> next worker</span><span><b>Right click</b> send crew</span>
-        <span><b>C</b> call crew</span><span><b>V</b> stop crew</span><span><b>R</b> hire</span>
+        <span><b>C</b> call crew</span><span><b>B</b> crew works</span><span><b>L</b> ladder</span><span><b>V</b> stop crew</span><span><b>R</b> hire</span>
       </div>
       <div id="banner"><div class="card" id="bannerCard"></div></div>
     `;
@@ -130,6 +134,13 @@ export class GameOverlay {
     });
     tap(root.querySelector('#crewCall')!, () => this.onCall());
     tap(this.crewHire, () => this.onHire());
+    tap(root.querySelector('#crewWork')!, () => this.onWork());
+    const ladder = root.querySelector('#ladder')! as HTMLElement;
+    tap(ladder, (ev) => {
+      ladder.setPointerCapture(ev.pointerId);
+      this.onLadder(true);
+    });
+    for (const t of ['pointerup', 'pointercancel']) ladder.addEventListener(t, () => this.onLadder(false));
 
     for (let i = 0; i < TOOL_META.length; i++) {
       const s = document.createElement('div');
@@ -202,7 +213,7 @@ export class GameOverlay {
    * it shows changes.
    */
   setCrew(color: string, members: Array<{ steered: boolean; hp: number; order: number }>, canHire: boolean): void {
-    const glyph = ['', '→', '⛏', '⇠', '↩'];
+    const glyph = ['', '→', '⛏', '⇠', '↩', '⚒'];
     let sig = color + (canHire ? '1' : '0');
     for (const m of members) sig += `${m.steered ? 'S' : '-'}${Math.round(m.hp / 10)}${m.order}`;
     if (sig === this.crewSig) return;
