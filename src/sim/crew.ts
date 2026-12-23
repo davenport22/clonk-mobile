@@ -6,7 +6,9 @@ import { at } from './grid';
 import { TOOL, type InputFrame } from './input';
 import { blastAt, botWorkerInput, charge, takeCover } from './bot';
 import { navigate } from './nav';
-import { buy, openSite, sell } from './settle';
+import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
+import { equip, make, stow } from './gear';
+import { placeLorry } from './build';
 import { EF, EK, EV, pushEvent, spawn, type World } from './world';
 
 /**
@@ -57,6 +59,13 @@ export const CMD = {
   /** Trade cy chunks of kind cx at the base. */
   SELL: 9,
   BUY: 10,
+  /** Mark out a building of kind cx where the steered worker stands. */
+  MARK: 11,
+  /** Make gear, pack it, put it back (gear.ts), switch a kind of building on or off. */
+  MAKE: 12,
+  EQUIP: 13,
+  STOW: 14,
+  SWITCH: 15,
 };
 
 /** Fills out with the player's workers, lowest entity id first, and returns how many. */
@@ -111,6 +120,33 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
   if (f.cmd === CMD.SELL || f.cmd === CMD.BUY) {
     const ok = (f.cmd === CMD.SELL ? sell : buy)(w, w.playerTeam[p], f.cx, f.cy);
     if (!ok && lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), 0, 0);
+    return;
+  }
+  if (f.cmd === CMD.MARK) {
+    if (lead < 0) return;
+    if (f.cx === EK.LORRY) {
+      placeLorry(w, lead);
+      return;
+    }
+    if (!BUILDINGS.includes(f.cx) || !placeSite(w, lead, f.cx)) return;
+    // Whoever has nothing to do takes it as theirs.
+    for (const id of scratch) if (id !== lead && e.order[id] === ORDER.IDLE) e.order[id] = ORDER.WORK;
+    return;
+  }
+  if (f.cmd === CMD.MAKE) {
+    if (!make(w, w.playerTeam[p], f.cx) && lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), 0, 0);
+    return;
+  }
+  if (f.cmd === CMD.EQUIP) {
+    equip(w, lead, f.cx);
+    return;
+  }
+  if (f.cmd === CMD.STOW) {
+    stow(w, lead, f.cx);
+    return;
+  }
+  if (f.cmd === CMD.SWITCH) {
+    if (CONSUMERS.includes(f.cx)) w.off[w.playerTeam[p]] ^= 1 << f.cx;
     return;
   }
   if (f.cmd === CMD.HIRE) {

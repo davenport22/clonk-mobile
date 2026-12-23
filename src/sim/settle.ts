@@ -1,10 +1,11 @@
 import * as Fx from '../fx/fx';
 import {
-  CLONK_H, CREW_MAX, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAND_LEVEL,
-  TURBINE_H, TURBINE_W,
+  BATTERY_CHARGE, BATTERY_H, BATTERY_W, CLONK_H, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAB_H, LAB_W, LAND_LEVEL,
+  PUMP_H, PUMP_W,  TURBINE_H, TURBINE_W,
 } from '../data/config';
 import { CHUNK_KIND, CHUNK_KIND_COUNT, DIGGABLE, LIQUID, MAT, SOLID } from '../data/materials';
-import { ELEVATOR_COST, FOUNDRY_COST, TURBINE_COST, type Cost } from './costs';
+import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, PUMP_COST, TURBINE_COST, type Cost } from './costs';
+import { GEAR, hasGear, stepBench } from './gear';
 import { at, setCell } from './grid';
 import { hash2 } from './rng';
 import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type World } from './world';
@@ -17,8 +18,39 @@ import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, typ
  * chunk at a time, and when the last piece arrives the building stands.
  */
 
+const COSTS: Record<number, Cost[]> = {
+  [EK.FOUNDRY]: FOUNDRY_COST,
+  [EK.TURBINE]: TURBINE_COST,
+  [EK.LAB]: LAB_COST,
+  [EK.PUMP]: PUMP_COST,
+  [EK.BATTERY]: BATTERY_COST,
+};
+
+/** Width and height of each building that stands on a plot. */
+export const SIZE: Record<number, [number, number]> = {
+  [EK.FOUNDRY]: [FOUNDRY_W, FOUNDRY_H],
+  [EK.TURBINE]: [TURBINE_W, TURBINE_H],
+  [EK.LAB]: [LAB_W, LAB_H],
+  [EK.PUMP]: [PUMP_W, PUMP_H],
+  [EK.BATTERY]: [BATTERY_W, BATTERY_H],
+};
+
+/** Everything a hammer can mark out, in the order it makes sense. */
+export const BUILDINGS: number[] = [EK.FOUNDRY, EK.TURBINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY];
+export const BUILDING_NAMES: Record<number, string> = {
+  [EK.FOUNDRY]: 'Foundry',
+  [EK.TURBINE]: 'Wind turbine',
+  [EK.LAB]: 'Powder house',
+  [EK.ELEVATOR]: 'Lift',
+  [EK.PUMP]: 'Pump',
+  [EK.BATTERY]: 'Battery',
+  [EK.LORRY]: 'Lorry',
+};
+/** The ones that run on power. */
+export const CONSUMERS: number[] = [EK.FOUNDRY, EK.LAB, EK.ELEVATOR, EK.PUMP];
+
 export function costOf(kind: number): Cost[] {
-  return kind === EK.FOUNDRY ? FOUNDRY_COST : kind === EK.TURBINE ? TURBINE_COST : ELEVATOR_COST;
+  return COSTS[kind] ?? ELEVATOR_COST;
 }
 
 /** How many of a kind a site still lacks. */
@@ -57,8 +89,8 @@ const LEVEL = 6;
  * way; they are cleared when the building goes up.
  */
 export function plotTrouble(w: World, cx: number, feet: number, kind: number): number {
-  const hw = (kind === EK.FOUNDRY ? FOUNDRY_W : TURBINE_W) >> 1;
-  const h = kind === EK.FOUNDRY ? FOUNDRY_H : TURBINE_H;
+  const hw = SIZE[kind][0] >> 1;
+  const h = SIZE[kind][1];
   if (cx - hw < 2 || cx + hw > GRID_W - 3 || feet - h < 2 || feet > GRID_H - 12) return 1;
   let ground = 0;
   for (let x = cx - hw; x <= cx + hw; x++) {
@@ -75,8 +107,8 @@ export function plotTrouble(w: World, cx: number, feet: number, kind: number): n
   const e = w.ents;
   for (let i = 0; i < w.entCount; i++) {
     const k = e.kind[i];
-    if (k !== EK.FOUNDRY && k !== EK.FLAG && k !== EK.TURBINE) continue;
-    const other = k === EK.TURBINE ? TURBINE_W >> 1 : 15;
+    if (k !== EK.FLAG && SIZE[k] === undefined) continue;
+    const other = k === EK.FLAG ? 15 : SIZE[k][0] >> 1;
     if (Math.abs(Fx.floor(e.x[i]) - cx) < hw + other + 2 && Math.abs(Fx.floor(e.y[i]) - feet) < 44) return 1;
   }
   return 0;
@@ -89,7 +121,9 @@ export function placeSite(w: World, worker: number, kind: number): boolean {
   const cx = Fx.floor(e.x[worker]);
   const cy = Fx.floor(e.y[worker]);
   const feet = cy + (CLONK_H >> 1);
+  if (kind !== EK.ELEVATOR && SIZE[kind] === undefined) return false;
   if (openSite(w, team) >= 0) return deny(w, cx, feet, 4);
+  if (!hasGear(w, worker, GEAR.HAMMER)) return deny(w, cx, feet, 0);
 
   let y = cy;
   if (kind === EK.ELEVATOR) {
@@ -104,7 +138,7 @@ export function placeSite(w: World, worker: number, kind: number): boolean {
   } else {
     const why = plotTrouble(w, cx, feet, kind);
     if (why > 0) return deny(w, cx, feet, why);
-    const h = kind === EK.FOUNDRY ? FOUNDRY_H : TURBINE_H;
+    const h = SIZE[kind][1];
     y = feet - (h >> 1) + 1;
   }
 
@@ -134,8 +168,8 @@ function finish(w: World, site: number): void {
   if (kind === EK.ELEVATOR) {
     e.aux[site] = e.y[site];
   } else {
-    const hw = (kind === EK.FOUNDRY ? FOUNDRY_W : TURBINE_W) >> 1;
-    const h = kind === EK.FOUNDRY ? FOUNDRY_H : TURBINE_H;
+    const hw = SIZE[kind][0] >> 1;
+    const h = SIZE[kind][1];
     const floor = e.ordY[site] + (CLONK_H >> 1);
     for (let x = cx - hw; x <= cx + hw; x++) {
       for (let y = floor - h + 1; y < floor; y++) if (at(w, x, y) !== MAT.STRUCT) setCell(w, x, y, MAT.SKY);
@@ -220,9 +254,9 @@ export function takeSupply(w: World, id: number): boolean {
 // --- trade -------------------------------------------------------------------
 
 /** Coins for one chunk sold, by kind. Gold is what the round is about, and not for sale. */
-export const SELL = [2, 3, 0, 9, 2, 1];
+export const SELL = [2, 3, 0, 9, 2, 1, 3];
 /** Coins for one chunk bought. Zero: not on offer. */
-export const BUY = [4, 6, 0, 15, 4, 3];
+export const BUY = [4, 6, 0, 15, 4, 3, 7];
 
 export function sell(w: World, team: number, kind: number, n: number): boolean {
   if (kind < 0 || kind >= CHUNK_KIND_COUNT || SELL[kind] === 0 || n < 1 || teamStock(w, team, kind) < n) return false;
@@ -244,32 +278,66 @@ export function buy(w: World, team: number, kind: number, n: number): boolean {
 
 // --- power -------------------------------------------------------------------
 
-/** Wind, 0 to 100, drifting over a minute or so and up in the rain. */
+/** Wind, 0 to 100, drifting towards a new strength every half minute. There are lulls. */
 export function wind(w: World): number {
   const span = 900;
   const k = Fx.idiv(w.tick, span);
   const f = w.tick % span;
-  const a = 30 + (hash2(k, 5, w.seed) % 60);
-  const b = 30 + (hash2(k + 1, 5, w.seed) % 60);
+  const a = hash2(k, 5, w.seed) % 101;
+  const b = hash2(k + 1, 5, w.seed) % 101;
   return Math.min(100, Fx.idiv(a * (span - f) + b * f, span) + (raining(w) ? 25 : 0));
 }
 
-/** Power units a team's turbines make: two each in a good wind, one in a light one. */
+/** Power units a team's turbines make: nothing in a lull, two each in a good wind. */
 export function powerOf(w: World, team: number): number {
-  return countOf(w, team, EK.TURBINE) * (wind(w) >= 50 ? 2 : 1);
+  const v = wind(w);
+  return countOf(w, team, EK.TURBINE) * (v < 15 ? 0 : v < 50 ? 1 : 2);
 }
 
-/** Whether a consumer gets power. Shared out oldest first. */
+/** Consumers a team has switched on. */
+export function demandOf(w: World, team: number): number {
+  let n = 0;
+  for (const k of CONSUMERS) if ((w.off[team] & (1 << k)) === 0) n += countOf(w, team, k);
+  return n;
+}
+
+/** What can be drawn right now: wind, topped up from batteries while they last. */
+export function supplyOf(w: World, team: number): number {
+  return powerOf(w, team) + (w.charge[team] > 0 ? countOf(w, team, EK.BATTERY) * 2 : 0);
+}
+
+/** Whether a consumer gets power. Shared out oldest first among those switched on. */
 export function powered(w: World, id: number): boolean {
   const e = w.ents;
   const team = e.team[id];
-  let left = powerOf(w, team);
+  if ((w.off[team] & (1 << e.kind[id])) !== 0) return false;
+  let left = supplyOf(w, team);
   for (let i = 0; i <= id && left > 0; i++) {
-    if (e.team[i] !== team || (e.kind[i] !== EK.FOUNDRY && e.kind[i] !== EK.ELEVATOR)) continue;
+    if (e.team[i] !== team || !CONSUMERS.includes(e.kind[i]) || (w.off[team] & (1 << e.kind[i])) !== 0) continue;
     if (i === id) return true;
     left--;
   }
   return false;
+}
+
+/** Once a second: batteries take what is left over and give what is missing. */
+function stepPower(w: World, team: number): void {
+  const room = countOf(w, team, EK.BATTERY) * BATTERY_CHARGE;
+  const net = powerOf(w, team) - demandOf(w, team);
+  w.charge[team] = Fx.clamp(w.charge[team] + net, 0, room);
+}
+
+/** A running pump lifts water out of everything open below and around it. */
+export function stepPump(w: World, id: number): void {
+  if (!powered(w, id)) return;
+  const e = w.ents;
+  const cx = Fx.floor(e.x[id]);
+  const cy = Fx.floor(e.y[id]);
+  for (let k = 0; k < 40; k++) {
+    const x = cx + (hash2(w.tick, k * 2 + 1, id) % 181) - 90;
+    const y = cy + (hash2(w.tick, k * 2 + 2, id) % 170);
+    if (x > 0 && x < GRID_W && y > 0 && y < GRID_H && at(w, x, y) === MAT.WATER) setCell(w, x, y, MAT.SKY);
+  }
 }
 
 // --- weather and forest --------------------------------------------------------
@@ -322,7 +390,7 @@ function seedForest(w: World): void {
   const e = w.ents;
   for (let i = 0; i < w.entCount; i++) {
     const k = e.kind[i];
-    if (k !== EK.FLAG && k !== EK.FOUNDRY && k !== EK.TURBINE && k !== EK.SITE && k !== EK.SAPLING) continue;
+    if (k !== EK.FLAG && k !== EK.SITE && k !== EK.SAPLING && SIZE[k] === undefined) continue;
     if (Math.abs(Fx.floor(e.x[i]) - x) < 34) return;
   }
   const id = spawn(w, EK.SAPLING);
@@ -365,22 +433,10 @@ export function stepSapling(w: World, id: number): void {
 export function stepWorld(w: World): void {
   if (raining(w)) stepRain(w);
   if (w.tick % 240 === 0) seedForest(w);
-}
-
-// --- the charter -----------------------------------------------------------------
-
-export const CHARTER = ['Foundry', 'Wind turbine', 'Lift', `Crew of ${CREW_MAX - 1}`, '80 coins'];
-
-/** Which goals of the settlement charter a team has met. */
-export function charter(w: World, team: number): boolean[] {
-  const e = w.ents;
-  let crew = 0;
-  for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.CLONK && e.team[i] === team) crew++;
-  return [
-    countOf(w, team, EK.FOUNDRY) > 0,
-    countOf(w, team, EK.TURBINE) > 0,
-    countOf(w, team, EK.ELEVATOR) > 0,
-    crew >= CREW_MAX - 1,
-    w.coins[team] >= 80,
-  ];
+  for (let t = 0; t < w.teamCount; t++) {
+    if (w.tick % 30 === 0) stepPower(w, t);
+    let fast = false;
+    for (let i = 0; i < w.entCount && !fast; i++) if (w.ents.kind[i] === EK.LAB && w.ents.team[i] === t && powered(w, i)) fast = true;
+    stepBench(w, t, fast);
+  }
 }

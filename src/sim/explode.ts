@@ -4,15 +4,12 @@ import {
   BLAST_RADIUS,
   FLAG_RADIUS,
   RESPAWN_TICKS,
-  FOUNDRY_H,
-  FOUNDRY_W,
   GRID_H,
   GRID_W,
-  TURBINE_H,
-  TURBINE_W,
 } from '../data/config';
 import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND_COUNT, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
 import { at, ignite, markCell, roll, setCell } from './grid';
+import { SIZE } from './settle';
 import { EK, EV, despawn, pushEvent, type World } from './world';
 
 /**
@@ -23,8 +20,8 @@ import { EK, EV, despawn, pushEvent, type World } from './world';
  * Everything about it is integer and order-independent-by-construction, because
  * it runs inside a tick like anything else.
  */
-export function explode(w: World, cx: number, cy: number, team: number): void {
-  const r = BLAST_RADIUS;
+export function explode(w: World, cx: number, cy: number, team: number, r = BLAST_RADIUS): void {
+  const reach = r + BLAST_HURT_RADIUS - BLAST_RADIUS;
   const rSq = r * r;
 
   // Flags are indestructible, and so is the ground they stand on. Without this
@@ -105,15 +102,15 @@ export function explode(w: World, cx: number, cy: number, team: number): void {
     const ex = Fx.floor(e.x[i]);
     const ey = Fx.floor(e.y[i]);
     const dist = Fx.ilen(ex - cx, ey - cy);
-    if (dist > BLAST_HURT_RADIUS) continue;
+    if (dist > reach || kind === EK.HAZARD || kind === EK.SAPLING) continue;
 
-    if (kind === EK.FOUNDRY || kind === EK.ELEVATOR) {
+    if (kind === EK.ELEVATOR || kind === EK.SITE || SIZE[kind] !== undefined) {
       if (dist <= r) wreck(w, i);
       continue;
     }
 
     // Push away from the blast, hardest at the centre.
-    const power = BLAST_HURT_RADIUS - dist;
+    const power = reach - dist;
     const dx = ex - cx;
     const dy = ey - cy;
     const len = dist < 1 ? 1 : dist;
@@ -121,7 +118,7 @@ export function explode(w: World, cx: number, cy: number, team: number): void {
     e.vy[i] += Fx.idiv((dy - 4) * power * 6553, len * 100);
 
     if (kind === EK.CLONK) {
-      const dmg = Fx.idiv(power * 100, BLAST_HURT_RADIUS);
+      const dmg = Fx.idiv(power * 100, reach);
       hurt(w, i, dmg, team);
     } else if (kind === EK.DYNAMITE) {
       // Chain reaction: a short fuse, not an immediate detonation, so a line of
@@ -165,9 +162,9 @@ export function wreck(w: World, id: number): void {
   const kind = e.kind[id];
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
-  if (kind === EK.FOUNDRY || kind === EK.TURBINE) {
-    const hw = (kind === EK.FOUNDRY ? FOUNDRY_W : TURBINE_W) >> 1;
-    const hh = (kind === EK.FOUNDRY ? FOUNDRY_H : TURBINE_H) >> 1;
+  if (SIZE[kind] !== undefined) {
+    const hw = SIZE[kind][0] >> 1;
+    const hh = SIZE[kind][1] >> 1;
     for (let y = cy - hh - 1; y <= cy + hh + 1; y++) {
       for (let x = cx - hw - 1; x <= cx + hw + 1; x++) {
         if (at(w, x, y) === MAT.STRUCT) setCell(w, x, y, MAT.SKY);

@@ -1,3 +1,4 @@
+import { SCENARIOS } from '../sim/scenario';
 import { GOLD_TO_WIN_SOLO, MODE, MODE_NAMES } from '../data/config';
 import { Game } from '../game/loop';
 import { Relay, defaultRelayUrl } from '../net/client';
@@ -103,7 +104,7 @@ export class App {
         : isTouchFirst()
           ? ''
           : '<p class="muted">On a keyboard: <b>WASD</b> move, <b>mouse</b> aims, <b>click</b> digs,' +
-            ' <b>1-7</b> pick a tool, <b>G</b> throws, <b>wheel</b> zooms, <b>Tab</b> is the map,' +
+            ' <b>1-6</b> pick a tool, <b>G</b> throws, <b>wheel</b> zooms, <b>Tab</b> is the map,' +
             ' <b>F</b> is fullscreen.</p>';
     const el = this.mount(`
       <div class="card">
@@ -111,6 +112,7 @@ export class App {
         <div class="tag">Dig, build, blast. Take your time.</div>
         <input id="name" placeholder="Nickname" maxlength="16" value="${escapeHtml(this.name)}" />
         <button class="primary" id="settle">Play alone, in peace</button>
+        <details id="scen"><summary>Scenarios</summary>${SCENARIOS.map((c, i) => i === 0 ? '' : `<button data-s="${i}"><b>${c.name}</b><br><small>${c.blurb}</small></button>`).join('')}</details>
         <button id="solo">Play against a rival</button>
         <button id="host">Create a room</button>
         <div class="row">
@@ -153,6 +155,12 @@ export class App {
       persist();
       this.startSolo(true);
     });
+    el.querySelectorAll<HTMLButtonElement>('#scen [data-s]').forEach((b) =>
+      b.addEventListener('click', () => {
+        persist();
+        this.startSolo(true, Number(b.dataset.s));
+      }),
+    );
     el.querySelector('#host')!.addEventListener('click', () => {
       persist();
       void this.connectAndSend({ t: 'create', name: this.name || 'Host' }, errEl);
@@ -349,13 +357,13 @@ export class App {
    * link is tap the single-player button to see what the game is. Dropping them
    * alone onto an island answers that question badly.
    */
-  private startSolo(settle = false): void {
+  private startSolo(settle = false, scenario = 0): void {
     this.relay?.close();
     this.relay = null;
     // ?seed=N replays a known island, for screenshots and bug reports.
     const fixed = Number.parseInt(new URLSearchParams(location.search).get('seed') ?? '', 10);
     this.launch({
-      seed: Number.isFinite(fixed) ? fixed : (Math.random() * 0x7fffffff) | 0,
+      seed: Number.isFinite(fixed) ? fixed : SCENARIOS[scenario].seed > 0 ? SCENARIOS[scenario].seed : (Math.random() * 0x7fffffff) | 0,
       you: 0,
       // A settlement is one team alone with the land; a round has rivals.
       playerCount: settle ? 1 : 2,
@@ -363,6 +371,8 @@ export class App {
       goldToWin: GOLD_TO_WIN_SOLO,
       mode: settle ? MODE.SETTLE : MODE.GOLD,
       bots: settle ? [false] : [false, true],
+      scenario,
+      hazards: !settle || SCENARIOS[scenario].hazards,
       relay: null,
       isHost: true,
       onExit: () => this.showMenu(''),

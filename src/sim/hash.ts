@@ -1,4 +1,4 @@
-import type { World } from './world';
+import { settlementState, type World } from './world';
 
 const FNV_PRIME = 0x01000193;
 export const FNV_OFFSET = 0x811c9dc5;
@@ -47,6 +47,7 @@ export function stateHash(w: World): number {
 
   h = hashBytes(h, bytesOf(w.gold));
   h = hashBytes(h, bytesOf(w.coins));
+  for (const a of settlementState(w)) h = hashBytes(h, bytesOf(a));
   h = hashBytes(h, bytesOf(w.kills));
   h = hashBytes(h, bytesOf(w.lorryStore));
   h = hashBytes(h, w.isBot);

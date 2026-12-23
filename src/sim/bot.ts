@@ -1,13 +1,12 @@
 import * as Fx from '../fx/fx';
 import { BLAST_HURT_RADIUS, BLAST_RADIUS, BOT_THINK, CLONK_H, GRID_H, GRID_W, HIRE_COST, MODE } from '../data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
-import { canAfford } from './build';
-import { DYNAMITE_COST } from './costs';
+import { GEAR, hasGear, inStore, make } from './gear';
 import { at } from './grid';
 import { TOOL, BTN, type InputFrame } from './input';
 import { navigate } from './nav';
 import { hire } from './crew';
-import { SELL, costOf, countOf, drawable, lacks, openSite, plotTrouble, sell } from './settle';
+import { SELL, costOf, countOf, drawable, lacks, openSite, placeSite, plotTrouble, SIZE, sell } from './settle';
 import { EF, EK, atHome, teamStock, type World } from './world';
 
 /**
@@ -117,7 +116,7 @@ function buildSite(w: World, team: number, kind: number): number {
 }
 
 /** Which material to dig for each kind of chunk. Metal comes out of ore and coal. */
-const SOURCE = [MAT.COAL, MAT.ORE, MAT.GOLD, MAT.ORE, MAT.WOOD, MAT.LOAM];
+const SOURCE = [MAT.COAL, MAT.ORE, MAT.GOLD, MAT.ORE, MAT.WOOD, MAT.LOAM, MAT.BRIM];
 
 /** What to go and dig, best first. */
 function wanted(w: World, id: number, team: number, site: number): number[] {
@@ -130,6 +129,7 @@ function wanted(w: World, id: number, team: number, site: number): number[] {
   }
   // Coal and wood come first: they are what charges are made of, and without
   // charges nobody gets at the gold.
+  if (teamStock(w, team, CHUNK_KIND.BRIM) < 2 && countOf(w, team, EK.LAB) > 0) return [MAT.BRIM, MAT.COAL];
   const coal = teamStock(w, team, CHUNK_KIND.COAL);
   const wood = teamStock(w, team, CHUNK_KIND.WOOD);
   if ((id & 1) === 0) return coal < wood ? [MAT.COAL, MAT.WOOD] : wood < 6 ? [MAT.WOOD, MAT.COAL] : [MAT.ORE, MAT.COAL];
@@ -144,6 +144,7 @@ export function botTrade(w: World, p: number): void {
     const spare = teamStock(w, team, k) - 5;
     if (SELL[k] > 0 && spare > 0) sell(w, team, k, spare);
   }
+  if (inStore(w, team, GEAR.STICK) < 4) make(w, team, GEAR.STICK);
   let crew = 0;
   for (let i = 0; i < w.entCount; i++) if (w.ents.kind[i] === EK.CLONK && w.ents.player[i] === p) crew++;
   if (crew < 4 && w.coins[team] >= HIRE_COST) hire(w, p);
@@ -172,7 +173,7 @@ function think(w: World, id: number, bot: boolean): void {
     if (foe >= 0) return set(JOB.FIGHT, 0, 0, foe);
     // The bot's own figure does the marking out; its crew does the carrying.
     if (w.mode !== MODE.MELEE && site < 0 && w.playerEnt[e.player[id]] === id && w.tick > 450) {
-      const next = countOf(w, team, EK.FOUNDRY) === 0 ? EK.FOUNDRY : countOf(w, team, EK.TURBINE) === 0 ? EK.TURBINE : -1;
+      const next = [EK.FOUNDRY, EK.LAB, EK.TURBINE].find((k) => countOf(w, team, k) === 0) ?? -1;
       // Keep to a plot once chosen, or it wanders between two for ever.
       if (next >= 0 && e.aux2[id] === JOB.BUILD && e.ordT[id] === next && plotTrouble(w, e.ordX[id], e.ordY[id], next) === 0) return;
       const spot = next < 0 ? -1 : buildSite(w, team, next);
@@ -187,14 +188,14 @@ function think(w: World, id: number, bot: boolean): void {
   }
 
   // On the way to a seam with a charge: loose chunks can wait.
-  if (e.aux2[id] === JOB.BLAST && at(w, e.ordX[id], e.ordY[id]) === MAT.GOLD && canAfford(w, team, DYNAMITE_COST)) return;
+  if (e.aux2[id] === JOB.BLAST && at(w, e.ordX[id], e.ordY[id]) === MAT.GOLD && canBlast(w, id, team)) return;
 
   const item = looseChunk(w, id, 110);
   if (item >= 0) return set(JOB.FETCH, 0, 0, item);
 
   // Only a rival bot blasts unasked. A person's crew waits to be sent: nobody
   // wants a hole in their settlement they did not order.
-  if (bot && (id & 1) === 0 && canAfford(w, team, DYNAMITE_COST) && w.mode !== MODE.MELEE) {
+  if (bot && (id & 1) === 0 && canBlast(w, id, team) && w.mode !== MODE.MELEE) {
     const cell = goldToBlast(w, id, team);
     if (cell >= 0) return set(JOB.BLAST, cell % GRID_W, cell >> 10, MAT.GOLD);
   }
@@ -238,16 +239,28 @@ export function takeCover(w: World, id: number, out: InputFrame): boolean {
 /** Goes up to a seam and leaves a charge there. Returns false when it cannot be paid for. */
 export function blastAt(w: World, id: number, x: number, y: number, out: InputFrame): boolean {
   const e = w.ents;
-  if (!canAfford(w, e.team[id], DYNAMITE_COST)) return false;
+  if (!hasGear(w, id, GEAR.STICK)) {
+    // Fetch one from the base first.
+    const flag = w.teamFlag[e.team[id]];
+    if (flag < 0 || inStore(w, e.team[id], GEAR.STICK) < 1) return false;
+    if (atHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]))) out.buttons |= BTN.TAKE;
+    else navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+    return true;
+  }
   // Someone's charge is already burning there: keep clear and wait.
   if (charge(w, x, y) >= 0) return true;
-  if (Fx.ilen(Fx.floor(e.x[id]) - x, Fx.floor(e.y[id]) - y) <= 13) {
+  if (Fx.ilen(Fx.floor(e.x[id]) - x, Fx.floor(e.y[id]) - y) <= 17) {
     out.sel = TOOL.DYNAMITE;
     if ((e.pbtn[id] & BTN.ACTION) === 0) out.buttons |= BTN.ACTION;
     return true;
   }
   navigate(w, id, x, y, true, out);
   return true;
+}
+
+/** Whether this worker has a charge, or could go and get one. */
+function canBlast(w: World, id: number, team: number): boolean {
+  return hasGear(w, id, GEAR.STICK) || inStore(w, team, GEAR.STICK) > 0;
 }
 
 /** Nearest gold a charge would free without bringing the settlement down, or -1. */
@@ -257,7 +270,7 @@ function goldToBlast(w: World, id: number, team: number): number {
   if (cell < 0) return -1;
   for (let i = 0; i < w.entCount; i++) {
     const k = e.kind[i];
-    if (e.team[i] !== team || (k !== EK.FLAG && k !== EK.FOUNDRY && k !== EK.TURBINE && k !== EK.ELEVATOR)) continue;
+    if (e.team[i] !== team || (k !== EK.FLAG && k !== EK.ELEVATOR && SIZE[k] === undefined)) continue;
     if (Fx.ilen(Fx.floor(e.x[i]) - (cell % GRID_W), Fx.floor(e.y[i]) - (cell >> 10)) < BLAST_RADIUS + 16) return -1;
   }
   return cell;
@@ -327,9 +340,8 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
     const y = e.ordY[id] - (CLONK_H >> 1);
     if (Math.abs(cx - x) <= 2 && Math.abs(cy - y) <= 6) {
       if ((e.flags[id] & EF.GROUNDED) !== 0) {
-        out.sel = t === EK.TURBINE ? TOOL.TURBINE : TOOL.FOUNDRY;
-        // A fresh press each time, or a refusal would never be retried.
-        if ((w.tick & 15) === 0) out.buttons |= BTN.ACTION;
+        // Its own hammer: marked out on the spot, no tool to choose.
+        if ((w.tick & 15) === 0) placeSite(w, id, t);
       } else out.dy = 64;
     } else navigate(w, id, x, y, false, out);
   }

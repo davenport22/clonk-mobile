@@ -150,5 +150,14 @@ export const CREW_MAX = 6;
 export const HIRE_COST = 8;
 export const START_COINS = 10;
 
+export const LAB_W = 24;
+export const LAB_H = 18;
+export const PUMP_W = 14;
+export const PUMP_H = 16;
+export const BATTERY_W = 12;
+export const BATTERY_H = 12;
+/** What one battery holds, in units of one consumer for one second. */
+export const BATTERY_CHARGE = 90;
+
 export const TURBINE_W = 12;
 export const TURBINE_H = 34;

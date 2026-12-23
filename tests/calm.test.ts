@@ -7,7 +7,8 @@ import { explode } from '../src/sim/explode';
 import { at, setCell } from '../src/sim/grid';
 import { BTN, makeInput, type InputFrame } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
-import { EK, EV, addStock, teamStock, type World } from '../src/sim/world';
+import { GEAR } from '../src/sim/gear';
+import { EK, EV, type World } from '../src/sim/world';
 import { moveToSite } from './helpers';
 
 function run(w: World, ticks: number, over: Partial<InputFrame> = {}): void {
@@ -75,19 +76,19 @@ describe('gold', () => {
     const hand = crew.find((c) => c !== w.playerEnt[0])!;
     const s = moveToSite(w, hand);
     box(w, s.x - 10, s.x + 11, s.y, s.y + 16, MAT.GOLD);
-    addStock(w, 0, CHUNK_KIND.COAL, 1);
-    addStock(w, 0, CHUNK_KIND.WOOD, 1);
+    const charges = w.gear[GEAR.STICK];
     const order = { cmd: CMD.ORDER, seq: 1, cx: s.x, cy: s.y + 4 };
     run(w, 1, order);
     expect(w.ents.order[hand]).toBe(ORDER.BLAST);
     let bangs = 0;
-    for (let i = 0; i < 1800; i++) {
+    for (let i = 0; i < 3600 && w.gold[0] === 0; i++) {
       tickWorld(w, [{ ...makeInput(), ...order }]);
       for (let k = 0; k < w.events.length; k += 5) if (w.events[k] === EV.EXPLODE) bangs++;
     }
     expect(bangs).toBe(1);
     expect(w.ents.kind[hand]).toBe(EK.CLONK);
     expect(w.gold[0]).toBeGreaterThan(0);
-    expect(teamStock(w, 0, CHUNK_KIND.COAL)).toBeLessThan(2);
+    // It went back to the base for the charge.
+    expect(w.gear[GEAR.STICK]).toBe(charges - 1);
   });
 });

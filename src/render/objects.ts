@@ -208,6 +208,115 @@ function scaffold(g: CanvasRenderingContext2D, w: number, h: number): void {
   g.stroke();
 }
 
+/** The powder house: thick rendered walls, a light roof made to fly off, a copper still. */
+function lab(g: CanvasRenderingContext2D): void {
+  g.fillStyle = lin(g, 0, 6, 0, 20, [[0, '#dfd3bd'], [1, '#a5967c']]);
+  rrect(g, 1, 6.5, 24, 13, 0.8);
+  g.fill();
+  g.fillStyle = lin(g, 0, 1, 0, 7, [[0, '#7fae9c'], [1, '#41695c']]);
+  g.beginPath();
+  g.moveTo(-0.2, 7.2);
+  g.lineTo(3.6, 2);
+  g.lineTo(22.4, 2);
+  g.lineTo(26.2, 7.2);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#5b4a38';
+  rrect(g, 3, 10.4, 5.2, 9.2, 0.6);
+  g.fill();
+  g.fillStyle = '#e2603a';
+  g.beginPath();
+  g.moveTo(5.6, 11.8);
+  g.lineTo(7.2, 14.6);
+  g.lineTo(4, 14.6);
+  g.closePath();
+  g.fill();
+  const still = g.createRadialGradient(15, 13, 0.4, 16, 14.5, 4.4);
+  still.addColorStop(0, '#ffd3a0');
+  still.addColorStop(0.5, '#cd7f45');
+  still.addColorStop(1, '#6e3a1c');
+  g.fillStyle = still;
+  g.beginPath();
+  g.arc(16, 15, 3.6, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#b06a36';
+  g.lineWidth = 0.9;
+  g.beginPath();
+  g.moveTo(16, 11.4);
+  g.quadraticCurveTo(16.5, 8.4, 20, 9);
+  g.quadraticCurveTo(22.6, 9.6, 22.2, 15);
+  g.stroke();
+  g.fillStyle = '#8f8a7e';
+  g.fillRect(20.6, 15, 3.2, 4.4);
+}
+
+/** The pump: a beam over a cylinder, with an outlet to the side. */
+function pump(g: CanvasRenderingContext2D): void {
+  g.fillStyle = '#6a6762';
+  g.fillRect(0.5, 15.4, 15, 2);
+  g.fillStyle = lin(g, 5, 0, 11, 0, [[0, '#3f7f94'], [0.4, '#7cc0d2'], [1, '#2c5a6b']]);
+  rrect(g, 5, 7, 6, 8.6, 1);
+  g.fill();
+  g.fillStyle = '#c9d2d6';
+  g.fillRect(7.6, 2.4, 0.9, 5);
+  g.strokeStyle = '#7a4a2a';
+  g.lineWidth = 1.3;
+  g.beginPath();
+  g.moveTo(1.4, 4.2);
+  g.lineTo(14.4, 1.8);
+  g.stroke();
+  g.fillStyle = '#7a4a2a';
+  g.fillRect(12.4, 2.4, 1.2, 13);
+  g.fillStyle = '#4d8ea2';
+  g.fillRect(0.6, 9.6, 5, 1.8);
+}
+
+/** The battery: a row of glass cells in a tarred crate. */
+function battery(g: CanvasRenderingContext2D): void {
+  g.fillStyle = '#4a3a2b';
+  rrect(g, 0.6, 3.4, 12.8, 9.8, 0.8);
+  g.fill();
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = lin(g, 0, 4.4, 0, 12, [[0, '#d6f2c2'], [1, '#6fa65a']]);
+    g.fillRect(1.8 + i * 2.8, 5, 2, 7);
+    g.fillStyle = '#c98a3c';
+    g.fillRect(2.4 + i * 2.8, 2.4, 0.8, 2.2);
+  }
+  g.strokeStyle = '#c98a3c';
+  g.lineWidth = 0.5;
+  g.beginPath();
+  g.moveTo(2.8, 2.6);
+  g.lineTo(11.2, 2.6);
+  g.stroke();
+}
+
+/** The big charge: a squat hooped barrel with a long fuse. */
+function keg(g: CanvasRenderingContext2D, lit: number): void {
+  g.fillStyle = lin(g, 0.6, 0, 8.4, 0, [[0, '#5a3c22'], [0.4, '#a9763f'], [1, '#442c18']]);
+  g.beginPath();
+  g.moveTo(1.4, 4.4);
+  g.quadraticCurveTo(-0.4, 8.6, 1.4, 12.8);
+  g.lineTo(7.6, 12.8);
+  g.quadraticCurveTo(9.4, 8.6, 7.6, 4.4);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#596069';
+  g.fillRect(0.7, 5.8, 7.6, 0.9);
+  g.fillRect(0.7, 10.6, 7.6, 0.9);
+  g.strokeStyle = '#d8c79a';
+  g.lineWidth = 0.5;
+  g.beginPath();
+  g.moveTo(4.5, 4.4);
+  g.quadraticCurveTo(5, 2, 6.6, 1.6);
+  g.stroke();
+  if (lit === 1) {
+    g.fillStyle = '#ffd35a';
+    g.beginPath();
+    g.arc(6.8, 1.5, 1.1, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
 function foundry(g: CanvasRenderingContext2D): void {
   const X = 1;
   const W = 26;
@@ -463,7 +572,7 @@ function chunk(g: CanvasRenderingContext2D, kind: number): void {
     }
     return;
   }
-  const base = ['#2c2a28', '#8a624e', '#d8a83c', '#b8c0cb', '', '#9a7452'][kind];
+  const base = ['#2c2a28', '#8a624e', '#d8a83c', '#b8c0cb', '', '#9a7452', '#c4b43a'][kind];
   // An irregular polygon, facets lit from the upper left.
   const pts: Array<[number, number]> = [];
   for (let i = 0; i < 7; i++) {
@@ -541,6 +650,10 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   }
   specs.push({ name: 'foundry', w: 28, h: 21.33, draw: foundry });
   specs.push({ name: 'turbine', w: 16, h: 36, draw: turbine });
+  specs.push({ name: 'lab', w: 26, h: 20, draw: lab });
+  specs.push({ name: 'pump', w: 16, h: 18, draw: pump });
+  specs.push({ name: 'battery', w: 14, h: 14, draw: battery });
+  for (let l = 0; l < 2; l++) specs.push({ name: `keg${l}`, w: 9, h: 13.4, draw: (g) => keg(g, l) });
   for (let f = 0; f < ROTOR_FRAMES; f++) {
     specs.push({ name: `rotor${f}`, w: 24, h: 24, draw: (g) => rotor(g, (f / ROTOR_FRAMES) * ((Math.PI * 2) / 3)) });
   }
@@ -553,7 +666,7 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   for (let l = 0; l < 2; l++) specs.push({ name: `dyn${l}`, w: 7.33, h: 14, draw: (g) => dynamite(g, l) });
   specs.push({ name: 'chevron', w: 4, h: 3, draw: chevron });
   specs.push({ name: 'pin', w: 5, h: 8, draw: pin });
-  for (let k = 0; k < 6; k++) {
+  for (let k = 0; k < 7; k++) {
     const wood = k === 4;
     specs.push({ name: `item${k}`, w: wood ? 8.67 : 7.33, h: wood ? 5.67 : 6, draw: (g) => chunk(g, k) });
   }

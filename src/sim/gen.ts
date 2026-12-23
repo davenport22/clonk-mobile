@@ -217,6 +217,7 @@ export function generate(w: World, teamCount: number): GenResult {
     starterVein(w, rng, west, 30, 46, MAT.COAL, 60, 8);
     // Gold needs blasting, so it lies far enough off for the base to stand.
     const seam = { x: sp.x + (sp.x < GRID_W >> 1 ? 62 : -62), y: sp.y };
+    starterVein(w, rng, { x: sp.x - 52, y: sp.y }, 24, 34, MAT.BRIM, 100, 11);
     starterVein(w, rng, seam, 34, 46, MAT.GOLD, 160, 14);
     starterVein(w, rng, west, 10, 18, MAT.LOAM, 40, 8);
     foundation(w, sp);

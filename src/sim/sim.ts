@@ -15,7 +15,10 @@ import { addWorker, applyCommand } from './crew';
 import { HH, resetClonk, stepClonk, stepItem } from './clonk';
 import { explode } from './explode';
 import { stepLorry } from './lorry';
-import { charter, powered, stepSapling, stepWorld } from './settle';
+import { YIELD_RADIUS } from './gear';
+import { stepHazard, stepHazards } from './hazard';
+import { goalsMet, setUp } from './scenario';
+import { powered, stepPump, stepSapling, stepWorld } from './settle';
 import { stepTree } from './tree';
 import { generate, type Spawn } from './gen';
 import { markAllChunks, updateMaterial } from './grid';
@@ -34,6 +37,9 @@ export interface RoundOpts {
   killsToWin?: number;
   /** Player slots the simulation drives itself. */
   bots?: boolean[];
+  /** Index into SCENARIOS, and whether dangers are on. Rounds against others have them. */
+  scenario?: number;
+  hazards?: boolean;
 }
 
 export interface RoundInfo {
@@ -84,6 +90,7 @@ export function startRound(opts: RoundOpts): RoundInfo {
     }
   }
 
+  setUp(w, opts.scenario ?? 0, opts.hazards ?? w.mode !== MODE.SETTLE);
   markAllChunks(w);
   return { world: w, spawns: gen.spawns };
 }
@@ -129,10 +136,13 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
       else if (e.kind[i] === EK.LORRY) stepLorry(w, i);
       else if (e.kind[i] === EK.TREE) stepTree(w, i);
       else if (e.kind[i] === EK.SAPLING) stepSapling(w, i);
+      else if (e.kind[i] === EK.PUMP) stepPump(w, i);
+      else if (e.kind[i] === EK.HAZARD) stepHazard(w, i);
     }
 
     respawnPlayers(w);
     stepWorld(w);
+    stepHazards(w);
   }
 
   updateMaterial(w);
@@ -156,8 +166,9 @@ function stepDynamite(w: World, id: number): void {
   const x = Fx.floor(e.x[id]);
   const y = Fx.floor(e.y[id]);
   const team = e.team[id];
+  const r = YIELD_RADIUS[e.item[id]];
   despawn(w, id);
-  explode(w, x, y, team);
+  explode(w, x, y, team, r);
 }
 
 /**
@@ -209,7 +220,7 @@ function stepFoundry(w: World, id: number): void {
  */
 function checkRoundEnd(w: World): void {
   if (w.mode === MODE.SETTLE) {
-    if (w.tick % 30 === 0 && charter(w, 0).every(Boolean)) endRound(w, 0);
+    if (w.tick % 30 === 0 && goalsMet(w, 0).every(Boolean)) endRound(w, 0);
     return;
   }
   const score = w.mode === MODE.MELEE ? w.kills : w.gold;

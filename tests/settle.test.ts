@@ -7,8 +7,9 @@ import { at, setCell } from '../src/sim/grid';
 import { stateHash } from '../src/sim/hash';
 import { BTN, TOOL, makeInput, type InputFrame } from '../src/sim/input';
 import {
-  BUY, SELL, buy, charter, countOf, lacks, openSite, placeSite, powerOf, powered, raining, sell, stepSapling, takeSupply,
+  BUY, SELL, buy, countOf, lacks, openSite, placeSite, powerOf, powered, raining, sell, wind, stepSapling, takeSupply,
 } from '../src/sim/settle';
+import { goalsMet } from '../src/sim/scenario';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { deserialize, serialize } from '../src/sim/snapshot';
 import { EK, addStock, spawn, teamStock, type World } from '../src/sim/world';
@@ -114,6 +115,8 @@ describe('trade', () => {
 describe('power', () => {
   it('runs as many consumers as the turbines carry', () => {
     const w = solo(3);
+    // Some moment with a good wind.
+    while (wind(w) < 50) w.tick++;
     const a = stand(w, EK.FOUNDRY, 100);
     expect(powered(w, a)).toBe(false);
     stand(w, EK.TURBINE, 200);
@@ -154,10 +157,11 @@ describe('the settlement', () => {
     expect(w.phase).toBe(0);
     stand(w, EK.FOUNDRY, 100);
     stand(w, EK.TURBINE, 200);
-    stand(w, EK.ELEVATOR, 300);
+    stand(w, EK.LAB, 300);
+    w.gold[0] = 5;
     w.coins[0] = 80;
     const e = w.ents;
-    while (charter(w, 0)[3] === false) addWorker(w, 0, Fx.floor(e.x[w.playerEnt[0]]), Fx.floor(e.y[w.playerEnt[0]]));
+    while (goalsMet(w, 0)[3] === false) addWorker(w, 0, Fx.floor(e.x[w.playerEnt[0]]), Fx.floor(e.y[w.playerEnt[0]]));
     run(w, 31);
     expect(w.phase).toBe(1);
     expect(w.winner).toBe(0);

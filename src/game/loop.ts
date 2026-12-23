@@ -1,6 +1,7 @@
 import * as Fx from '../fx/fx';
 import { Sfx } from '../audio/audio';
 import {
+  BATTERY_CHARGE,
   CLONK_HP,
   CREW_MAX,
   HIRE_COST,
@@ -12,7 +13,7 @@ import {
   TICK_HZ,
   TICK_MS,
 } from '../data/config';
-import { CHUNK_KIND, CHUNK_KIND_COUNT, LIQUID, MAT } from '../data/materials';
+import { CHUNK_KIND, CHUNK_KIND_COUNT, CHUNK_NAMES, LIQUID, MAT } from '../data/materials';
 import { markAllChunks, setCell } from '../sim/grid';
 import { CMD, crewOf } from '../sim/crew';
 import { Controls } from '../input/controls';
@@ -20,7 +21,6 @@ import type { Relay } from '../net/client';
 import { Lockstep } from '../net/lockstep';
 import type { Bundle, ServerMsg } from '../net/protocol';
 import {
-  DYNAMITE_COST,
   LORRY_COST,
   canAfford,
 } from '../sim/build';
@@ -28,10 +28,15 @@ import { TEAM_COLORS } from '../render/atlas';
 import { stateHash } from '../sim/hash';
 import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
-import { BUY, SELL, charter, countOf, openSite, powerOf, raining, wind } from '../sim/settle';
-import { EK, EV, type World } from '../sim/world';
+import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
+import { HAZARD } from '../sim/hazard';
+import { SCENARIOS, goalsMet } from '../sim/scenario';
+import {
+  BUILDINGS, BUILDING_NAMES, BUY, CONSUMERS, SELL, costOf, countOf, demandOf, openSite, powerOf, raining, supplyOf, wind,
+} from '../sim/settle';
+import { EK, EV, atHome, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
-import type { GameOverlay } from '../ui/gameui';
+import type { GameOverlay, PanelState } from '../ui/gameui';
 import { predictLocal, type Predicted } from './predict';
 
 export interface GameOpts {
@@ -42,6 +47,8 @@ export interface GameOpts {
   goldToWin?: number;
   mode?: number;
   bots?: boolean[];
+  scenario?: number;
+  hazards?: boolean;
   relay: Relay | null;
   isHost: boolean;
   onExit: () => void;
@@ -60,7 +67,7 @@ interface WakeLockSentinelLike {
  * darkness. Only needed on round start and after a resync.
  */
 function isGround(m: number): boolean {
-  return m !== MAT.SKY && LIQUID[m] === 0 && m !== MAT.LEAVES && m !== MAT.WOOD && m !== MAT.FIRE && m !== MAT.LADDER;
+  return m !== MAT.SKY && LIQUID[m] === 0 && m !== MAT.LEAVES && m !== MAT.WOOD && m !== MAT.FIRE && m !== MAT.LADDER && m !== MAT.PROP && m !== MAT.RAIL && m !== MAT.GAS;
 }
 
 function surfaceFrom(w: World): Int32Array {
@@ -123,6 +130,8 @@ export class Game {
       goldToWin: opts.goldToWin,
       mode: opts.mode,
       bots: opts.bots,
+      scenario: opts.scenario,
+      hazards: opts.hazards,
     });
     this.world = round.world;
     this.surface = surfaceFrom(round.world);
@@ -152,7 +161,10 @@ export class Game {
     };
     this.overlay.onTake = (k) => this.controls.issue(CMD.TAKE, k);
     this.overlay.onCall = () => this.controls.issue(CMD.FOLLOW);
-    this.overlay.onTrade = (selling, kind, n) => this.controls.issue(selling ? CMD.SELL : CMD.BUY, kind, n);
+    const panelCmd: Record<string, number> = {
+      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK,
+    };
+    this.overlay.onPanel = (act, k, n) => this.controls.issue(panelCmd[act], k, n);
     this.overlay.onWork = () => this.controls.issue(CMD.WORK);
     this.overlay.onLadder = (down) => (this.controls.ladder = down);
     this.overlay.onHire = () => this.controls.issue(CMD.HIRE);
@@ -419,6 +431,11 @@ export class Game {
       } else if (type === EV.LOAD || type === EV.UNLOAD) {
         if (type === EV.UNLOAD) this.sfx.deposit();
         else this.sfx.load();
+      } else if (type === EV.WARN) {
+        this.sfx.clang();
+        if (ev[i + 3] === HAZARD.ROOF) this.overlay.hint('The roof creaks. Prop it or get out.', 2500);
+      } else if (type === EV.CAVE || type === EV.BOLT) {
+        this.sfx.explode();
       } else if (type === EV.TRADE) {
         this.sfx.deposit();
       } else if (type === EV.PLACE) {
@@ -438,6 +455,47 @@ export class Game {
       }
     }
     this.renderer.consumeEvents(this.world);
+  }
+
+  /** Everything the base and build panels show, gathered in one place. */
+  private panelState(team: number, me: number, pack: number[]): PanelState {
+    const w = this.world;
+    const e = w.ents;
+    const words = (cost: Array<{ kind: number; n: number }>): string => cost.map((c) => `${c.n} ${CHUNK_NAMES[c.kind].toLowerCase()}`).join(', ');
+    const has = (cost: Array<{ kind: number; n: number }>): boolean => cost.every((c) => w.stock[team * CHUNK_KIND_COUNT + c.kind] >= c.n);
+    const labbed = countOf(w, team, EK.LAB) > 0;
+    const hammer = pack.includes(GEAR.HAMMER);
+    const busy = openSite(w, team) >= 0;
+    return {
+      coins: w.coins[team],
+      home: me >= 0 && atHome(w, team, Fx.floor(e.x[me]), Fx.floor(e.y[me])),
+      stock: Array.from(w.stock.subarray(team * CHUNK_KIND_COUNT, (team + 1) * CHUNK_KIND_COUNT)),
+      sell: SELL,
+      buy: BUY,
+      pack,
+      gear: Object.keys(RECIPES).map(Number).map((g) => ({
+        id: g,
+        name: GEAR_NAMES[g],
+        have: w.gear[team * GEAR_COUNT + g],
+        queued: w.queue[team * GEAR_COUNT + g],
+        cost: `${words(RECIPES[g].cost)} for ${RECIPES[g].n}`,
+        ok: has(RECIPES[g].cost) && (!RECIPES[g].powder || labbed),
+        why: RECIPES[g].powder && !labbed ? 'Needs a powder house' : '',
+      })),
+      power: CONSUMERS.map((k) => ({ kind: k, name: BUILDING_NAMES[k], n: countOf(w, team, k), on: (w.off[team] & (1 << k)) === 0 })),
+      made: powerOf(w, team),
+      used: demandOf(w, team),
+      charge: w.charge[team],
+      room: countOf(w, team, EK.BATTERY) * BATTERY_CHARGE,
+      wind: wind(w),
+      buildings: [...BUILDINGS, EK.LORRY].map((k) => ({
+        kind: k,
+        name: BUILDING_NAMES[k],
+        cost: words(k === EK.LORRY ? LORRY_COST : costOf(k)),
+        ok: k === EK.LORRY ? canAfford(w, team, LORRY_COST) : hammer && !busy,
+      })),
+      buildNote: !hammer ? 'You need a hammer in your pack.' : busy ? 'Finish the site you have first.' : 'It goes where you stand. Then carry the material there.',
+    };
   }
 
   private updateHud(): void {
@@ -465,22 +523,21 @@ export class Game {
       const settling = w.mode === MODE.SETTLE;
       // A settlement has no deadline, so its clock counts up.
       this.overlay.setTimer(settling ? w.tick / TICK_HZ : ticksRemaining(w) / TICK_HZ);
-      const used = countOf(w, team, EK.FOUNDRY) + countOf(w, team, EK.ELEVATOR);
-      const met = settling ? charter(w, team) : [];
+      const used = demandOf(w, team);
+      const goals = settling ? (SCENARIOS[w.meta[1]] ?? SCENARIOS[0]).goals : [];
+      const met = settling ? goalsMet(w, team) : [];
       this.overlay.setTown(
         w.coins[team],
-        powerOf(w, team),
+        supplyOf(w, team),
         used,
         wind(w),
         raining(w),
-        met.map((done, i) => [CHARTER_STEPS[i], done]),
+        met.map((done, i) => [`Next: ${goals[i].say}`, done]),
       );
-      this.overlay.setMarket(
-        Array.from(w.stock.subarray(team * CHUNK_KIND_COUNT, (team + 1) * CHUNK_KIND_COUNT)),
-        w.coins[team],
-        SELL,
-        BUY,
-      );
+      const me = w.playerEnt[this.opts.you];
+      const pack = me >= 0 ? Array.from(w.pack.subarray(me * PACK, me * PACK + PACK)) : [0, 0, 0, 0];
+      this.overlay.setPack(pack);
+      if (this.overlay.panelOpen) this.overlay.setPanel(this.panelState(team, me, pack));
       const melee = w.mode === MODE.MELEE;
       this.overlay.setScores(
         settling ? Int32Array.of(met.filter(Boolean).length) : melee ? w.kills : w.gold,
@@ -496,15 +553,14 @@ export class Game {
         carry,
         id < 0,
       );
+      const packs = (g: number): boolean => pack.includes(g);
       this.overlay.setToolAvailability([
         true,
         w.stock[team * CHUNK_KIND_COUNT + CHUNK_KIND.LOAM] > 0,
-        canAfford(w, team, DYNAMITE_COST),
-        // Marking out a building is free; one at a time.
-        openSite(w, team) < 0,
-        openSite(w, team) < 0,
-        canAfford(w, team, LORRY_COST),
-        openSite(w, team) < 0,
+        packs(GEAR.STICK),
+        packs(GEAR.KEG),
+        packs(GEAR.PROP),
+        packs(GEAR.RAIL),
       ]);
       this.overlay.debug(
         `${this.renderer.frameMs.toFixed(1)} ms/frame  tick ${w.tick}  ` +
@@ -557,15 +613,6 @@ export class Game {
     }
   }
 }
-
-/** The charter's goals, said as the next thing to do. */
-const CHARTER_STEPS = [
-  'Next: TOOL, Foundry. Then fell trees and carry 4 wood to it',
-  'Next: TOOL, Wind. It takes 3 wood and 1 metal (ore and coal, smelted)',
-  'Next: dig a deep shaft, then TOOL, Lift at its top',
-  'Next: a crew of 5. Hire with coins',
-  'Next: 80 coins. Sell goods under Trade',
-];
 
 /** How many workers a player has left. */
 function w0Crew(w: World, p: number): number {

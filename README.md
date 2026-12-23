@@ -87,6 +87,7 @@ exactly as deterministic as a phone player's stick. It also answers open questio
 | M9 | Minimal build system | Done. Flagpole, Foundry, Elevator, Lorry, Shovel - plus dynamite and loam, which need no building. |
 | - | Crews that work | Route finding through open and solid ground (`src/sim/nav.ts`), climbing by holding up, ladders, whole trees felled, a walk-in base on ground nobody can dig, and bots that mine, haul, fell and build. |
 | - | Settling | Construction sites the crew supplies, trade in coins, wind power, showers, forests that grow back, and a Settlement mode with a charter instead of a clock (`src/sim/settle.ts`). |
+| - | Depth | Four-place pack that decides what a worker can do (`gear.ts`), brimstone and a powder house for charges and kegs, rails and a powered hoist, pump, batteries and lulls, rotten roofs, pit gas and lightning with warning (`hazard.ts`), and four scenarios (`scenario.ts`). |
 | M10 | PWA shell | Done. Installable, offline shell, wake lock, safe-area HUD, rotate prompt, audio unlocked on the join tap. |
 | S3 | Basic sound | Done, synthesised — no audio files. |
 | S1 | Melee mode | **Done.** Shovel melee, thrown chunks that hurt, kill scoring, chosen in the lobby. |

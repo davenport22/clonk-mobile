@@ -366,7 +366,8 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
   if (up) {
     // Climbing does it in most places. The odd jump is for a ledge out of
     // reach, seldom enough that a crew at work does not look like popcorn.
-    if ((e.flags[id] & EF.GROUNDED) !== 0 && (w.tick & 31) === 0) out.buttons |= BTN.JUMP;
+    // Never at a wall: that is climbed, and a leap only overshoots.
+    if ((e.flags[id] & EF.GROUNDED) !== 0 && (w.tick & 31) === 0 && wallSide(w, cx, cy) === 0) out.buttons |= BTN.JUMP;
     if (roofed(w, cx, cy)) {
       const side = sx !== 0 ? sx : e.facing[id];
       if (
@@ -386,7 +387,6 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
       if (swingAt(w, cx, cy, sx, 0, out) || swingAt(w, cx, cy, sx, -1, out) || swingAt(w, cx, cy, sx, 1, out)) return;
       // Bedrock or a building in the way: over the top.
       out.dy = -64;
-      if ((w.tick & 31) === 0) out.buttons |= BTN.JUMP;
     }
   }
   if (down) {

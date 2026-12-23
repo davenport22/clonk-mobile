@@ -19,6 +19,18 @@ export const ELEVATOR_COST: Cost[] = [
   { kind: CHUNK_KIND.METAL, n: 2 },
   { kind: CHUNK_KIND.WOOD, n: 2 },
 ];
+export const LAB_COST: Cost[] = [
+  { kind: CHUNK_KIND.WOOD, n: 3 },
+  { kind: CHUNK_KIND.LOAM, n: 1 },
+];
+export const PUMP_COST: Cost[] = [
+  { kind: CHUNK_KIND.METAL, n: 2 },
+  { kind: CHUNK_KIND.WOOD, n: 1 },
+];
+export const BATTERY_COST: Cost[] = [
+  { kind: CHUNK_KIND.METAL, n: 1 },
+  { kind: CHUNK_KIND.BRIM, n: 1 },
+];
 export const DYNAMITE_COST: Cost[] = [
   { kind: CHUNK_KIND.COAL, n: 1 },
   { kind: CHUNK_KIND.WOOD, n: 1 },

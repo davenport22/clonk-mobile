@@ -63,9 +63,12 @@ export const TOOL = {
   ELEVATOR: 4,
   LORRY: 5,
   TURBINE: 6,
+  KEG: 7,
+  PROP: 8,
+  RAIL: 9,
 };
 
-export const TOOL_COUNT = 7;
+export const TOOL_COUNT = 10;
 export const INPUT_BYTES = 12;
 
 export const NEUTRAL: InputFrame = { dx: 0, dy: 0, ax: 0, ay: 0, buttons: 0, sel: 0, cmd: 0, seq: 0, cx: 0, cy: 0 };

@@ -690,3 +690,25 @@ body.using-mouse #rotate {
   border-radius: 12px;
 }
 .using-mouse #hint { bottom: 74px; max-width: 460px; }
+
+/* --- pack, panels, scenarios ------------------------------------------------ */
+#pack { display: flex; gap: 3px; }
+#pack span { width: 24px; height: 30px; display: grid; place-items: center; border-radius: 6px; background: #241f1a; border: 1px solid #ffffff1c; font-size: 13px; }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+.mb.tab { background: #2c241b; }
+.mb.tab.on { background: #c8743c; color: #1a120b; }
+.mr.b { grid-template-columns: 1fr auto 84px; }
+.mr.b > span + .mb { grid-column: 3; }
+.mr small { display: block; opacity: 0.7; font-size: 11px; }
+.note { font-size: 12px; opacity: 0.85; margin: 2px 0 8px; }
+.packrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+.mb.slot { font-size: 18px; }
+#scen { margin: 8px 0; }
+#scen summary { padding: 10px; cursor: pointer; text-align: center; }
+#scen button { text-align: left; }
+#scen small { opacity: 0.75; font-weight: 400; }
+
+#market .mh { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 6px; padding: 10px; background: #18140f; }
+/* Clear of the pack, which now fills the bottom left. */
+#hint { bottom: calc(64px + env(safe-area-inset-bottom)); }
+.using-mouse #hint { bottom: 96px; }

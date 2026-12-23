@@ -31,14 +31,12 @@ import { at, setCell } from './grid';
 import { BTN, TOOL, type InputFrame } from './input';
 import { columnSolid, grounded, inWater, moveX, moveY, setFlag, stepLooseBody } from './physics';
 import {
-  DYNAMITE_COST,
-  canAfford,
   elevatorAt,
-  payCost,
   placeLorry,
 } from './build';
 import { hurt } from './explode';
 import { lorryAt, push } from './lorry';
+import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree } from './tree';
 import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, type World } from './world';
@@ -144,7 +142,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
 
   // Breath. Submerged means the head is under, not the feet, so a clonk can
   // wade through a puddle without drowning.
-  const headUnder = LIQUID[at(w, px, py - HH + 1)] === 1;
+  const nose = at(w, px, py - HH + 1);
+  const headUnder = LIQUID[nose] === 1 || nose === MAT.GAS;
   if (headUnder) {
     if (e.breath[id] > 0) e.breath[id]--;
     else if ((w.tick & 7) === 0) hurt(w, id, 4, 255);
@@ -248,7 +247,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const actionEdge = actionHeld && (prevBtn & BTN.ACTION) === 0;
   const throwEdge = (inp.buttons & BTN.THROW) !== 0 && (prevBtn & BTN.THROW) === 0;
   if (throwEdge) throwCarried(w, id, sx, sy);
-  if ((inp.buttons & BTN.TAKE) !== 0) takeSupply(w, id);
+  if ((inp.buttons & BTN.TAKE) !== 0 && !takeSupply(w, id) && !hasGear(w, id, GEAR.STICK)) equip(w, id, GEAR.STICK);
   if ((inp.buttons & BTN.LADDER) !== 0 && (w.tick & 3) === 0) layLadder(w, id);
 
   if (e.timer[id] > 0) e.timer[id]--;
@@ -284,7 +283,10 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       if (inp.sel === TOOL.FOUNDRY) placeSite(w, id, EK.FOUNDRY);
       else if (inp.sel === TOOL.TURBINE) placeSite(w, id, EK.TURBINE);
       else if (inp.sel === TOOL.ELEVATOR) placeSite(w, id, EK.ELEVATOR);
-      else if (inp.sel === TOOL.DYNAMITE) placeDynamite(w, id);
+      else if (inp.sel === TOOL.DYNAMITE) setCharge(w, id, GEAR.STICK, FUSE_TICKS);
+      else if (inp.sel === TOOL.KEG) setCharge(w, id, GEAR.KEG, FUSE_TICKS);
+      else if (inp.sel === TOOL.PROP) setProp(w, id);
+      else if (inp.sel === TOOL.RAIL) layRails(w, id);
       else if (inp.sel === TOOL.LORRY) placeLorry(w, id);
       else if (inp.sel === TOOL.LOAM) placeLoam(w, id, sx, sy);
     }
@@ -324,7 +326,7 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boo
   // A tree is felled on purpose: facing it, standing on the ground, with a
   // level swing. It never gets in the way of digging anywhere else.
   // The axe takes the trunk as low as it can reach it.
-  if (dy === 0 && (e.flags[id] & EF.GROUNDED) !== 0) {
+  if (dy === 0 && (e.flags[id] & EF.GROUNDED) !== 0 && hasGear(w, id, GEAR.AXE)) {
     for (let y = cy + HH; y >= cy - HH - 6 && tx < 0; y--) {
       for (let r = -2 * HW; r <= DIG_PROBE; r++) {
         if (at(w, ox + dx * r, y) !== MAT.WOOD) continue;
@@ -448,25 +450,6 @@ function placeLoam(w: World, id: number, sx: number, sy: number): void {
   }
   addStock(w, team, CHUNK_KIND.LOAM, -1);
   pushEvent(w, EV.PLACE, cx, cy, CHUNK_KIND.LOAM, team);
-}
-
-function placeDynamite(w: World, id: number): void {
-  const e = w.ents;
-  const team = e.team[id];
-  if (!canAfford(w, team, DYNAMITE_COST)) {
-    pushEvent(w, EV.DENY, Fx.floor(e.x[id]), Fx.floor(e.y[id]), 0, 0);
-    return;
-  }
-  payCost(w, team, DYNAMITE_COST);
-  const d = spawn(w, EK.DYNAMITE);
-  if (d < 0) return;
-  e.team[d] = team;
-  e.x[d] = e.x[id] + e.facing[id] * Fx.of(5);
-  e.y[d] = e.y[id];
-  e.vx[d] = e.facing[id] * Fx.ratio(6, 10);
-  e.vy[d] = -Fx.ratio(4, 10);
-  e.aux[d] = FUSE_TICKS;
-  pushEvent(w, EV.FUSE, Fx.floor(e.x[d]), Fx.floor(e.y[d]), FUSE_TICKS, team);
 }
 
 function carve(w: World, id: number, tx: number, ty: number, material: number): void {
@@ -622,6 +605,9 @@ function throwCarried(w: World, id: number, sx: number, sy: number): void {
 export function resetClonk(w: World, id: number): void {
   w.ents.hp[id] = CLONK_HP;
   w.ents.breath[id] = MAX_BREATH;
+  for (let k = 0; k < PACK; k++) w.pack[id * PACK + k] = GEAR.NONE;
+  giveGear(w, id, GEAR.AXE);
+  giveGear(w, id, GEAR.HAMMER);
 }
 
 function carryFollow(w: World, id: number): void {
