@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
 import { MODE } from '../src/data/config';
+import { CHUNK_KIND } from '../src/data/materials';
+import { addStock } from '../src/sim/world';
 import { FIRST_SEED, Guide, STEPS } from '../src/game/guide';
 import { blastAt } from '../src/sim/bot';
 import { CMD } from '../src/sim/crew';
@@ -41,6 +43,13 @@ describe('first steps', () => {
     expect(guide.step).toBe(STEPS.DONE);
     for (const s of [STEPS.WALK, STEPS.CHOP, STEPS.HOME, STEPS.PACK, STEPS.DIG, STEPS.BLAST, STEPS.GOLD]) expect(seen).toContain(s);
   }, 30000);
+
+  it('go on where they were when a kept game is opened again', () => {
+    const w = first();
+    expect(w.stock[CHUNK_KIND.WOOD]).toBe(0);
+    addStock(w, 0, CHUNK_KIND.WOOD, 1);
+    expect(new Guide().look(w, 0, 'keys')?.step).toBe(STEPS.PACK);
+  });
 
   it('only watch: the world stays bit for bit the same', () => {
     const w = first();

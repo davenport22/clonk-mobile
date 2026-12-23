@@ -104,7 +104,6 @@ const LEFT_GOLD = 45;
 export class Guide {
   /** The task at hand. Goes back when the world does: a charge wasted, gold lost. */
   step: number = STEPS.WALK;
-  private wood = -1;
 
   /** `player` is the seat; called a few times a second. */
   look(w: World, player: number, hands: Hands): Look | null {
@@ -116,7 +115,6 @@ export class Guide {
     const hx = Fx.floor(e.x[flag]);
     const hy = Fx.floor(e.y[flag]);
     const stock = (kind: number): number => w.stock[team * CHUNK_KIND_COUNT + kind];
-    if (this.wood < 0) this.wood = stock(CHUNK_KIND.WOOD);
     if (w.gold[team] > 0) {
       this.step = STEPS.DONE;
       return null;
@@ -138,7 +136,8 @@ export class Guide {
       // Lost to the lava or a rival: there is more where it came from.
       this.step = STEPS.DIG;
     }
-    if (this.step < STEPS.PACK && stock(CHUNK_KIND.WOOD) > this.wood) this.step = STEPS.PACK;
+    // The base starts out without any, so this holds for a kept game as well.
+    if (this.step < STEPS.PACK && stock(CHUNK_KIND.WOOD) > 0) this.step = STEPS.PACK;
     if (this.step < STEPS.HOME && (log || carry === CHUNK_KIND.WOOD)) this.step = STEPS.HOME;
     if (this.step === STEPS.HOME) {
       if (carry === CHUNK_KIND.WOOD) return this.say(STEPS.HOME, hands, [hx, hy - 14]);
