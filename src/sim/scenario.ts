@@ -117,7 +117,7 @@ export const SCENARIOS: Scenario[] = [
       const lorry = spawn(w, EK.LORRY);
       w.ents.x[lorry] = Fx.of(far - dir * 24);
       w.ents.y[lorry] = Fx.of(y - 6);
-      w.gear[GEAR.RAIL] += 4;
+      w.gear[GEAR.RAIL] += 5;
       w.gear[GEAR.STICK] += 4;
     },
     goals: [

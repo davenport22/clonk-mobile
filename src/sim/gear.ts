@@ -177,18 +177,25 @@ export function setCharge(w: World, id: number, g: number, fuse: number): boolea
 
 const PROP_REACH = 44;
 
-/** Wedges a timber prop between floor and roof where the worker stands. */
-export function setProp(w: World, id: number): boolean {
-  const e = w.ents;
-  const x = Fx.floor(e.x[id]);
-  const y = Fx.floor(e.y[id]);
-  if (!hasGear(w, id, GEAR.PROP)) return deny(w, id, 0);
+/** Roof and floor a prop would reach from a point, or null where none would fit. */
+export function propSpan(w: World, x: number, y: number): [number, number] | null {
   let top = y;
   let bot = y;
   while (y - top < PROP_REACH && SOLID[at(w, x, top)] === 0) top--;
   while (bot - y < PROP_REACH && SOLID[at(w, x, bot)] === 0) bot++;
   // Under the open sky there is nothing to hold up.
-  if (SOLID[at(w, x, top)] === 0 || SOLID[at(w, x, bot)] === 0 || bot - top > PROP_REACH) return deny(w, id, 3);
+  if (SOLID[at(w, x, top)] === 0 || SOLID[at(w, x, bot)] === 0 || bot - top > PROP_REACH) return null;
+  return [top, bot];
+}
+
+/** Wedges a timber prop between floor and roof where the worker stands. */
+export function setProp(w: World, id: number): boolean {
+  const e = w.ents;
+  const x = Fx.floor(e.x[id]);
+  if (!hasGear(w, id, GEAR.PROP)) return deny(w, id, 0);
+  const span = propSpan(w, x, Fx.floor(e.y[id]));
+  if (span === null) return deny(w, id, 3);
+  const [top, bot] = span;
   useGear(w, id, GEAR.PROP);
   for (let yy = top + 1; yy < bot; yy++) {
     for (let xx = x - 1; xx <= x + 1; xx++) if (SOLID[at(w, xx, yy)] === 0) setCell(w, xx, yy, MAT.PROP);
