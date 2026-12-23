@@ -1,10 +1,10 @@
 import * as Fx from '../fx/fx';
 import { CREW_MAX, HIRE_COST } from '../data/config';
-import { DIGGABLE } from '../data/materials';
+import { DIGGABLE, MAT } from '../data/materials';
 import { HH, resetClonk } from './clonk';
 import { at } from './grid';
 import { TOOL, type InputFrame } from './input';
-import { botWorkerInput } from './bot';
+import { blastAt, botWorkerInput, charge, takeCover } from './bot';
 import { navigate } from './nav';
 import { buy, openSite, sell } from './settle';
 import { EF, EK, EV, pushEvent, spawn, type World } from './world';
@@ -32,6 +32,8 @@ export const ORDER = {
   FOLLOW: 4,
   /** Look for work alone: dig, gather, fell trees, bring it home. */
   WORK: 5,
+  /** Blast a seam the shovel cannot move, then gather what it gave. */
+  BLAST: 6,
 };
 
 export const CMD = {
@@ -120,6 +122,7 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     const ty = Fx.clamp(f.cy, 0, 511);
     const item = f.cmd === CMD.ORDER ? itemNear(w, tx, ty, 10) : -1;
     const m = at(w, tx, ty);
+    let sent = false;
     // Pointing at a building site means: get it built.
     const site = f.cmd === CMD.ORDER ? openSite(w, w.playerTeam[p]) : -1;
     const build = site >= 0 && Math.abs(e.ordX[site] - tx) < 16 && Math.abs(e.ordY[site] - ty) < 24;
@@ -137,6 +140,10 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
       } else if (item >= 0) {
         e.order[id] = ORDER.HAUL;
         e.ordT[id] = item;
+      } else if (m === MAT.GOLD) {
+        // One charge at a time, set by one worker.
+        e.order[id] = sent ? ORDER.IDLE : ORDER.BLAST;
+        sent = true;
       } else if (DIGGABLE[m] === 1) {
         e.order[id] = ORDER.DIG;
       } else {
@@ -218,6 +225,24 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
   const order = e.order[id];
 
   if (order === ORDER.WORK) return botWorkerInput(w, id, out);
+  if (takeCover(w, id, out)) {
+    if (order === ORDER.BLAST) e.ordT[id] = 1;
+    return out;
+  }
+
+  if (order === ORDER.BLAST) {
+    // The charge has gone off: bring in what it shook loose.
+    if (e.ordT[id] === 1) {
+      // Out of reach of the blast is not the same as over.
+      if (charge(w, e.ordX[id], e.ordY[id]) >= 0) return out;
+      e.order[id] = ORDER.HAUL;
+      e.ordT[id] = -1;
+    } else if (!blastAt(w, id, e.ordX[id], e.ordY[id], out)) {
+      e.order[id] = ORDER.IDLE;
+      pushEvent(w, EV.DENY, cx, cy, 5, 0);
+    }
+    return out;
+  }
 
   if (order === ORDER.FOLLOW) {
     const lead = p >= 0 ? w.playerEnt[p] : -1;

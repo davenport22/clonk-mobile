@@ -46,13 +46,13 @@ import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, type World } f
 export const HW = CLONK_W >> 1;
 export const HH = CLONK_H >> 1;
 
-const WALK = Fx.ratio(13, 10);
-const AIR = Fx.ratio(11, 10);
+const WALK = Fx.ratio(10, 10);
+const AIR = Fx.ratio(95, 100);
 const SWIM_X = Fx.ratio(9, 10);
 const GRAV = Fx.ratio(22, 100);
 const MAX_FALL = Fx.of(6);
 const JUMP = Fx.ratio(-38, 10);
-const CLIMB = Fx.ratio(-10, 10);
+const CLIMB = Fx.ratio(-8, 10);
 const SWIM_UP = Fx.ratio(-11, 10);
 const WATER_GRAV = Fx.ratio(6, 100);
 const MAX_SINK = Fx.of(1);
@@ -70,7 +70,7 @@ const DIG_MULT = 8;
 const STICK_DEAD = 20;
 /** How far to either side a climbing worker reaches for a wall, in cells. */
 const CLING_REACH = 6;
-const LADDER_SPEED = Fx.ratio(9, 10);
+const LADDER_SPEED = Fx.ratio(8, 10);
 
 /** Ticks an untouched chunk survives on the ground (90 s). */
 const ITEM_LIFETIME = 2700;
@@ -321,11 +321,25 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boo
   let tx = -1;
   let ty = -1;
   let tm: number = MAT.SKY;
-  for (let r = 1; r <= DIG_PROBE; r++) {
+  // A tree is felled on purpose: facing it, standing on the ground, with a
+  // level swing. It never gets in the way of digging anywhere else.
+  // The axe takes the trunk as low as it can reach it.
+  if (dy === 0 && (e.flags[id] & EF.GROUNDED) !== 0) {
+    for (let y = cy + HH; y >= cy - HH - 6 && tx < 0; y--) {
+      for (let r = -2 * HW; r <= DIG_PROBE; r++) {
+        if (at(w, ox + dx * r, y) !== MAT.WOOD) continue;
+        tx = ox + dx * r;
+        ty = y;
+        tm = MAT.WOOD;
+        break;
+      }
+    }
+  }
+  for (let r = 1; r <= DIG_PROBE && tx < 0; r++) {
     const qx = ox + dx * r;
     const qy = oy + dy * r;
     const m = at(w, qx, qy);
-    if (DIGGABLE[m] === 1) {
+    if (m !== MAT.WOOD && DIGGABLE[m] === 1) {
       tx = qx;
       ty = qy;
       tm = m;
@@ -456,21 +470,21 @@ function placeDynamite(w: World, id: number): void {
 }
 
 function carve(w: World, id: number, tx: number, ty: number, material: number): void {
-  let cut = false;
   for (let dy = -DIG_RADIUS; dy <= DIG_RADIUS; dy++) {
     for (let dx = -DIG_RADIUS; dx <= DIG_RADIUS; dx++) {
       if (dx * dx + dy * dy > DIG_RADIUS_SQ) continue;
       const x = tx + dx;
       const y = ty + dy;
       const m = at(w, x, y);
-      if (DIGGABLE[m] !== 1) continue;
+      // The axe takes only wood, the shovel only ground.
+      if (DIGGABLE[m] !== 1 || (m === MAT.WOOD) !== (material === MAT.WOOD)) continue;
       setCell(w, x, y, MAT.SKY);
-      if (m === MAT.WOOD) cut = true;
       const yk = YIELD[m];
       if (yk !== 255) w.digRemainder[yk]++;
     }
   }
-  if (cut) fellAround(w, tx, ty);
+  // Undermining a tree brings it down as surely as cutting it.
+  fellAround(w, tx, ty);
   for (let k = 0; k < CHUNK_KIND_COUNT; k++) {
     const per = CELLS_PER_ITEM[k];
     if (per <= 0) continue;

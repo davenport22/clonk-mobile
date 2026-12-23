@@ -79,7 +79,7 @@ export function startRound(opts: RoundOpts): RoundInfo {
     w.ents.y[id] = Fx.of(sp.y - HH - 2);
     resetClonk(w, id);
     // The rest of the starting crew, standing beside the first.
-    for (let k = 1; k < CREW_START; k++) {
+    for (let k = 1; k < (w.mode === MODE.SETTLE ? 1 : CREW_START); k++) {
       addWorker(w, p, sp.x + off + k * 6 * (k & 1 ? 1 : -1), sp.y - HH - 2);
     }
   }

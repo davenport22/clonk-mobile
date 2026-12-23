@@ -108,10 +108,10 @@ export class App {
     const el = this.mount(`
       <div class="card">
         <h1>Undermine</h1>
-        <div class="tag">Dig, build, sabotage. One round is a coffee break.</div>
+        <div class="tag">Dig, build, blast. Take your time.</div>
         <input id="name" placeholder="Nickname" maxlength="16" value="${escapeHtml(this.name)}" />
-        <button class="primary" id="solo">Play solo</button>
-        <button id="settle">Found a settlement</button>
+        <button class="primary" id="settle">Play alone, in peace</button>
+        <button id="solo">Play against a rival</button>
         <button id="host">Create a room</button>
         <div class="row">
           <input id="code" placeholder="ROOM CODE" maxlength="6" value="${escapeHtml(prefillCode)}"
@@ -358,11 +358,11 @@ export class App {
       seed: Number.isFinite(fixed) ? fixed : (Math.random() * 0x7fffffff) | 0,
       you: 0,
       // A settlement is one team alone with the land; a round has rivals.
-      playerCount: settle ? 1 : 4,
+      playerCount: settle ? 1 : 2,
       teamCount: settle ? 1 : 2,
       goldToWin: GOLD_TO_WIN_SOLO,
       mode: settle ? MODE.SETTLE : MODE.GOLD,
-      bots: settle ? [false] : [false, true, true, true],
+      bots: settle ? [false] : [false, true],
       relay: null,
       isHost: true,
       onExit: () => this.showMenu(''),

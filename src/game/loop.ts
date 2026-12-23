@@ -28,7 +28,7 @@ import { TEAM_COLORS } from '../render/atlas';
 import { stateHash } from '../sim/hash';
 import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
-import { BUY, CHARTER, SELL, charter, countOf, openSite, powerOf, raining, wind } from '../sim/settle';
+import { BUY, SELL, charter, countOf, openSite, powerOf, raining, wind } from '../sim/settle';
 import { EK, EV, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
 import type { GameOverlay } from '../ui/gameui';
@@ -168,7 +168,7 @@ export class Game {
     this.sfx.unlock();
     void this.acquireWakeLock();
     this.overlay.hint(
-      'Hold DIG and lean the stick where you want to dig. Long-press (or right-click) to send your crew somewhere.',
+      'Hold DIG at a tree to fell it. Hold it and lean to dig. Gold has to be blasted.',
       7000,
     );
   }
@@ -473,7 +473,7 @@ export class Game {
         used,
         wind(w),
         raining(w),
-        met.map((done, i) => [CHARTER[i], done]),
+        met.map((done, i) => [CHARTER_STEPS[i], done]),
       );
       this.overlay.setMarket(
         Array.from(w.stock.subarray(team * CHUNK_KIND_COUNT, (team + 1) * CHUNK_KIND_COUNT)),
@@ -557,6 +557,15 @@ export class Game {
     }
   }
 }
+
+/** The charter's goals, said as the next thing to do. */
+const CHARTER_STEPS = [
+  'Next: TOOL, Foundry. Then fell trees and carry 4 wood to it',
+  'Next: TOOL, Wind. It takes 3 wood and 1 metal (ore and coal, smelted)',
+  'Next: dig a deep shaft, then TOOL, Lift at its top',
+  'Next: a crew of 5. Hire with coins',
+  'Next: 80 coins. Sell goods under Trade',
+];
 
 /** How many workers a player has left. */
 function w0Crew(w: World, p: number): number {

@@ -250,6 +250,8 @@ export class GameOverlay {
     });
     this.crewSlots.innerHTML = html;
     this.crewHire.classList.toggle('no', !canHire);
+    // Orders for a crew are noise while there is none.
+    this.root.querySelector('#crew')!.classList.toggle('alone', members.length < 2);
   }
 
   toggleMarket(): void {
@@ -287,8 +289,9 @@ export class GameOverlay {
     this.town.innerHTML =
       `<div><b>${coins}</b> coins</div>` +
       (made + used > 0 ? `<div class="${made < used ? 'low' : ''}">Power <b>${made}/${used}</b></div>` : '') +
-      `<div>${rain ? 'Rain, ' : ''}wind <b>${wind}</b></div>` +
-      goals.map(([name, done]) => `<div class="goal${done ? ' done' : ''}">${name}</div>`).join('');
+      (made > 0 ? `<div>Wind <b>${wind}</b></div>` : '') +
+      (rain ? '<div>Rain</div>' : '') +
+      (goals.length === 0 ? '' : `<div class="goal">${goals.find((g) => !g[1])?.[0] ?? 'Charter met'}</div>`);
   }
 
   setToolAvailability(available: boolean[]): void {

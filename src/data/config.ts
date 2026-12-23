@@ -22,8 +22,8 @@ export const MAX_ENTITIES = 512;
 /** 15 minutes at 30 Hz (PRD principle 3). */
 export const ROUND_TICKS = 27000;
 /** Set against crews that work: a bot team banks this in several minutes, not in one. */
-export const GOLD_TO_WIN = 40;
-export const GOLD_TO_WIN_SOLO = 20;
+export const GOLD_TO_WIN = 30;
+export const GOLD_TO_WIN_SOLO = 15;
 
 /**
  * Height of the island's ground, and of the sea, in cells from the top.
@@ -71,9 +71,9 @@ export const RESPAWN_TICKS = 90;
 export const FALL_HURT_SPEED = 262144; // 4 px/tick
 
 /** Dynamite: fuse length in ticks, blast radius in cells. */
-export const FUSE_TICKS = 100;
-export const BLAST_RADIUS = 22;
-export const BLAST_HURT_RADIUS = 34;
+export const FUSE_TICKS = 120;
+export const BLAST_RADIUS = 18;
+export const BLAST_HURT_RADIUS = 30;
 
 /** Radius of blast-proof ground around a base, in cells: enough for its whole foundation. */
 export const FLAG_RADIUS = 20;

@@ -11,7 +11,7 @@ import {
   TURBINE_H,
   TURBINE_W,
 } from '../data/config';
-import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND_COUNT, DIGGABLE, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
+import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND_COUNT, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
 import { at, ignite, markCell, roll, setCell } from './grid';
 import { EK, EV, despawn, pushEvent, type World } from './world';
 
@@ -62,10 +62,8 @@ export function explode(w: World, cx: number, cy: number, team: number): void {
       // of a stamped circle.
       if (d > rSq - r * 3 && ((x * 7 + y * 13 + w.tick) & 3) === 0) continue;
       if (nearFlag(x, y)) continue;
-      if (DIGGABLE[m] === 1) {
-        const yk = YIELD[m];
-        if (yk !== 255) w.digRemainder[yk]++;
-      }
+      const yk = YIELD[m];
+      if (yk !== 255) w.digRemainder[yk]++;
       setCell(w, x, y, MAT.SKY);
     }
   }

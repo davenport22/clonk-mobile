@@ -652,9 +652,6 @@ body.using-mouse #rotate {
 }
 #town > div { padding: 2px 8px; border-radius: 7px; background: rgba(20, 17, 14, 0.62); }
 #town .low { background: rgba(140, 40, 30, 0.8); }
-#town .goal::before { content: '○ '; }
-#town .goal.done { color: #9be27f; }
-#town .goal.done::before { content: '● '; }
 #market {
   position: absolute;
   z-index: 40;
@@ -680,3 +677,16 @@ body.using-mouse #rotate {
 .mb { min-height: 36px; display: grid; place-items: center; border-radius: 8px; background: #4a3b2a; font-weight: 600; font-size: 13px; cursor: pointer; }
 .mb.no { opacity: 0.35; }
 @media (max-height: 420px) { .mb { min-height: 32px; } #market { font-size: 13px; } }
+
+#crew.alone #crewCall, #crew.alone #crewWork { display: none; }
+/* Low and out of the way: the middle of the screen is where the player is. */
+#hint {
+  top: auto;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: min(340px, 44%);
+  font-size: 13px;
+  padding: 7px 12px;
+  border-radius: 12px;
+}
+.using-mouse #hint { bottom: 74px; max-width: 460px; }

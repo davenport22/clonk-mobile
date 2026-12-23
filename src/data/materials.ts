@@ -48,7 +48,7 @@ export const CHUNK_SHORT = ['Co', 'Or', 'Au', 'Me', 'Wd', 'Lo'];
  * through a vein yields one or two chunks, not a stream of them. Rock yields
  * nothing: it is an obstacle, not a resource. Metal is never dug, only smelted.
  */
-export const CELLS_PER_ITEM = [60, 60, 40, 0, 45, 50];
+export const CELLS_PER_ITEM = [60, 60, 45, 0, 45, 50];
 
 function table(values: readonly number[]): Uint8Array {
   const a = new Uint8Array(MAT_COUNT);
@@ -57,8 +57,10 @@ function table(values: readonly number[]): Uint8Array {
 }
 
 //                         sky ea rk co or go sa wa gr el st wd lv lm la ac oi ic sn fi
-export const SOLID = table([0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 1, 1, 0]);
-export const DIGGABLE = table([0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0]);
+/** Trunks are scenery one walks past, so wood is not solid. */
+export const SOLID = table([0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 1, 1, 0]);
+/** What a shovel moves. Gold sits too hard in the rock: it has to be blasted. */
+export const DIGGABLE = table([0, 1, 1, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0]);
 /** Snow is packed, not powder: it holds a slope and melts rather than sliding. */
 export const FALLS = table([0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 export const LIQUID = table([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0]);
