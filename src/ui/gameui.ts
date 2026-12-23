@@ -141,6 +141,10 @@ export class GameOverlay {
   private town: HTMLElement;
   private market: HTMLElement;
   private marketSig = '';
+  private guideEl: HTMLElement;
+  private wayEl: HTMLElement;
+  private guideSig = '';
+  onSkipGuide: () => void = () => {};
   private townSig = '';
   onLadder: (down: boolean) => void = () => {};
 
@@ -164,7 +168,11 @@ export class GameOverlay {
         <div class="crewbtn" id="crewWork" role="button">${ICONS.work}Work<kbd>G</kbd></div>
         <div class="crewbtn" id="crewHire" role="button">${ICONS.hire}Hire<kbd>H</kbd></div>
       </div>
-      <div id="town"></div>
+      <div id="town">
+        <div id="guide" class="goal" role="status"></div>
+        <div id="townInfo"></div>
+      </div>
+      <div id="way" aria-hidden="true">${ICONS.way}</div>
       <div id="vitals" class="plaque">
         <div id="portrait"></div>
         <div id="bars">
@@ -238,7 +246,12 @@ export class GameOverlay {
     tap(this.keysEl, (ev) => ((ev.target as HTMLElement).closest('.mb') ? this.onScheme() : this.toggleKeys()));
     tap(root.querySelector('#crewCall')!, () => this.onCall());
     tap(this.crewHire, () => this.onHire());
-    this.town = root.querySelector('#town')!;
+    this.town = root.querySelector('#townInfo')!;
+    this.guideEl = root.querySelector('#guide')!;
+    this.wayEl = root.querySelector('#way')!;
+    tap(this.guideEl, (ev) => {
+      if ((ev.target as HTMLElement).closest('.skip')) this.onSkipGuide();
+    });
     this.market = root.querySelector('#market')!;
     this.packEl = root.querySelector('#pack')!;
     tap(root.querySelector('#trade')!, () => this.togglePanel('base'));
@@ -583,6 +596,40 @@ export class GameOverlay {
       (made > 0 ? `<span>${ICONS.wind}<b>${wind}</b></span>` : '') +
       (rain ? `<span>${ICONS.rain}</span>` : '') +
       '</div>';
+  }
+
+  /** First steps: what to do next, or null to put the card away. */
+  setGuide(look: { say: string; step: number; of: number } | null): void {
+    const sig = look ? `${look.step} ${look.say}` : '';
+    if (sig === this.guideSig) return;
+    this.guideSig = sig;
+    this.guideEl.classList.toggle('show', look !== null);
+    if (!look) return;
+    this.guideEl.innerHTML =
+      `<b class="step">${look.step + 1}<small>/${look.of}</small></b><span>${look.say}</span>` +
+      `<div class="skip" role="button" aria-label="Skip the first steps">Skip</div>`;
+    // Restart the entrance, so a new task is noticed.
+    this.guideEl.classList.remove('fresh');
+    void this.guideEl.offsetWidth;
+    this.guideEl.classList.add('fresh');
+  }
+
+  /**
+   * Points at a place in the world, given in CSS pixels. Off the screen the
+   * arrow waits at the edge and turns towards it.
+   */
+  setWay(x: number, y: number, w: number, h: number): void {
+    const [l, r, t, b] = [34, w - 34, 34, h - 34];
+    const px = Math.max(l, Math.min(r, x));
+    const py = Math.max(t, Math.min(b, y - 26));
+    const inside = px === x && py === y - 26;
+    const turn = inside ? 0 : (Math.atan2(y - py, x - px) * 180) / Math.PI - 90;
+    this.wayEl.classList.add('show');
+    this.wayEl.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px) rotate(${turn.toFixed(1)}deg)`;
+  }
+
+  hideWay(): void {
+    this.wayEl.classList.remove('show');
   }
 
   /** How many of each tool's material are at hand; -1 for a tool that needs none. */

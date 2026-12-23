@@ -38,6 +38,7 @@ import { EF, EK, EV, atHome, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
 import type { GameOverlay, PanelState } from '../ui/gameui';
 import { ICONS } from '../ui/icons';
+import { Guide, firstStepsDone, markFirstSteps, type Look } from './guide';
 import { predictLocal, type Predicted } from './predict';
 
 export interface GameOpts {
@@ -53,6 +54,8 @@ export interface GameOpts {
   relay: Relay | null;
   isHost: boolean;
   onExit: () => void;
+  /** Show a newcomer what to do, one task at a time. */
+  guide?: boolean;
   /** A snapshot to continue from instead of a fresh round. */
   resume?: Uint8Array;
   /** Keeps the game, or lets go of it once the round is over (null). False when it could not. */
@@ -123,6 +126,8 @@ export class Game {
   private aimWorldX = 0;
   private aimWorldY = 0;
   private showAim = false;
+  private guide: Guide | null = null;
+  private look: Look | null = null;
 
   constructor(canvas: HTMLCanvasElement, overlay: GameOverlay, opts: GameOpts) {
     this.opts = opts;
@@ -194,8 +199,14 @@ export class Game {
 
     this.sfx.unlock();
     void this.acquireWakeLock();
+    // A kept game goes on with the tasks only if they were still open.
+    if (opts.guide && !(opts.resume && firstStepsDone())) {
+      this.guide = new Guide();
+      markFirstSteps(false);
+    }
+    this.overlay.onSkipGuide = () => this.endGuide('The rest is up to you. The next goal stands top left.');
     if (opts.resume) this.overlay.hint('Welcome back. Everything is where you left it.', 3000);
-    else this.overlay.hint(
+    else if (!opts.guide) this.overlay.hint(
       !this.controls.desktop
         ? 'Left thumb walks, push up to jump. Hold Dig and lean to dig or chop. Gold has to be blasted.'
         : this.controls.scheme === 'keys'
@@ -203,6 +214,28 @@ export class Game {
           : 'A and D walk, W climbs. Hold the left button to dig or chop towards the cursor. Gold has to be blasted.',
       8000,
     );
+  }
+
+  private endGuide(say: string): void {
+    this.guide = null;
+    this.look = null;
+    this.overlay.setGuide(null);
+    this.overlay.hideWay();
+    markFirstSteps(true);
+    this.overlay.cheer(say);
+  }
+
+  /** Keeps the arrow of the first steps on its spot while the view moves. */
+  private pointWay(): void {
+    const at = this.look?.at;
+    if (!at || this.overlay.panelOpen) {
+      if (this.guide) this.overlay.hideWay();
+      return;
+    }
+    const cam = this.renderer.camera;
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    this.overlay.setWay(((at[0] - cam.x) / cam.viewW) * w, ((at[1] - cam.y) / cam.viewH) * h, w, h);
   }
 
   // --- lifecycle -----------------------------------------------------------
@@ -455,6 +488,7 @@ export class Game {
     );
 
     if (!resting) this.surroundings();
+    this.pointWay();
     this.updateHud();
   }
 
@@ -523,7 +557,7 @@ export class Game {
       this.sfx.from(off * 1.4, Math.hypot(off, up) * 2);
       if (type === EV.DIG) {
         this.sfx.dig(ev[i + 3]);
-        if (!this.firstDigDone) {
+        if (!this.firstDigDone && !this.guide) {
           this.firstDigDone = true;
           this.overlay.hint('Carry what you dig into your winding house to bank it.', 4500);
         }
@@ -649,6 +683,14 @@ export class Game {
       const used = demandOf(w, team);
       const goals = settling ? (SCENARIOS[w.meta[1]] ?? SCENARIOS[0]).goals : [];
       const met = settling ? goalsMet(w, team) : [];
+      if (this.guide && this.hudFrame % 12 === 0) {
+        const before = this.guide.step;
+        this.look = this.guide.look(w, this.opts.you, !this.controls.desktop ? 'touch' : this.controls.scheme);
+        if (this.look || id < 0) {
+          this.overlay.setGuide(this.look);
+          if (this.guide.step > before) this.sfx.goal();
+        } else this.endGuide('Your first gold. That is the whole trade: dig, blast, carry home.');
+      }
       // The first look only takes note, so a loaded game does not cheer again.
       if (this.metBefore) {
         const fresh = met.findIndex((m, i) => m && !this.metBefore![i]);
@@ -665,7 +707,7 @@ export class Game {
         used,
         wind(w),
         raining(w),
-        met.map((done, i) => [goals[i].say, done]),
+        this.guide ? [] : met.map((done, i) => [goals[i].say, done]),
       );
       const me = w.playerEnt[this.opts.you];
       const pack = me >= 0 ? Array.from(w.pack.subarray(me * PACK, me * PACK + PACK)) : [0, 0, 0, 0];

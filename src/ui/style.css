@@ -257,6 +257,9 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
 
 #town {
   position: absolute;
+  /* Above the input layer, for the one thing in it that takes a tap. */
+  z-index: 30;
+  pointer-events: none;
   left: calc(var(--gap) + var(--safe-l));
   top: calc(110px + var(--safe-t));
   display: grid;
@@ -266,6 +269,20 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
   font-size: 15px;
 }
 #town .goal { display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; background: var(--paper); color: var(--ink); line-height: 1.25; }
+#townInfo { display: contents; }
+#guide { display: none !important; pointer-events: auto; }
+#guide.show { display: flex !important; padding: 4px 4px 4px 10px !important; }
+#guide.fresh { animation: task 260ms var(--ease-out); }
+#guide .step { font-size: 20px; font-weight: 700; line-height: 1; white-space: nowrap; }
+#guide .step small { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+#guide .skip { flex: none; display: grid; place-items: center; min-width: 48px; min-height: 44px; margin-left: 2px; border-left: 2px solid var(--paper-2); font-size: 14px; font-weight: 600; color: var(--ink-soft); cursor: pointer; }
+#guide .skip:active { transform: scale(0.97); }
+@keyframes task { from { opacity: 0; transform: translateY(-6px); } }
+#way { display: none; position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 20; pointer-events: none; will-change: transform; }
+#way.show { display: block; }
+#way .i { width: 40px; height: 40px; margin: -20px; filter: drop-shadow(0 2px 3px #1c100866); animation: nod 900ms ease-in-out infinite alternate; }
+@keyframes nod { from { transform: translateY(-5px); } to { transform: translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { #way .i, #guide.fresh { animation: none; } }
 #town .chips { display: flex; gap: 6px; }
 #town .chips span { display: flex; align-items: center; gap: 5px; padding: 2px 9px 2px 5px; }
 #town .chips .i { width: 20px; height: 20px; }
