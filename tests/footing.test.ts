@@ -3,8 +3,9 @@ import * as Fx from '../src/fx/fx';
 import { MODE } from '../src/data/config';
 import { MAT } from '../src/data/materials';
 import { setCell } from '../src/sim/grid';
-import { makeInput } from '../src/sim/input';
+import { BTN, makeInput } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
+import { EF, EK, spawn } from '../src/sim/world';
 import { moveToSite } from './helpers';
 
 describe('footing', () => {
@@ -41,5 +42,22 @@ describe('footing', () => {
     }
     expect(Fx.floor(w.ents.x[id])).toBeGreaterThan(startX + 15);
     expect(air).toBe(0);
+  });
+});
+
+describe('aimed digging', () => {
+  it('keeps hold of the load when the stroke meets thin air', () => {
+    const w = startRound({ seed: 3, playerCount: 1, teamCount: 1 }).world;
+    const id = w.playerEnt[0];
+    moveToSite(w, id);
+    for (let i = 0; i < 5; i++) tickWorld(w, [makeInput()]);
+    const item = spawn(w, EK.ITEM);
+    w.ents.carry[id] = item;
+    w.ents.flags[item] |= EF.CARRIED;
+    tickWorld(w, [{ ...makeInput(), ay: -64, buttons: BTN.ACTION }]);
+    expect(w.ents.carry[id]).toBe(item);
+    tickWorld(w, [makeInput()]);
+    tickWorld(w, [{ ...makeInput(), buttons: BTN.THROW }]);
+    expect(w.ents.carry[id]).toBe(-1);
   });
 });

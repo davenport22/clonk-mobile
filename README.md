@@ -46,23 +46,24 @@ npm run verify
 
 ### On a PC
 
-It plays properly with a mouse and keyboard, not just as a development stopgap:
+It plays without a mouse. `M` swaps to a layout with one, and the choice is remembered.
 
 | Input | Does |
 |---|---|
-| `A` `D`, `W` / Space | Walk; jump, climb and swim up |
-| Mouse | Aim. The shovel digs where the crosshair is, not where the legs are going |
-| Left click | Use the selected tool |
-| `1`-`6`, or click the tool bar | Pick a tool |
+| Arrows | Walk, jump, climb up and down, swim |
+| `W` `A` `S` `D` | Dig or chop that way, whatever tool is picked. Two together dig at a slant |
+| Space | Use the tool in hand |
+| `1`-`6` | Pick a tool |
 | `Q` | Throw what you are carrying |
-| `B`, then a number | Build |
-| `E` | Base: pack, workshop, trade, power |
+| `B` / `E` | Build / base. Arrows choose, Enter presses, numbers are shortcuts, `Esc` closes |
 | `R` | Hold to put up a ladder |
-| Right click | Send the crew to a spot |
 | `C` `G` `V` | Crew: come here, work, stop |
-| `X` | Steer the next worker |
-| Wheel, `+`/`-`, `Tab` | Zoom, overview |
-| `F`, `?`, `Esc` | Fullscreen, all keys, close a window |
+| `H` / `X` | Hire / steer the next worker |
+| `+`/`-`, `Tab` | Zoom, overview |
+| `F`, `?` | Fullscreen, all keys |
+
+With the mouse layout, `WASD` or the arrows walk, Space jumps, the left button digs towards
+the cursor or uses the tool, the right button sends the crew to a spot and the wheel zooms.
 
 The on-screen thumb controls hide themselves the moment you touch a mouse or a key, and
 come back the moment you touch the screen - so a laptop with a touchscreen works either

@@ -1,9 +1,20 @@
 import { CMD } from '../sim/crew';
-import { BTN, makeInput, type InputFrame } from '../sim/input';
+import { BTN, TOOL, makeInput, type InputFrame } from '../sim/input';
 import { RADIAL_BOX, RADIAL_STEP, TOOL_META, type GameOverlay } from '../ui/gameui';
 
 const RADIAL = TOOL_META.map((t) => t.tool);
 const STICK_RADIUS = 46;
+
+export type Scheme = 'keys' | 'mouse';
+const SCHEME_KEY = 'undermine.controls';
+
+function storedScheme(): Scheme {
+  try {
+    return localStorage.getItem(SCHEME_KEY) === 'mouse' ? 'mouse' : 'keys';
+  } catch {
+    return 'keys';
+  }
+}
 
 /**
  * Input for both targets, from one place.
@@ -12,12 +23,11 @@ const STICK_RADIUS = 46;
  * one contextual action button on the right, and a press-and-drag radial with
  * four entries. That is the design target and it is what ships.
  *
- * Desktop is explicitly not a first-class target (PRD 2.3), but it is where the
- * game gets developed and where most people will first try a link, so it gets
- * real controls rather than the keyboard stub it started with: WASD to move, the
- * mouse to aim and dig, the wheel to zoom. The mouse feeds the aim channel of
- * the input frame, which is separate from the stick, so nothing about the touch
- * scheme changes to accommodate it.
+ * On a PC there are two layouts, swapped with M and remembered. The default
+ * needs no mouse: arrows are the legs, WASD is the shovel, Space uses the tool
+ * in hand. The other is WASD to walk and the mouse to aim. Either way the
+ * shovel feeds the aim channel of the input frame, which is separate from the
+ * stick, so nothing about the touch scheme changes to accommodate it.
  *
  * The two modes swap on whichever device the player last touched, so a laptop
  * with a touchscreen works either way.
@@ -32,6 +42,9 @@ export class Controls {
 
   /** True while the player is using a mouse and keyboard. */
   desktop = false;
+  scheme: Scheme = storedScheme();
+  /** Tool picked in the bar; the frame may carry the shovel instead while WASD digs. */
+  private tool = 0;
   /** Cursor position in CSS pixels, for the caller to turn into a world aim. */
   cursorX = 0;
   cursorY = 0;
@@ -77,7 +90,22 @@ export class Controls {
     this.ui = ui;
     this.bind();
     ui.onTool = (i) => this.selectTool(RADIAL[i]);
+    ui.onScheme = () => this.toggleScheme();
     this.selectTool(0);
+    ui.setHelp('touch');
+    if (matchMedia('(hover: hover) and (pointer: fine)').matches) this.setMode(true);
+  }
+
+  private toggleScheme(): void {
+    this.scheme = this.scheme === 'keys' ? 'mouse' : 'keys';
+    try {
+      localStorage.setItem(SCHEME_KEY, this.scheme);
+    } catch {
+      // Private browsing: the choice lasts for this round.
+    }
+    this.keys.clear();
+    this.ui.setHelp(this.scheme);
+    this.ui.hint(this.scheme === 'keys' ? 'Arrows walk, WASD digs' : 'WASD walks, the mouse digs', 2200);
   }
 
   private bind(): void {
@@ -118,6 +146,7 @@ export class Controls {
     if (this.desktop === desktop) return;
     this.desktop = desktop;
     this.ui.controls.classList.toggle('desktop', desktop);
+    this.ui.setHelp(desktop ? this.scheme : 'touch');
     // Marks the whole document, so anything outside the game overlay - notably
     // the rotate-your-phone prompt - can react to what the player is actually
     // holding rather than to a media query's guess about the device.
@@ -202,7 +231,7 @@ export class Controls {
       this.ui.radial.style.top = `${this.radialCy - RADIAL_BOX / 2}px`;
       this.ui.radial.classList.add('on');
       this.ui.btnB.classList.add('down');
-      this.radialSel = Math.max(0, RADIAL.indexOf(this.frame.sel));
+      this.radialSel = Math.max(0, RADIAL.indexOf(this.tool));
       this.paintRadial();
       return;
     }
@@ -322,6 +351,7 @@ export class Controls {
   }
 
   selectTool(tool: number): void {
+    this.tool = tool;
     this.frame.sel = tool;
     this.radialSel = Math.max(0, RADIAL.indexOf(tool));
     this.paintRadial();
@@ -336,8 +366,17 @@ export class Controls {
     if (down && (ev.metaKey || ev.ctrlKey || ev.altKey)) return;
     const k = ev.key.toLowerCase();
     if (down) this.setMode(true);
-    if (down) this.keys.add(k);
-    else this.keys.delete(k);
+    if (!down) this.keys.delete(k);
+    else if (this.ui.panelOpen && this.ui.panelKey(k)) {
+      // An open window has the arrows; the worker waits.
+      this.keys.clear();
+      ev.preventDefault();
+      return;
+    } else {
+      this.keys.add(k);
+      // Hands on the keys: a cursor left lying about must not steer the aim.
+      if (this.scheme === 'keys' && !this.mouseDown) this.hasCursor = false;
+    }
 
     // One press, one action: holding a key must not flicker a window.
     if (down && !ev.repeat) {
@@ -347,10 +386,12 @@ export class Controls {
         this.onTactical(this.tacticalOn);
       }
       if (k === 'escape') this.ui.closeAll();
-      if (k === 'e' || k === 't') this.ui.togglePanel('base');
-      if (k === 'b' || k === 'h') this.ui.togglePanel('build');
+      if (k === 'e') this.ui.togglePanel('base');
+      if (k === 'b') this.ui.togglePanel('build');
       if (k === '?' || k === 'f1') this.ui.toggleKeys();
       if (k === 'f') void toggleFullscreen();
+      if (k === 'm') this.toggleScheme();
+      if (k === 'h') this.issue(CMD.HIRE);
       if (k === 'x') this.issue(CMD.NEXT);
       if (k === 'c') this.issue(CMD.FOLLOW);
       if (k === 'g') this.issue(CMD.WORK);
@@ -359,16 +400,13 @@ export class Controls {
       if (k === '-') this.onZoom(1);
     }
     if (k === 'f1') ev.preventDefault();
-    if (k === ' ' || k === 'tab') ev.preventDefault();
+    if (k === ' ' || k === 'tab' || k.startsWith('arrow')) ev.preventDefault();
+  }
 
-    const left = this.keys.has('a') || this.keys.has('arrowleft');
-    const right = this.keys.has('d') || this.keys.has('arrowright');
-    const up = this.keys.has('w') || this.keys.has('arrowup');
-    const dn = this.keys.has('s') || this.keys.has('arrowdown');
-    if (this.desktop) {
-      this.frame.dx = (right ? 64 : 0) - (left ? 64 : 0);
-      this.frame.dy = (dn ? 64 : 0) - (up ? 64 : 0);
-    }
+  /** -64, 0 or 64 from a pair of opposite keys. */
+  private axis(minus: string[], plus: string[]): number {
+    const held = (list: string[]): number => (list.some((k) => this.keys.has(k)) ? 64 : 0);
+    return held(plus) - held(minus);
   }
 
   /** Assembles the frame handed to the simulation this tick. */
@@ -379,8 +417,30 @@ export class Controls {
     let buttons = 0;
     if (this.actionIds.size > 0 || this.mouseDown) buttons |= BTN.ACTION;
     if (this.radialId !== -1) buttons |= BTN.ALT;
-    if (this.keys.has(' ')) buttons |= BTN.JUMP;
-    if (this.keys.has('q') || this.keys.has('shift')) buttons |= BTN.THROW;
+    this.frame.sel = this.tool;
+    if (this.desktop) {
+      const wasd = this.scheme === 'mouse';
+      this.frame.dx = this.axis(wasd ? ['a', 'arrowleft'] : ['arrowleft'], wasd ? ['d', 'arrowright'] : ['arrowright']);
+      this.frame.dy = this.axis(wasd ? ['w', 'arrowup'] : ['arrowup'], wasd ? ['s', 'arrowdown'] : ['arrowdown']);
+      if (wasd) {
+        if (this.keys.has(' ')) buttons |= BTN.JUMP;
+      } else {
+        if (this.keys.has(' ')) buttons |= BTN.ACTION;
+        const ax = this.axis(['a'], ['d']);
+        const ay = this.axis(['w'], ['s']);
+        if (ax !== 0 || ay !== 0) {
+          // WASD is always the shovel, so nobody lights a fuse by digging.
+          this.frame.ax = ax;
+          this.frame.ay = ay;
+          this.frame.sel = TOOL.SHOVEL;
+          buttons |= BTN.ACTION;
+        } else if (!this.hasCursor) {
+          this.frame.ax = 0;
+          this.frame.ay = 0;
+        }
+      }
+    }
+    if (this.keys.has('q')) buttons |= BTN.THROW;
     if (this.ladder || this.keys.has('r') || this.keys.has('l')) buttons |= BTN.LADDER;
     this.frame.buttons = buttons;
     if (!this.desktop) {

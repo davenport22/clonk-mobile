@@ -297,6 +297,9 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
   padding: 6px;
   pointer-events: auto;
 }
+/* A narrower window: make room for the pack, then stack. */
+@media (max-width: 1190px) { .using-mouse #toolbar { left: auto; right: calc(90px + var(--safe-r)); transform: none; } }
+@media (max-width: 890px) { .using-mouse #vitals { bottom: 94px; } }
 .tool { position: relative; width: 60px; height: 62px; border-radius: 10px; background: var(--oak-dark); box-shadow: inset 0 2px 4px #0006; display: grid; justify-items: center; align-content: end; gap: 1px; padding-bottom: 4px; cursor: pointer; transition: transform 120ms var(--ease-out); }
 .tool .i { width: 32px; height: 32px; }
 .tool small { font-size: 12px; font-weight: 600; line-height: 1.1; }
@@ -306,8 +309,8 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
 .tool.no .i { opacity: 0.4; }
 .tool.no small { opacity: 0.75; }
 
-#helpBtn { display: none; position: absolute; z-index: 30; right: calc(var(--gap) + var(--safe-r)); bottom: calc(var(--gap) + var(--safe-b)); }
-.using-mouse #helpBtn { display: flex; }
+#helpBtn { position: absolute; z-index: 30; right: calc(var(--gap) + var(--safe-r)); top: calc(100px + var(--safe-t)); }
+.using-mouse #helpBtn { top: auto; bottom: calc(var(--gap) + var(--safe-b)); }
 #keys {
   display: none;
   position: absolute;
@@ -324,6 +327,10 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
   pointer-events: auto;
 }
 #keys.show { display: block; }
+body:not(.using-mouse) #keys { bottom: auto; top: 50%; right: auto; left: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100% - 24px)); max-height: calc(100% - 16px); overflow: auto; }
+#keys .mb { margin-top: 8px; justify-content: center; }
+/* Where the arrow keys stand. Only a keyboard needs to see it. */
+.using-mouse .mb.cur { outline: 3px solid #1f6fc0; outline-offset: 1px; }
 #keys h2 { margin: 0 0 4px; color: var(--ink); font-size: 18px; }
 #keys div { display: flex; justify-content: space-between; align-items: center; min-height: 28px; }
 #keys b { font-weight: 500; }

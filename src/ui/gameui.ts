@@ -31,6 +31,44 @@ const BUILDING_ICON: Record<number, string> = {
   [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.LORRY]: 'lorry1',
 };
 
+type Help = 'keys' | 'mouse' | 'touch';
+const K = (...k: string[]): string => k.map((x) => `<kbd>${x}</kbd>`).join('');
+const CREW_KEYS: Array<[string, string]> = [
+  ['Pick a tool', `${K('1')} to ${K('6')}`],
+  ['Throw what you carry', K('Q')],
+  ['Build, Base', K('B', 'E')],
+  ['In a window', `arrows, ${K('Enter')}`],
+  ['Ladder', `hold ${K('R')}`],
+  ['Crew: call, work, stop', K('C', 'G', 'V')],
+  ['Hire, next worker', K('H', 'X')],
+  ['Zoom, overview', K('+', '−', 'Tab')],
+  ['Fullscreen, close', K('F', 'Esc')],
+];
+const HELP: Record<Help, Array<[string, string]>> = {
+  keys: [
+    ['Walk', K('←', '→')],
+    ['Jump, climb; climb down', K('↑', '↓')],
+    ['Dig or chop that way', K('W', 'A', 'S', 'D')],
+    ['Use the tool in hand', K('Space')],
+    ...CREW_KEYS,
+  ],
+  mouse: [
+    ['Walk', K('A', 'D')],
+    ['Jump, climb; climb down', K('W', 'S')],
+    ['Dig, chop, use', 'hold left click'],
+    ['Send crew to a spot', 'right click'],
+    ...CREW_KEYS,
+  ],
+  touch: [
+    ['Walk', 'left thumb, anywhere on the left'],
+    ['Jump, climb', 'push the thumb up'],
+    ['Dig or chop', 'hold Dig, lean where to'],
+    ['Change tool', 'hold Tools, slide, let go'],
+    ['Send crew to a spot', 'long press on the right'],
+    ['Overview', 'tap with two fingers'],
+  ],
+};
+
 /** What the base and build panels show. Plain data, so the overlay knows no rules. */
 export interface PanelState {
   coins: number;
@@ -79,6 +117,11 @@ export class GameOverlay {
   private toolSig = '';
   private vitalSig = '';
   onTool: (index: number) => void = () => {};
+  onScheme: () => void = () => {};
+  /** The button the arrow keys stand on in an open window: its identity and place. */
+  private lastPanel: PanelState | null = null;
+  private cur = '';
+  private curAt = 0;
   private keysEl: HTMLElement;
   private hintTimer = 0;
   private crewSlots: HTMLElement;
@@ -118,7 +161,7 @@ export class GameOverlay {
         <div class="crewbtn" id="ladder" role="button">${ICONS.ladder}Ladder<kbd>R</kbd></div>
         <div class="crewbtn" id="crewCall" role="button">${ICONS.call}Call<kbd>C</kbd></div>
         <div class="crewbtn" id="crewWork" role="button">${ICONS.work}Work<kbd>G</kbd></div>
-        <div class="crewbtn" id="crewHire" role="button">${ICONS.hire}Hire</div>
+        <div class="crewbtn" id="crewHire" role="button">${ICONS.hire}Hire<kbd>H</kbd></div>
       </div>
       <div id="town"></div>
       <div id="vitals" class="plaque">
@@ -144,21 +187,7 @@ export class GameOverlay {
         <div id="radial"></div>
       </div>
       <div id="helpBtn" class="crewbtn" role="button" aria-label="Keys">${ICONS.help}<kbd>?</kbd></div>
-      <div id="keys">
-        <h2>Keys</h2>
-        <div><b>Move</b><span><kbd>A</kbd><kbd>D</kbd></span></div>
-        <div><b>Jump, climb</b><span><kbd>W</kbd> or <kbd>Space</kbd></span></div>
-        <div><b>Dig, chop, use</b><span>hold left click</span></div>
-        <div><b>Pick a tool</b><span><kbd>1</kbd> to <kbd>6</kbd></span></div>
-        <div><b>Throw what you carry</b><span><kbd>Q</kbd></span></div>
-        <div><b>Build, Base, Ladder</b><span><kbd>B</kbd><kbd>E</kbd><kbd>R</kbd></span></div>
-        <div><b>Send crew to a spot</b><span>right click</span></div>
-        <div><b>Call, work, stop</b><span><kbd>C</kbd><kbd>G</kbd><kbd>V</kbd></span></div>
-        <div><b>Next worker</b><span><kbd>X</kbd></span></div>
-        <div><b>Zoom, overview</b><span>wheel, <kbd>Tab</kbd></span></div>
-        <div><b>Fullscreen</b><span><kbd>F</kbd></span></div>
-        <div><b>Close a window</b><span><kbd>Esc</kbd></span></div>
-      </div>
+      <div id="keys"></div>
       <div id="banner"><div class="card" id="bannerCard"></div></div>
     `;
     parent.appendChild(root);
@@ -201,7 +230,7 @@ export class GameOverlay {
       if (t) this.onTool(Number(t.dataset.i));
     });
     tap(root.querySelector('#helpBtn')!, () => this.toggleKeys());
-    tap(this.keysEl, () => this.toggleKeys());
+    tap(this.keysEl, (ev) => ((ev.target as HTMLElement).closest('.mb') ? this.onScheme() : this.toggleKeys()));
     tap(root.querySelector('#crewCall')!, () => this.onCall());
     tap(this.crewHire, () => this.onHire());
     this.town = root.querySelector('#town')!;
@@ -353,6 +382,8 @@ export class GameOverlay {
     this.root.querySelector('#trade')!.classList.toggle('on', !open && which === 'base');
     this.keysEl.classList.remove('show');
     this.marketSig = '';
+    this.cur = '';
+    this.curAt = 0;
     this.market.scrollTop = 0;
   }
 
@@ -364,6 +395,70 @@ export class GameOverlay {
 
   toggleKeys(): void {
     this.keysEl.classList.toggle('show');
+  }
+
+  /** Shows the controls the player actually has in their hands. */
+  setHelp(kind: Help): void {
+    const swap = kind === 'keys' ? 'Play with mouse' : 'Play without mouse';
+    this.keysEl.innerHTML =
+      `<h2>Controls</h2>${HELP[kind].map(([what, how]) => `<div><b>${what}</b><span>${how}</span></div>`).join('')}` +
+      (kind === 'touch' ? '' : `<div class="mb" role="button">${swap}${K('M')}</div>`);
+  }
+
+  private choices(): HTMLElement[] {
+    return [...this.market.querySelectorAll<HTMLElement>('[data-act]:not(.no)')];
+  }
+
+  private static ident(b: HTMLElement): string {
+    return `${b.dataset.act}/${b.dataset.k}/${Number(b.dataset.n ?? 1) > 1 ? 'all' : ''}`;
+  }
+
+  /** Puts the marker back after the window was redrawn, or its button went away. */
+  private paintCur(): HTMLElement | null {
+    const all = this.choices();
+    // Open on the first thing to choose, not on Close.
+    let at = this.cur === '' ? all.findIndex((b) => b.dataset.act === 'mark' || b.classList.contains('on')) : all.findIndex((b) => GameOverlay.ident(b) === this.cur);
+    if (at < 0) at = Math.min(this.curAt, all.length - 1);
+    all.forEach((b, i) => b.classList.toggle('cur', i === at));
+    if (at < 0) return null;
+    this.cur = GameOverlay.ident(all[at]);
+    this.curAt = at;
+    return all[at];
+  }
+
+  /** Arrows (or WASD) walk an open window, Enter or Space presses. True when used. */
+  panelKey(k: string): boolean {
+    const dir = ({ arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0], arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1] } as Record<string, number[]>)[k];
+    const go = k === 'enter' || k === ' ';
+    if (!dir && !go) return false;
+    const from = this.paintCur();
+    if (!from) return true;
+    if (go) {
+      this.press(from.dataset.act!, Number(from.dataset.k), Number(from.dataset.n ?? 0));
+      return true;
+    }
+    const a = from.getBoundingClientRect();
+    const mid = (q: DOMRect): [number, number] => [q.left + q.width / 2, q.top + q.height / 2];
+    const [ax, ay] = mid(a);
+    let best: HTMLElement | null = null;
+    let least = Infinity;
+    for (const b of this.choices()) {
+      const [bx, by] = mid(b.getBoundingClientRect());
+      const along = (bx - ax) * dir[0] + (by - ay) * dir[1];
+      const aside = Math.abs((bx - ax) * dir[1]) + Math.abs((by - ay) * dir[0]);
+      // Sideways stays in its row; up and down takes the nearest row first.
+      if (along < 8 || (dir[0] !== 0 && aside > 12)) continue;
+      const cost = along * (dir[1] !== 0 ? 4 : 1) + aside;
+      if (cost < least) {
+        least = cost;
+        best = b;
+      }
+    }
+    if (best) {
+      this.cur = GameOverlay.ident(best);
+      this.paintCur()?.scrollIntoView({ block: 'nearest' });
+    }
+    return true;
   }
 
   /** The number keys pick from an open build window. True when that used the key. */
@@ -381,6 +476,8 @@ export class GameOverlay {
       this.tab = k;
       this.marketSig = '';
       this.market.scrollTop = 0;
+      // Turn the page now rather than at the next refresh of the numbers.
+      if (this.lastPanel) this.setPanel(this.lastPanel);
     } else {
       this.onPanel(act, k, n);
       if (act === 'mark') this.togglePanel('build');
@@ -401,6 +498,7 @@ export class GameOverlay {
   }
 
   setPanel(p: PanelState): void {
+    this.lastPanel = p;
     if (!this.panelOpen) return;
     const sig = JSON.stringify(p) + this.panel + this.tab;
     if (sig === this.marketSig) return;
@@ -414,6 +512,7 @@ export class GameOverlay {
         p.buildings
           .map((b, i) => `<div class="mr b">${sprite(BUILDING_ICON[b.kind])}<span>${b.name}<small>${b.cost}</small></span>${btn('mark', b.kind, `Mark out<kbd>${i + 1}</kbd>`, b.ok)}</div>`)
           .join('');
+      this.paintCur();
       return;
     }
     const tabs = ['Pack', 'Workshop', 'Trade', 'Power']
@@ -422,7 +521,7 @@ export class GameOverlay {
     let body = '';
     if (this.tab === 0) {
       body =
-        `<div class="note">${p.home ? 'Tap a place to put it back. Four places in all.' : 'Go to the base to change what you carry.'}</div>` +
+        `<div class="note">${p.home ? 'Pick a place to put it back. Four places in all.' : 'Go to the base to change what you carry.'}</div>` +
         `<div class="packrow">${p.pack.map((g, i) => `<div class="mb slot${g ? '' : ' no'}" data-act="stow" data-k="${i}">${gearIcon(g)}</div>`).join('')}</div>` +
         p.gear
           .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.have} at the base</small></span>${btn('equip', g.id, 'Take', p.home && g.have > 0 && p.pack.includes(0))}</div>`)
@@ -451,6 +550,7 @@ export class GameOverlay {
           .join('') || '<div class="note">Nothing here runs on power yet.</div>');
     }
     this.market.innerHTML = `<div class="mh"><b>Base</b><span>${ICONS.coin}${p.coins}</span>${close}</div><div class="tabs">${tabs}</div>${body}`;
+    this.paintCur();
   }
 
   /** Money, power and weather, and in a settlement the charter's goals. */

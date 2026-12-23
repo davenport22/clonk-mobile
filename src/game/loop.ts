@@ -179,9 +179,11 @@ export class Game {
     this.sfx.unlock();
     void this.acquireWakeLock();
     this.overlay.hint(
-      matchMedia('(pointer: coarse)').matches
-        ? 'Hold Dig at a tree to fell it. Hold it and lean to dig. Gold has to be blasted.'
-        : 'A and D walk, W climbs. Hold the left button to dig or chop towards the cursor. Gold has to be blasted.',
+      !this.controls.desktop
+        ? 'Left thumb walks, push up to jump. Hold Dig and lean to dig or chop. Gold has to be blasted.'
+        : this.controls.scheme === 'keys'
+          ? 'Arrows walk and jump. W A S D digs or chops that way. Space uses the tool in hand. Gold has to be blasted.'
+          : 'A and D walk, W climbs. Hold the left button to dig or chop towards the cursor. Gold has to be blasted.',
       8000,
     );
   }
