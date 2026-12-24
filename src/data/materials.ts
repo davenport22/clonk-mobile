@@ -88,7 +88,7 @@ export const VISCOSITY = table([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 4, 1, 
  */
 export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 14, 70, 0, 0, 0, 160, 0, 0, 0, 20, 6, 255, 0, 10]);
 /** Eaten by acid, as a chance out of 256 per tick of contact. */
-export const DISSOLVES = table([0, 26, 4, 10, 6, 0, 40, 0, 0, 40, 8, 22, 60, 30, 0, 0, 0, 30, 60, 0]);
+export const DISSOLVES = table([0, 26, 0, 10, 6, 0, 40, 0, 0, 40, 8, 22, 60, 30, 0, 0, 0, 30, 60, 0]);
 /** Melts to water next to lava or fire. */
 export const MELTS = table([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
 /** Dig work units per cell. Higher is slower. */

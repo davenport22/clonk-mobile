@@ -93,13 +93,17 @@ function onLadder(w: World, px: number, py: number): boolean {
  * Held down while climbing it grows with the climb, which is how a crew gets
  * out of a cavern too wide to have walls.
  */
-function layLadder(w: World, id: number): void {
+function layLadder(w: World, id: number, height = HH + 2): void {
   const e = w.ents;
   // Columns eight apart, so ladders put up at different times line up and get
   // used again instead of standing side by side.
   const cx = (Fx.floor(e.x[id]) & ~7) + 4;
   const cy = Fx.floor(e.y[id]);
-  for (let y = cy - HH - 2; y <= cy + HH; y++) {
+  for (let y = cy + HH; y >= cy - height; y--) {
+    if (at(w, cx, y) !== MAT.SKY && at(w, cx, y) !== MAT.LADDER) {
+      if (y >= cy) continue;
+      break;
+    }
     for (let x = cx - 1; x <= cx + 1; x++) if (at(w, x, y) === MAT.SKY) setCell(w, x, y, MAT.LADDER);
   }
 }
@@ -230,7 +234,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     climbing = true;
     onGround = false;
     e.vx[id] = sx * LADDER_SPEED;
-    e.vy[id] = sy * LADDER_SPEED;
+    // Feet stay on the last rung until the player steps sideways.
+    e.vy[id] = steered && !w.isBot[p] && sy < 0 && !onLadder(w, px, py - 1) ? 0 : sy * LADDER_SPEED;
   } else {
     setFlag(w, id, EF.IN_LIFT, false);
     // Holding up is enough to climb: with no sideways push the worker reaches
@@ -294,6 +299,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
 /** One full clonk tick: movement, then the contextual action. */
 export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const e = w.ents;
+  const grounded = (e.flags[id] & EF.GROUNDED) !== 0;
   moveClonk(w, id, inp);
 
   const sx = stickDir(inp.dx);
@@ -301,14 +307,21 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const owner = e.player[id];
   const prevBtn = owner >= 0 && w.playerEnt[owner] === id ? w.prevBtn[owner] : e.pbtn[id];
 
+  setFlag(w, id, EF.CHOPPING, false);
   const actionHeld = (inp.buttons & BTN.ACTION) !== 0;
   const actionEdge = actionHeld && (prevBtn & BTN.ACTION) === 0;
   const throwEdge = (inp.buttons & BTN.THROW) !== 0 && (prevBtn & BTN.THROW) === 0;
   const launch = throwEdge && inp.sel === TOOL.DYNAMITE && e.carry[id] < 0;
+  const manual = owner >= 0 && w.playerEnt[owner] === id && w.isBot[owner] === 0;
+  if (manual && (inp.buttons & BTN.STORE) && !(prevBtn & BTN.STORE)) deposit(w, id);
   if (launch) setCharge(w, id, GEAR.STICK, FUSE_TICKS, true);
   else if (throwEdge) throwCarried(w, id, sx, sy);
   if ((inp.buttons & BTN.TAKE) !== 0 && !takeSupply(w, id) && !hasGear(w, id, GEAR.STICK)) equip(w, id, GEAR.STICK);
-  if ((inp.buttons & BTN.LADDER) !== 0 && (w.tick & 3) === 0) layLadder(w, id);
+  if ((inp.buttons & BTN.LADDER) !== 0) {
+    // Autonomous rescue orders still need a route out of wide caverns.
+    if (!manual && (w.tick & 3) === 0) layLadder(w, id);
+    if (manual && !(prevBtn & BTN.LADDER) && (grounded || (e.flags[id] & EF.GROUNDED))) layLadder(w, id, 23);
+  }
 
   if (e.timer[id] > 0) e.timer[id]--;
 
@@ -321,9 +334,11 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       // front, dig, and failing all three, throw what is being carried.
       const facing = sx !== 0 ? sx : e.facing[id];
       const feet = Fx.floor(e.y[id]) + HH;
+      const hit = swing(w, id, sx, sy, inp);
+      const chopping = !hit && chopTree(w, Fx.floor(e.x[id]), feet, facing, inp.ax || inp.ay ? inp.ay : inp.dy);
+      if (chopping) setFlag(w, id, EF.CHOPPING, true);
       if (
-        !swing(w, id, sx, sy, inp) &&
-        !chopTree(w, Fx.floor(e.x[id]), feet, facing, inp.ay) &&
+        !hit && !chopping &&
         !dig(w, id, sx, sy, inp) &&
         actionEdge &&
         // Only a person means it as a throw. A worker on its own that swings
@@ -356,7 +371,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
 
   pickup(w, id);
   supply(w, id);
-  deposit(w, id);
+  if (!manual) deposit(w, id);
   carryFollow(w, id);
   if (e.kind[id] === EK.CLONK) {
     e.pbtn[id] = inp.buttons;

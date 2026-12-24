@@ -21,7 +21,7 @@ stick-directed digging. Tap Map for the overview. Jump and Throw also have direc
 buttons. With empty hands and a packed Charge selected, Throw (Q) launches it.
 Normal placement and wall charges still use the action button.
 
-Build a depot to unload cargo from workers and lorries away from home. A guard
+Tap Store to unload at the base or a depot. Crew and lorries unload automatically. A guard
 tower fires at visible rivals. Both use the normal hammer and delivery system.
 After completing a foundry, open Base → Workshop for permanent crew upgrades.
 Steel picks double digging power, air tanks double diving time, and armor reduces
@@ -67,9 +67,10 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | `W` `A` `S` `D` | Hold to dig on that way: the worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked. Two together dig at a slant |
 | Space | Use the tool in hand |
 | `1`-`6` | Pick a tool |
-| `Q` | Throw what you are carrying |
+| `Q` | Store cargo at home or a depot, throw elsewhere. Shift+Q always throws. |
+| `↓` + `←` / `→` | Dig diagonally with the shovel in keyboard mode |
 | `B` / `E` | Build / base. Arrows choose, Enter presses, numbers are shortcuts, `Esc` closes |
-| `R` | Hold to put up a ladder |
+| `R` | Place a fixed ladder on solid ground |
 | `C` `G` `V` | Crew: come here, work, stop |
 | `H` / `X` | Hire / steer the next worker |
 | `+`/`-`, `Tab` | Zoom, overview |

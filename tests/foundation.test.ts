@@ -32,13 +32,29 @@ describe('getting about', () => {
     expect(Fx.floor(w.ents.y[id])).toBeLessThan(s.y);
   });
 
+  it.each([-1, 1])('cuts a descending tunnel in direction %i', dir => {
+    const w = solo(3);
+    const id = w.playerEnt[0];
+    const site = moveToSite(w, id);
+    run(w, 22, { dx: dir * 64, dy: 64, ax: dir * 64, ay: 64, buttons: BTN.ACTION });
+    expect((Fx.floor(w.ents.x[id]) - site.x) * dir).toBeGreaterThan(3);
+    expect(Fx.floor(w.ents.y[id])).toBeGreaterThan(site.y);
+  });
+
   it('climbs a ladder it puts up in the open, and hangs on', () => {
     const w = solo(3);
     const id = w.playerEnt[0];
     const s = moveToSite(w, id);
+    run(w, 5);
+    run(w, 1, { buttons: BTN.LADDER });
+    const rungs = () => w.mat.filter(m => m === MAT.LADDER).length;
+    const built = rungs();
+    expect(built).toBeGreaterThan(0);
     run(w, 60, { dy: -64, buttons: BTN.LADDER });
+    expect(rungs()).toBe(built);
     const high = Fx.floor(w.ents.y[id]);
-    expect(high).toBeLessThan(s.y - 38);
+    expect(high).toBeLessThan(s.y - 14);
+    expect(high).toBeGreaterThan(s.y - 38);
     run(w, 40);
     expect(Math.abs(Fx.floor(w.ents.y[id]) - high)).toBeLessThan(3);
   });

@@ -467,10 +467,13 @@ export class Renderer {
     const pick = (first: number, n: number, turn: number): number => first + Math.floor((turn - Math.floor(turn)) * n);
     const t = this.time + id * 0.37;
     if ((flags & EF.IN_WATER) !== 0) return pick(WF.SWIM, WN.SWIM, t * 1.3);
+    if ((flags & EF.CHOPPING) !== 0) return pick(WF.CHOP, WN.CHOP, w.tick / 16 + 0.25);
     if ((flags & EF.DIGGING) !== 0) return pick(WF.DIG, WN.DIG, t * 2.1);
     if ((flags & EF.CLIMBING) !== 0) return pick(WF.CLIMB, WN.CLIMB, y / 9);
     if ((flags & EF.IN_LIFT) !== 0) return pick(WF.IDLE, WN.IDLE, t * 0.4);
     if ((flags & EF.GROUNDED) === 0) return e.vy[id] < 0 ? WF.JUMP : WF.FALL;
+    if (e.carry[id] >= 0) return Fx.abs(e.vx[id]) > 8192
+      ? pick(WF.CARRY, WN.CARRY, x * (e.facing[id] < 0 ? -1 : 1) / 13) : WF.HOLD;
     if (Fx.abs(e.vx[id]) > 8192) return pick(WF.WALK, WN.WALK, (x * (e.facing[id] < 0 ? -1 : 1)) / 13);
     return pick(WF.IDLE, WN.IDLE, t * 0.4);
   }

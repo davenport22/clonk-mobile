@@ -47,6 +47,7 @@ export const EF = {
   IN_LIFT: 32,
   /** A chunk in flight from a throw; its thrower is in aux2, plus one. */
   THROWN: 64,
+  CHOPPING: 128,
 };
 
 /** Render-side effect events. Deterministically produced, drained every tick. */

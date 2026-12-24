@@ -67,6 +67,9 @@ it('accepts cargo away from home once a depot is built', () => {
   e.carry[id] = ore;
   const before = w.stock[K.ORE];
   tickWorld(w, [makeInput()]);
+  expect(e.carry[id]).toBe(ore);
+  expect(w.stock[K.ORE]).toBe(before);
+  tickWorld(w, [{ ...makeInput(), buttons: BTN.STORE }]);
   expect(w.stock[K.ORE]).toBe(before + 1);
   expect(e.carry[id]).toBe(-1);
 });

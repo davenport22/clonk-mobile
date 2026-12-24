@@ -34,7 +34,7 @@ import { SCENARIOS, goalsMet } from '../sim/scenario';
 import {
   BUILDINGS, BUILDING_NAMES, BUY, CONSUMERS, SELL, costOf, countOf, demandOf, openSite, powerOf, raining, supplyOf, wind,
 } from '../sim/settle';
-import { EF, EK, EV, atHome, type World } from '../sim/world';
+import { EF, EK, EV, atHome, deliveryPoint, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
 import type { GameOverlay, PanelState } from '../ui/gameui';
 import { ICONS } from '../ui/icons';
@@ -574,7 +574,7 @@ export class Game {
         this.sfx.dig(ev[i + 3]);
         if (!this.firstDigDone && !this.guide) {
           this.firstDigDone = true;
-          this.overlay.hint('Carry what you dig into your winding house to bank it.', 4500);
+          this.overlay.hint(this.controls.desktop ? 'Press Q at the base to store cargo.' : 'Tap Store at the base to unload.', 4500);
         }
       } else if (type === EV.DEPOSIT) {
         this.sfx.deposit();
@@ -731,6 +731,9 @@ export class Game {
       );
       const me = w.playerEnt[this.opts.you];
       const pack = me >= 0 ? Array.from(w.pack.subarray(me * PACK, me * PACK + PACK)) : [0, 0, 0, 0];
+      const cargo = me >= 0 ? w.ents.carry[me] : -1;
+      this.overlay.setStorage(cargo >= 0 && w.ents.aux[cargo] !== 1 &&
+        deliveryPoint(w, team, Fx.floor(w.ents.x[me]), Fx.floor(w.ents.y[me])) >= 0);
       this.overlay.setPack(pack);
       if (this.overlay.panelOpen) this.overlay.setPanel(this.panelState(team, me, pack));
       const melee = w.mode === MODE.MELEE;

@@ -101,7 +101,12 @@ export class Controls {
   private mouseDown = false;
   private detach: Array<() => void> = [];
   /** Held by the ladder button or L. */
-  ladder = false;
+  private ladderHeld = false;
+  set ladder(down: boolean) {
+    this.ladderHeld = down;
+    if (down) this.pending |= BTN.LADDER;
+  }
+  get ladder(): boolean { return this.ladderHeld; }
   private seq = 0;
   private pressId = -1;
   private pressX = 0;
@@ -247,7 +252,7 @@ export class Controls {
       return;
     }
     if (target === 'jump' || target === 'throw') {
-      const bit = target === 'jump' ? BTN.JUMP : BTN.THROW;
+      const bit = target === 'jump' ? BTN.JUMP : this.ui.canStore ? BTN.STORE : BTN.THROW;
       this.pending |= bit;
       this.held.set(ev.pointerId, bit);
       return;
@@ -457,6 +462,8 @@ export class Controls {
         if (this.canOrder()) this.point(true);
         else this.ui.hint('Hire someone first, then you can send them', 2200);
       }
+      if (k === 'q') this.pending |= this.ui.canStore && !ev.shiftKey ? BTN.STORE : BTN.THROW;
+      if (k === 'l' || k === 'r') this.pending |= BTN.LADDER;
       if (k === 'e') this.ui.togglePanel('base');
       if (k === 'b') this.ui.togglePanel('build');
       if (k === '?' || k === 'f1') this.ui.toggleKeys();
@@ -506,7 +513,11 @@ export class Controls {
         if (this.keys.has(' ')) buttons |= BTN.ACTION;
         const ax = this.axis(['a'], ['d']);
         const ay = this.axis(['w'], ['s']);
-        if (ax !== 0 || ay !== 0) {
+        if (!ax && !ay && this.frame.dx && this.frame.dy > 0 && this.tool === TOOL.SHOVEL) {
+          this.frame.ax = this.frame.dx;
+          this.frame.ay = this.frame.dy;
+          buttons |= BTN.ACTION;
+        } else if (ax !== 0 || ay !== 0) {
           // WASD is always the shovel, so nobody lights a fuse by digging.
           this.frame.ax = ax;
           this.frame.ay = ay;
@@ -518,7 +529,6 @@ export class Controls {
         }
       }
     }
-    if (this.keys.has('q')) buttons |= BTN.THROW;
     if (this.ladder || this.keys.has('r') || this.keys.has('l')) buttons |= BTN.LADDER;
     this.frame.buttons = buttons;
     return this.frame;

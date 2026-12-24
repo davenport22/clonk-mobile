@@ -175,7 +175,7 @@ function drawAtlas(): Atlas {
   let k = 0;
   for (let t = 0; t < 4; t++) {
     for (let f = 0; f < WORKER_FRAMES; f++) {
-      const per = ATLAS_SIZE / WCELL;
+      const per = Math.floor(ATLAS_SIZE / WCELL);
       const ox = (k % per) * WCELL;
       const oy = WORKER_Y + Math.floor(k / per) * WCELL;
       sprites[`worker${t}_${f}`] = drawWorker(g, ox, oy, TEAM_COLORS[t], f);

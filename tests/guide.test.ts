@@ -30,6 +30,7 @@ describe('first steps', () => {
         // Plain walking, as a person would: the way finder clears trees as it goes.
         if (look.step === STEPS.WALK) inp.dx = dx > 0 ? 64 : -64;
         else if (look.step === STEPS.CHOP && look.at && Math.abs(dx) < 14) Object.assign(inp, { ax: dx > 0 ? 64 : -64, buttons: BTN.ACTION });
+        else if (look.say.includes('unload')) inp.buttons = w.tick % 2 ? BTN.STORE : 0;
         else if (look.at === null && look.step === STEPS.GOLD) inp.buttons = w.tick % 10 < 5 ? BTN.THROW : 0;
         else if (look.step === STEPS.BLAST && look.at && !look.say.includes('fuse')) blastAt(w, id, look.at[0], look.at[1], inp);
         else if (look.at) navigate(w, id, look.at[0], look.at[1], look.step === STEPS.CHOP || look.step === STEPS.DIG, inp);

@@ -514,3 +514,5 @@ body:not(.using-mouse) #crew:not(.alone) .crewbtn .i { width: 22px; height: 22px
 #throw { right: calc(99px + var(--safe-r)); bottom: calc(117px + var(--safe-b)); }
 #controls:has(#radial.on) :is(#throw,#jump,#mapView) { visibility: hidden; }
 #controls .btn:active { transform: scale(.94); }
+
+#controls #throw.store { background: #ffce58; color: #382110; border-color: #653d17; }

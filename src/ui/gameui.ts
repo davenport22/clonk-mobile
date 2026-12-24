@@ -35,10 +35,11 @@ type Help = 'keys' | 'mouse' | 'touch';
 const K = (...k: string[]): string => k.map((x) => `<kbd>${x}</kbd>`).join('');
 const CREW_KEYS: Array<[string, string]> = [
   ['Pick a tool', `${K('1')} to ${K('6')}`],
-  ['Throw what you carry', K('Q')],
+  ['Store at base, otherwise throw', K('Q')],
+  ['Throw even at base', K('Shift', 'Q')],
   ['Build, Base', K('B', 'E')],
   ['In a window', `arrows, ${K('Enter')}`],
-  ['Ladder', `hold ${K('R')}`],
+  ['Ladder on solid ground', K('R')],
   ['Crew: call, work, stop', K('C', 'G', 'V')],
   ['Hire, next worker', K('H', 'X')],
   ['Zoom, overview', K('+', '−', 'Tab')],
@@ -48,6 +49,7 @@ const CREW_KEYS: Array<[string, string]> = [
 const HELP: Record<Help, Array<[string, string]>> = {
   keys: [
     ['Walk', K('←', '→')],
+    ['Dig diagonally', K('↓', '←') + ' or ' + K('↓', '→')],
     ['Jump, climb; climb down', K('↑', '↓')],
     ['Hold to dig on that way, or chop', K('W', 'A', 'S', 'D')],
     ['Use the tool in hand', K('Space')],
@@ -65,7 +67,8 @@ const HELP: Record<Help, Array<[string, string]>> = {
     ['Dig or chop', 'hold Dig and drag to aim'],
     ['Change tool', 'hold Tools, slide, let go'],
     ['Send crew to a spot', 'long press on the right'],
-    ['Throw', 'tap Throw with cargo or a charge'],
+    ['Throw / Store', 'tap Store at a base or depot'],
+    ['Ladder', 'tap once on solid ground'],
     ['Overview', 'tap Map'],
   ],
 };
@@ -519,7 +522,18 @@ export class GameOverlay {
     }
   }
 
-  /** The four places of the pack, always in view beside the health bar. */
+  canStore = false;
+  setStorage(near: boolean): void {
+    if (this.canStore === near) return;
+    this.canStore = near;
+    const button = this.root.querySelector<HTMLElement>('#throw')!;
+    const label = near ? 'Store' : 'Throw';
+    if (button.textContent !== label) {
+      button.textContent = label;
+      button.classList.toggle('store', near);
+    }
+  }
+
   setPack(pack: number[]): void {
     const sig = pack.join();
     if (sig === this.packSig) return;
