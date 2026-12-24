@@ -24,6 +24,8 @@ const COSTS: Record<number, Cost[]> = {
   [EK.LAB]: LAB_COST,
   [EK.PUMP]: PUMP_COST,
   [EK.BATTERY]: BATTERY_COST,
+  [EK.DEPOT]: [{kind: CHUNK_KIND.WOOD, n: 3}],
+  [EK.TOWER]: [{kind: CHUNK_KIND.METAL, n: 2}, {kind: CHUNK_KIND.WOOD, n: 2}],
 };
 
 /** Width and height of each building that stands on a plot. */
@@ -33,10 +35,12 @@ export const SIZE: Record<number, [number, number]> = {
   [EK.LAB]: [LAB_W, LAB_H],
   [EK.PUMP]: [PUMP_W, PUMP_H],
   [EK.BATTERY]: [BATTERY_W, BATTERY_H],
+  [EK.DEPOT]: [18, 14],
+  [EK.TOWER]: [14, 24],
 };
 
 /** Everything a hammer can mark out, in the order it makes sense. */
-export const BUILDINGS: number[] = [EK.FOUNDRY, EK.TURBINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY];
+export const BUILDINGS: number[] = [EK.FOUNDRY, EK.TURBINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY, EK.DEPOT, EK.TOWER];
 export const BUILDING_NAMES: Record<number, string> = {
   [EK.FOUNDRY]: 'Foundry',
   [EK.TURBINE]: 'Wind turbine',
@@ -45,6 +49,8 @@ export const BUILDING_NAMES: Record<number, string> = {
   [EK.PUMP]: 'Pump',
   [EK.BATTERY]: 'Battery',
   [EK.LORRY]: 'Lorry',
+  [EK.DEPOT]: 'Depot',
+  [EK.TOWER]: 'Guard tower',
 };
 /** The ones that run on power. */
 export const CONSUMERS: number[] = [EK.FOUNDRY, EK.LAB, EK.ELEVATOR, EK.PUMP];

@@ -652,6 +652,8 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'turbine', w: 16, h: 36, draw: turbine });
   specs.push({ name: 'lab', w: 26, h: 20, draw: lab });
   specs.push({ name: 'pump', w: 16, h: 18, draw: pump });
+  specs.push({ name: 'depot', w: 20, h: 16, draw: depot });
+  specs.push({ name: 'tower', w: 18, h: 26, draw: tower });
   specs.push({ name: 'battery', w: 14, h: 14, draw: battery });
   for (let l = 0; l < 2; l++) specs.push({ name: `keg${l}`, w: 9, h: 13.4, draw: (g) => keg(g, l) });
   for (let f = 0; f < ROTOR_FRAMES; f++) {
@@ -720,4 +722,45 @@ export function packObjects(g: CanvasRenderingContext2D, atlasSize: number, y0: 
     if (h > shelf) shelf = h;
   }
   return out;
+}
+
+function depot(g: CanvasRenderingContext2D): void {
+  g.strokeStyle = OUTLINE;
+  g.lineWidth = 0.6;
+  g.fillStyle = lin(g, 0, 4, 0, 15, [[0, '#e1a15e'], [1, '#774429']]);
+  g.fillRect(1, 5, 18, 10);
+  g.strokeRect(1, 5, 18, 10);
+  for (let j = 7; j < 15; j += 2) g.strokeRect(1, j, 18, 0.1);
+  g.fillStyle = '#35271e';
+  g.fillRect(7, 7, 6, 8);
+  for (const x of [2, 14]) {
+    g.fillStyle = '#ffdb71';
+    g.fillRect(x, 8, 4, 3);
+    g.strokeRect(x, 8, 4, 3);
+  }
+  g.fillStyle = lin(g, 0, 0, 0, 6, [[0, '#f58645'], [1, '#993226']]);
+  g.beginPath();
+  g.moveTo(0, 6); g.lineTo(3, 1); g.lineTo(17, 1); g.lineTo(20, 6);
+  g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#e6c490';
+  g.fillRect(0, 14, 20, 1);
+}
+
+function tower(g: CanvasRenderingContext2D): void {
+  g.lineCap = 'round';
+  for (const [x, y, a, b] of [[4, 24, 6, 8], [14, 24, 12, 8], [5, 23, 12, 11], [13, 23, 6, 11], [2, 9, 16, 9]]) {
+    g.beginPath(); g.moveTo(x, y); g.lineTo(a, b);
+    g.lineWidth = 2.6; g.strokeStyle = OUTLINE; g.stroke();
+    g.lineWidth = 1.5; g.strokeStyle = '#b97741'; g.stroke();
+  }
+  g.lineWidth = 0.6;
+  g.strokeStyle = OUTLINE;
+  g.fillStyle = '#563722';
+  g.fillRect(4, 3, 10, 5);
+  g.fillStyle = lin(g, 0, 0, 0, 4, [[0, '#abbfc7'], [1, '#40526a']]);
+  rrect(g, 2, 0.5, 14, 4, 2); g.fill(); g.stroke();
+  g.fillStyle = '#ffcb63'; g.fillRect(5, 5, 2, 2);
+  g.fillStyle = '#656168';
+  rrect(g, 9, 5, 8, 2.5, 0.6); g.fill(); g.stroke();
+  g.fillStyle = '#e6b365'; g.fillRect(15, 5, 1, 2.5);
 }

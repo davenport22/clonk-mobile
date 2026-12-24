@@ -68,7 +68,7 @@ const SAY: Array<Record<Hands, string>> = [
     mouse: 'Gold needs a charge. At home, press E and take one along',
   },
   {
-    touch: 'Dig down to the gold: hold Dig and lean down',
+    touch: 'Dig down to the gold: drag Dig down and hold',
     keys: 'Dig down to the gold: hold S to dig down, A or D sideways',
     mouse: 'Dig down to the gold: hold the left button towards it',
   },

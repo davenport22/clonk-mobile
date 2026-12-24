@@ -110,6 +110,31 @@ function standing(w: World, team: number, kind: number): boolean {
   return false;
 }
 
+// Slot zero is GEAR.NONE, never a packable item. Use its saved and hashed
+// team counter for upgrade bits so existing snapshots need no migration.
+export const UPGRADE = { PICKS: 1, AIR: 2, ARMOR: 4 } as const;
+export const FORGE = [
+  { bit: UPGRADE.PICKS, name: 'Steel picks', effect: 'Double digging power',
+    cost: [{ kind: CHUNK_KIND.METAL, n: 2 }] },
+  { bit: UPGRADE.AIR, name: 'Air tanks', effect: 'Twice the diving time',
+    cost: [{ kind: CHUNK_KIND.METAL, n: 1 }, { kind: CHUNK_KIND.GOLD, n: 1 }] },
+  { bit: UPGRADE.ARMOR, name: 'Armor', effect: 'Reduce combat damage by a quarter',
+    cost: [{ kind: CHUNK_KIND.METAL, n: 2 }, { kind: CHUNK_KIND.GOLD, n: 2 }] },
+];
+
+export function upgraded(w: World, team: number, bit: number): boolean {
+  return (w.gear[team * GEAR_COUNT] & bit) !== 0;
+}
+
+export function forge(w: World, team: number, bit: number): boolean {
+  const plan = FORGE.find(p => p.bit === bit);
+  if (!plan || upgraded(w, team, bit) || !standing(w, team, EK.FOUNDRY)) return false;
+  for (const c of plan.cost) if (teamStock(w, team, c.kind) < c.n) return false;
+  for (const c of plan.cost) addStock(w, team, c.kind, -c.n);
+  w.gear[team * GEAR_COUNT] |= bit;
+  return true;
+}
+
 /** Orders a piece of gear made. The material is taken now, the work takes a while. */
 export function make(w: World, team: number, g: number): boolean {
   const r = RECIPES[g];
@@ -142,7 +167,7 @@ export function stepBench(w: World, team: number, fast: boolean): void {
 // --- using it ------------------------------------------------------------------
 
 /** Lights a charge out of the pack and lets it drop in front of the worker. */
-export function setCharge(w: World, id: number, g: number, fuse: number): boolean {
+export function setCharge(w: World, id: number, g: number, fuse: number, thrown = false): boolean {
   if (!hasGear(w, id, g)) return deny(w, id, 0);
   const d = spawn(w, EK.DYNAMITE);
   if (d < 0) return false;
@@ -152,12 +177,12 @@ export function setCharge(w: World, id: number, g: number, fuse: number): boolea
   e.item[d] = g;
   e.x[d] = e.x[id] + e.facing[id] * Fx.of(5);
   e.y[d] = e.y[id];
-  e.vx[d] = e.facing[id] * Fx.ratio(6, 10);
-  e.vy[d] = -Fx.ratio(4, 10);
+  e.vx[d] = e.facing[id] * (thrown ? Fx.of(3) : Fx.ratio(6, 10));
+  e.vy[d] = thrown ? -Fx.of(2) : -Fx.ratio(4, 10);
   e.aux[d] = g === GEAR.KEG ? fuse + 60 : fuse;
   // Set from a wall or a ladder it is wedged into the rock, not dropped down
   // the shaft to go off where it does nobody any good.
-  if ((e.flags[id] & EF.GROUNDED) === 0) {
+  if (!thrown && (e.flags[id] & EF.GROUNDED) === 0) {
     const cx = Fx.floor(e.x[id]);
     const cy = Fx.floor(e.y[id]);
     for (let r = 4; r <= 10 && e.vx[d] !== 0; r++) {

@@ -11,7 +11,7 @@ import { elevatorAt } from './build';
 import { at } from './grid';
 import { moveY, stepLooseBody } from './physics';
 import { powered } from './settle';
-import { EF, EK, EV, addStock, atHome, despawn, lorryLoad, pushEvent, type World } from './world';
+import { EF, EK, EV, addStock, atHome, deliveryPoint, despawn, lorryLoad, pushEvent, type World } from './world';
 
 export const LORRY_HW = LORRY_W >> 1;
 export const LORRY_HH = LORRY_H >> 1;
@@ -73,9 +73,8 @@ export function stepLorry(w: World, id: number): void {
   // so it reads as unloading rather than teleporting.
   if ((w.tick & 7) !== 0) return;
   for (let t = 0; t < w.teamCount; t++) {
-    const flag = w.teamFlag[t];
-    if (flag < 0 || e.kind[flag] !== EK.FLAG) continue;
-    if (!atHome(w, t, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) continue;
+    const flag = deliveryPoint(w, t, Fx.floor(e.x[id]), Fx.floor(e.y[id]));
+    if (flag < 0) continue;
     for (let k = 0; k < CHUNK_KIND_COUNT; k++) {
       if (w.lorryStore[id * CHUNK_KIND_COUNT + k] <= 0) continue;
       w.lorryStore[id * CHUNK_KIND_COUNT + k]--;

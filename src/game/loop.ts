@@ -28,7 +28,7 @@ import {
 import { stateHash } from '../sim/hash';
 import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
-import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
+import { FORGE, upgraded, GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
 import { HAZARD } from '../sim/hazard';
 import { SCENARIOS, goalsMet } from '../sim/scenario';
 import {
@@ -180,7 +180,7 @@ export class Game {
     this.overlay.onTake = (k) => this.controls.issue(CMD.TAKE, k);
     this.overlay.onCall = () => this.controls.issue(CMD.FOLLOW);
     const panelCmd: Record<string, number> = {
-      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK,
+      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, forge: CMD.FORGE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK,
     };
     this.overlay.onPanel = (act, k, n) => this.controls.issue(panelCmd[act], k, n);
     this.overlay.onWork = () => this.controls.issue(CMD.WORK);
@@ -276,6 +276,7 @@ export class Game {
   private togglePause(): void {
     if (this.resultShown || !this.running) return;
     this.paused = !this.paused;
+    this.controls.releaseAll();
     this.controls.paused = this.paused;
     if (!this.paused) {
       this.overlay.hideBanner();
@@ -464,6 +465,7 @@ export class Game {
           });
         }
       }
+      if (this.lockstep.sampledLocal) this.controls.consumed();
     }
 
     const localEnt = this.world.playerEnt[this.opts.you];
@@ -525,7 +527,17 @@ export class Game {
    * deterministic as a phone player's stick.
    */
   private updateAim(): void {
-    if (!this.controls.desktop || !this.controls.hasCursor) {
+    if (!this.controls.desktop) {
+      const { ax, ay } = this.controls.frame;
+      const id = this.world.playerEnt[this.opts.you];
+      this.showAim = id >= 0 && (ax !== 0 || ay !== 0);
+      if (this.showAim) {
+        this.aimWorldX = Fx.floor(this.world.ents.x[id]) + ax * 0.25;
+        this.aimWorldY = Fx.floor(this.world.ents.y[id]) + ay * 0.25;
+      }
+      return;
+    }
+    if (!this.controls.hasCursor) {
       this.aimWorldX = 0;
       this.aimWorldY = 0;
       this.showAim = false;
@@ -629,6 +641,11 @@ export class Game {
       sell: SELL,
       buy: BUY,
       pack,
+      upgrades: FORGE.map(plan => ({
+        bit: plan.bit, name: plan.name, effect: plan.effect, cost: words(plan.cost),
+        owned: upgraded(w, team, plan.bit),
+        ready: countOf(w, team, EK.FOUNDRY) > 0, affordable: has(plan.cost),
+      })),
       gear: SHELF.map((g) => ({
         id: g,
         name: GEAR_NAMES[g],
@@ -644,7 +661,7 @@ export class Game {
       charge: w.charge[team],
       room: countOf(w, team, EK.BATTERY) * BATTERY_CHARGE,
       wind: wind(w),
-      buildings: [...BUILDINGS, EK.LORRY].map((k) => ({
+      buildings: [...BUILDINGS.slice(0, 6), EK.LORRY, ...BUILDINGS.slice(6)].map((k) => ({
         kind: k,
         name: BUILDING_NAMES[k],
         cost: words(k === EK.LORRY ? LORRY_COST : costOf(k)),

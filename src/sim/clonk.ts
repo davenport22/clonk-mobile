@@ -36,10 +36,10 @@ import {
 } from './build';
 import { hurt } from './explode';
 import { lorryAt, push } from './lorry';
-import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
+import { UPGRADE, upgraded, GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree, treeInFront } from './tree';
-import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, type World } from './world';
+import { EF, EK, EV, addStock, deliveryPoint, despawn, pushEvent, spawn, type World } from './world';
 
 export const HW = CLONK_W >> 1;
 export const HH = CLONK_H >> 1;
@@ -193,7 +193,9 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   const nose = at(w, px, py - HH + 1);
   const headUnder = LIQUID[nose] === 1 || nose === MAT.GAS;
   if (headUnder) {
-    if (e.breath[id] > 0) e.breath[id]--;
+    if (e.breath[id] > 0) {
+      if ((w.tick & 1) === 0 || !upgraded(w, e.team[id], UPGRADE.AIR)) e.breath[id]--;
+    }
     else if ((w.tick & 7) === 0) hurt(w, id, 4, 255);
   } else if (e.breath[id] < MAX_BREATH) {
     e.breath[id] += 3;
@@ -302,7 +304,9 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const actionHeld = (inp.buttons & BTN.ACTION) !== 0;
   const actionEdge = actionHeld && (prevBtn & BTN.ACTION) === 0;
   const throwEdge = (inp.buttons & BTN.THROW) !== 0 && (prevBtn & BTN.THROW) === 0;
-  if (throwEdge) throwCarried(w, id, sx, sy);
+  const launch = throwEdge && inp.sel === TOOL.DYNAMITE && e.carry[id] < 0;
+  if (launch) setCharge(w, id, GEAR.STICK, FUSE_TICKS, true);
+  else if (throwEdge) throwCarried(w, id, sx, sy);
   if ((inp.buttons & BTN.TAKE) !== 0 && !takeSupply(w, id) && !hasGear(w, id, GEAR.STICK)) equip(w, id, GEAR.STICK);
   if ((inp.buttons & BTN.LADDER) !== 0 && (w.tick & 3) === 0) layLadder(w, id);
 
@@ -337,7 +341,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   } else {
     e.aux[id] = 0;
     setFlag(w, id, EF.DIGGING, false);
-    if (actionEdge) {
+    if (actionEdge && !launch) {
       if (inp.sel === TOOL.FOUNDRY) placeSite(w, id, EK.FOUNDRY);
       else if (inp.sel === TOOL.TURBINE) placeSite(w, id, EK.TURBINE);
       else if (inp.sel === TOOL.ELEVATOR) placeSite(w, id, EK.ELEVATOR);
@@ -444,7 +448,7 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boo
   }
 
   setFlag(w, id, EF.DIGGING, true);
-  e.aux[id] += DIG_RATE;
+  e.aux[id] += upgraded(w, e.team[id], UPGRADE.PICKS) ? DIG_RATE * 2 : DIG_RATE;
   if (e.aux[id] < DIG_COST[tm] * DIG_MULT) return true;
   e.aux[id] = 0;
   carve(w, id, tx, ty, tm);
@@ -663,10 +667,8 @@ function deposit(w: World, id: number): void {
   const item = e.carry[id];
   if (item < 0 || e.aux[item] === 1) return;
   const team = e.team[id];
-  const flag = w.teamFlag[team];
+  const flag = deliveryPoint(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]));
   if (flag < 0) return;
-  // Carried into the hut, as in Clonk: walking past it is not enough.
-  if (!atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return;
 
   const kind = e.item[item];
   if (kind === CHUNK_KIND.GOLD) w.gold[team] += 1;

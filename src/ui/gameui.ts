@@ -28,7 +28,7 @@ const toolIcon = (i: number): string => {
 
 const BUILDING_ICON: Record<number, string> = {
   [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
-  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.LORRY]: 'lorry1',
+  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.LORRY]: 'lorry1', [EK.DEPOT]: 'depot', [EK.TOWER]: 'tower',
 };
 
 type Help = 'keys' | 'mouse' | 'touch';
@@ -62,10 +62,11 @@ const HELP: Record<Help, Array<[string, string]>> = {
   touch: [
     ['Walk', 'left thumb, anywhere on the left'],
     ['Jump, climb', 'push the thumb up'],
-    ['Dig or chop', 'hold Dig, lean where to go'],
+    ['Dig or chop', 'hold Dig and drag to aim'],
     ['Change tool', 'hold Tools, slide, let go'],
     ['Send crew to a spot', 'long press on the right'],
-    ['Overview', 'tap with two fingers'],
+    ['Throw', 'tap Throw with cargo or a charge'],
+    ['Overview', 'tap Map'],
   ],
 };
 
@@ -77,6 +78,7 @@ export interface PanelState {
   sell: number[];
   buy: number[];
   pack: number[];
+  upgrades: Array<{ bit: number; name: string; effect: string; cost: string; owned: boolean; ready: boolean; affordable: boolean }>;
   gear: Array<{ id: number; name: string; have: number; queued: number; cost: string; ok: boolean; why: string }>;
   power: Array<{ kind: number; name: string; n: number; on: boolean }>;
   made: number;
@@ -193,6 +195,9 @@ export class GameOverlay {
         <div id="stick"><div id="knob"></div></div>
         <div class="btn" id="btnA"></div>
         <div class="btn" id="btnB">${ICONS.work}<span>Tools</span></div>
+        <div class="btn" role="button" id="jump">Jump</div>
+        <div class="btn" role="button" id="throw">Throw</div>
+        <div class="btn" role="button" id="mapView">Map</div>
         <div id="radial"></div>
       </div>
       <div id="point" aria-hidden="true"></div>
@@ -560,6 +565,10 @@ export class GameOverlay {
       body = p.gear
         .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.why || g.cost}</small></span><b>${g.queued ? `${g.queued} on the bench` : ''}</b>${btn('make', g.id, 'Make', g.ok)}</div>`)
         .join('');
+      body += '<div class="note">Crew upgrades · requires a foundry</div>' + p.upgrades.map(u =>
+        `<div class="mr b">${ICONS.hammer}<span>${u.name}<small>${u.effect} · ${u.cost}</small></span>` +
+        btn('forge', u.bit, u.owned ? 'Equipped' : 'Forge', !u.owned && u.ready && u.affordable) + '</div>'
+      ).join('');
     } else if (this.tab === 2) {
       CHUNK_NAMES.forEach((name, k) => {
         if (p.sell[k] === 0) return;

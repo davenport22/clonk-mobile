@@ -48,7 +48,7 @@ const FIRE = [0xff, 0xa8, 0x3c];
 const EMBER = [0xff, 0xe4, 0x8a];
 const BOLT_RGB = [0xe6, 0xf0, 0xff];
 /** Buildings that are one sprite standing on its floor. */
-const PLAIN: Record<number, string> = { [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery" };
+const PLAIN: Record<number, string> = { [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery", [EK.DEPOT]: "depot", [EK.TOWER]: "tower" };
 const STEAM = [0xe8, 0xec, 0xf0];
 const ACID_FUME = [0xb6, 0xe8, 0x6a];
 const BLOOD = [0xc8, 0x3c, 0x34];
@@ -578,7 +578,14 @@ export class Renderer {
         } else if (PLAIN[kind]) {
           // A pump nods while it runs.
           const nod = kind === EK.PUMP && powered(w, i) ? Math.sin(this.time * 7) * 0.5 : 0;
-          this.batch.named(PLAIN[kind], x, y - 1 + nod, 1);
+          this.batch.named(PLAIN[kind], x, y - 1 + nod, kind === EK.TOWER && e.facing[i] < 0 ? -1 : 1);
+          if (kind === EK.TOWER && e.timer[i] > 39) {
+            for (let j = 0; j < 32; j++) {
+              const t = j / 32;
+              this.batch.pushWorld(this.batch.atlas.sprites.particle, x + (e.aux[i] - x) * t,
+                y - 7 + (e.aux2[i] - y + 7) * t, 2, 1, 255, 215, 103);
+            }
+          }
         } else if (kind === EK.TURBINE) {
           this.batch.named("turbine", x, y - 1, 1);
           const f = Math.floor(this.time * (2 + wind(w) * 0.16) + i) % ROTOR_FRAMES;
