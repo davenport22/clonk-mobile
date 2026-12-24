@@ -213,7 +213,7 @@ export class Game {
       !this.controls.desktop
         ? 'Left thumb walks, push up to jump. Hold Dig and lean to dig or chop. Gold has to be blasted.'
         : this.controls.scheme === 'keys'
-          ? 'Arrows walk and jump. Hold W A S D to dig on that way or chop. Space uses the tool in hand. Gold has to be blasted.'
+          ? 'Arrows move. Select Dig and hold Space to dig or chop. Combine arrows to dig diagonally. Gold has to be blasted.'
           : 'A and D walk, W climbs. Hold the left button to dig or chop towards the cursor. Gold has to be blasted.',
       8000,
     );

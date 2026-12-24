@@ -23,7 +23,7 @@ function storedScheme(): Scheme {
  * it still to follow the movement stick. Map has a dedicated button.
  *
  * On a PC there are two layouts, swapped with M and remembered. The default
- * needs no mouse: arrows are the legs, WASD is the shovel, Space uses the tool
+ * needs no mouse: arrows are the legs, WASD aims, Space uses the tool
  * in hand. The other is WASD to walk and the mouse to aim. Either way the
  * shovel feeds the aim channel of the input frame, which is separate from the
  * stick, so nothing about the touch scheme changes to accommodate it.
@@ -74,7 +74,7 @@ export class Controls {
   /** True while the player is using a mouse and keyboard. */
   desktop = false;
   scheme: Scheme = storedScheme();
-  /** Tool picked in the bar; the frame may carry the shovel instead while WASD digs. */
+  /** Tool picked in the bar; the frame may carry the shovel instead while aiming with WASD. */
   private tool = 0;
   /** Cursor position in CSS pixels, for the caller to turn into a world aim. */
   cursorX = 0;
@@ -145,7 +145,7 @@ export class Controls {
     }
     this.keys.clear();
     this.ui.setHelp(this.scheme);
-    this.ui.hint(this.scheme === 'keys' ? 'Arrows walk, WASD digs' : 'WASD walks, the mouse digs', 2200);
+    this.ui.hint(this.scheme === 'keys' ? 'Arrows move, Space uses the tool' : 'WASD walks, the mouse digs', 2200);
   }
 
   private bind(): void {
@@ -513,16 +513,15 @@ export class Controls {
         if (this.keys.has(' ')) buttons |= BTN.ACTION;
         const ax = this.axis(['a'], ['d']);
         const ay = this.axis(['w'], ['s']);
-        if (!ax && !ay && this.frame.dx && this.frame.dy > 0 && this.tool === TOOL.SHOVEL) {
-          this.frame.ax = this.frame.dx;
-          this.frame.ay = this.frame.dy;
-          buttons |= BTN.ACTION;
-        } else if (ax !== 0 || ay !== 0) {
-          // WASD is always the shovel, so nobody lights a fuse by digging.
+        // A direction never fires a tool. Space uses the selected tool;
+        // WASD + Space is an explicit shovel shortcut even with a charge selected.
+        if (ax || ay) {
           this.frame.ax = ax;
           this.frame.ay = ay;
-          this.frame.sel = TOOL.SHOVEL;
-          buttons |= BTN.ACTION;
+          if (this.keys.has(' ')) this.frame.sel = TOOL.SHOVEL;
+        } else if (this.keys.has(' ') && !this.mouseDown) {
+          this.frame.ax = this.frame.dx;
+          this.frame.ay = this.frame.dy;
         } else if (!this.hasCursor) {
           this.frame.ax = 0;
           this.frame.ay = 0;

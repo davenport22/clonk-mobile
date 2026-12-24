@@ -54,7 +54,7 @@ const SAY: Array<Record<Hands, string>> = [
   },
   {
     touch: 'Hold Dig and lean towards the trunk',
-    keys: 'Fell it: stand beside the trunk, hold A or D',
+    keys: 'Face the trunk and hold Space with Dig selected',
     mouse: 'Fell it: hold the left button towards the trunk',
   },
   {
@@ -69,7 +69,7 @@ const SAY: Array<Record<Hands, string>> = [
   },
   {
     touch: 'Dig down to the gold: drag Dig down and hold',
-    keys: 'Dig down to the gold: hold S to dig down, A or D sideways',
+    keys: 'Hold Space and ↓ to dig down to the gold',
     mouse: 'Dig down to the gold: hold the left button towards it',
   },
   {

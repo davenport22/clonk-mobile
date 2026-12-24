@@ -49,9 +49,9 @@ const CREW_KEYS: Array<[string, string]> = [
 const HELP: Record<Help, Array<[string, string]>> = {
   keys: [
     ['Walk', K('←', '→')],
-    ['Dig diagonally', K('↓', '←') + ' or ' + K('↓', '→')],
+    ['Dig diagonally', K('Space', '↓', '←') + ' or ' + K('Space', '↓', '→')],
     ['Jump, climb; climb down', K('↑', '↓')],
-    ['Hold to dig on that way, or chop', K('W', 'A', 'S', 'D')],
+    ['Aim shovel, hold Space to dig', K('W', 'A', 'S', 'D')],
     ['Use the tool in hand', K('Space')],
     ...CREW_KEYS,
   ],

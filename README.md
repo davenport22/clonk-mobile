@@ -64,11 +64,11 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | Input | Does |
 |---|---|
 | Arrows | Walk, jump, climb up and down, swim |
-| `W` `A` `S` `D` | Hold to dig on that way: the worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked. Two together dig at a slant |
+| `W` `A` `S` `D` | Aim independently. Hold Space to use the shovel in that direction. |
 | Space | Use the tool in hand |
 | `1`-`6` | Pick a tool |
 | `Q` | Store cargo at home or a depot, throw elsewhere. Shift+Q always throws. |
-| `↓` + `←` / `→` | Dig diagonally with the shovel in keyboard mode |
+| Space + `↓` + `←` / `→` | Dig diagonally with the shovel in keyboard mode |
 | `B` / `E` | Build / base. Arrows choose, Enter presses, numbers are shortcuts, `Esc` closes |
 | `R` | Place a fixed ladder on solid ground |
 | `C` `G` `V` | Crew: come here, work, stop |
