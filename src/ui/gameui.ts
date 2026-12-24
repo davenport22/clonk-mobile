@@ -535,7 +535,10 @@ export class GameOverlay {
   setPanel(p: PanelState): void {
     this.lastPanel = p;
     if (!this.panelOpen) return;
-    const sig = JSON.stringify(p) + this.panel + this.tab;
+    // Changing power and trade values must not replace buttons under a finger.
+    const sig = this.panel === 'build'
+      ? JSON.stringify([p.buildNote, p.buildings])
+      : JSON.stringify(p) + this.panel + this.tab;
     if (sig === this.marketSig) return;
     this.marketSig = sig;
     const btn = (act: string, k: number, label: string, ok = true, n = 1): string =>
