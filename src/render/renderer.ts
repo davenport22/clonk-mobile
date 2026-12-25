@@ -13,6 +13,7 @@ import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF, WN } from "./worker";
 import { ROTOR_FRAMES } from "./objects";
 import { GEAR } from "../sim/gear";
+import { hasLoam, loamCells } from "../sim/loam";
 import { HOSE, hoseEnd, hoseHeldEnd, hoseHolder } from "../sim/hose";
 import { HAZARD } from "../sim/hazard";
 import { costOf, lacks, powered, raining, wind } from "../sim/settle";
@@ -26,6 +27,8 @@ import { PostFx } from "./post";
 import { MAX_LIGHTS, TerrainRenderer, type Light } from "./terrain";
 
 export interface FrameView {
+  /** Whether the local player has loam in hand. */
+  loam: boolean;
   /** Entity id of the clonk the camera follows, or -1. */
   localEnt: number;
   /** The local player's slot, for drawing their crew's orders. */
@@ -46,6 +49,9 @@ const GOLD_RGB = [0xf2, 0xc1, 0x4e];
 const WHITE = [0xf4, 0xf0, 0xe8];
 const SMOKE = [0x9a, 0x92, 0x88];
 const FIRE = [0xff, 0xa8, 0x3c];
+const LOAM_GHOST = [255, 226, 150];
+const LOAM_NONE = [255, 110, 90];
+const ghost = new Set<number>();
 const HOSE_IN = [0x4f, 0x8f, 0xd0];
 const HOSE_OUT = [0xe0, 0x7a, 0x3a];
 const EMBER = [0xff, 0xe4, 0x8a];
@@ -491,6 +497,26 @@ export class Renderer {
     return y + off;
   }
 
+  /** Where the loam in hand would go: faint while it is only in hand, clear while aiming. */
+  private drawLoam(w: World, view: FrameView): void {
+    const id = view.localEnt;
+    if (!view.loam || id < 0 || w.ents.kind[id] !== EK.CLONK) return;
+    // Only the middle of the dot: its rim is blended and would leave a mesh.
+    const p = this.batch.atlas.sprites.particle;
+    const dot = { x: p.x + 2, y: p.y + 2, w: 2, h: 2 };
+    const aiming = w.ents.aux[id] < 0;
+    const ok = hasLoam(w, w.ents.team[id]);
+    const [r, g, b] = ok ? LOAM_GHOST : LOAM_NONE;
+    const list = loamCells(w, id);
+    ghost.clear();
+    for (const c of list) ghost.add(c);
+    for (const c of list) {
+      const rim = !ghost.has(c - 1) || !ghost.has(c + 1) || !ghost.has(c - GRID_W) || !ghost.has(c + GRID_W);
+      const a = (rim ? 255 : 130) * (aiming ? 1 : 0.5);
+      this.batch.pushWorld(dot, (c % GRID_W) + 0.5, (c >> 10) + 0.5, 1, 1, r, g, b, a);
+    }
+  }
+
   /** A pump's two hoses, hanging slack from it, with a pulse running along while something flows. */
   private drawHoses(w: World, pump: number, where: (id: number) => [number, number], view: FrameView): void {
     const [px, py] = where(pump);
@@ -713,6 +739,7 @@ export class Renderer {
 
 
     for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.PUMP) this.drawHoses(w, i, lerpPos, view);
+    this.drawLoam(w, view);
     this.particles.draw(this.batch);
     this.batch.flush(camX, camY, this.camera.viewW, this.camera.viewH);
     this.post.end(this.canvas.width, this.canvas.height);

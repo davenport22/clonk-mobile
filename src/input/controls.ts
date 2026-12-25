@@ -93,7 +93,9 @@ export class Controls {
   private actionIds = new Set<number>();
   private activeTouches = 0;
   private tacticalOn = false;
-  private lastTwoFinger = 0;
+  /** When a first finger went down that could start a two-finger tap, and whether a second made it one. */
+  private pairFrom = 0;
+  private pair = false;
   private keys = new Set<string>();
   private mouseDown = false;
   private detach: Array<() => void> = [];
@@ -239,14 +241,14 @@ export class Controls {
 
     this.setMode(false);
     ev.preventDefault();
+    // Two fingers put down together are a tap for the overview. One thumb on a
+    // button or already steering is play, however close the other one follows.
+    const now = performance.now();
     this.activeTouches++;
-    if (this.activeTouches >= 2) {
-      const now = performance.now();
-      if (now - this.lastTwoFinger > 400) {
-        this.lastTwoFinger = now;
-        this.tacticalOn = !this.tacticalOn;
-        this.onTactical(this.tacticalOn);
-      }
+    if (this.activeTouches === 1) this.pairFrom = this.isAction(ev) || this.isTool(ev) ? 0 : now;
+    else {
+      this.pair = this.activeTouches === 2 && now - this.pairFrom < 160 && !this.isAction(ev) && !this.isTool(ev);
+      this.pairFrom = this.pair ? now : 0;
     }
 
     if (this.isAction(ev)) {
@@ -301,6 +303,7 @@ export class Controls {
       return;
     }
 
+    if (this.pair && this.stickId === ev.pointerId && Math.hypot(ev.clientX - this.stickOx, ev.clientY - this.stickOy) > 14) this.pair = false;
     if (ev.pointerId === this.pressId && Math.hypot(ev.clientX - this.pressX, ev.clientY - this.pressY) > 14) {
       this.pressId = -1;
       clearTimeout(this.pressTimer);
@@ -343,6 +346,13 @@ export class Controls {
       return;
     }
     this.activeTouches = Math.max(0, this.activeTouches - 1);
+    if (this.pair) {
+      this.pair = false;
+      if (performance.now() - this.pairFrom < 350) {
+        this.tacticalOn = !this.tacticalOn;
+        this.onTactical(this.tacticalOn);
+      }
+    }
     if (ev.pointerId === this.pressId) {
       this.pressId = -1;
       clearTimeout(this.pressTimer);

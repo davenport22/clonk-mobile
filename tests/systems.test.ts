@@ -122,6 +122,7 @@ describe('loam', () => {
     addStock(world, 0, CHUNK_KIND.LOAM, 1);
     world.ents.facing[id] = 1;
     run(world, 2, input({ sel: TOOL.LOAM, buttons: BTN.ACTION }));
+    run(world, 1, input({ sel: TOOL.LOAM }));
 
     let bridge = 0;
     for (let y = cy; y < cy + 20; y++) {
@@ -136,6 +137,7 @@ describe('loam', () => {
     expect(world.stock[CHUNK_KIND.LOAM]).toBe(0);
     const before = world.mat.reduce((a, v) => a + (v === MAT.LOAM ? 1 : 0), 0);
     run(world, 2, input({ sel: TOOL.LOAM, buttons: BTN.ACTION }));
+    run(world, 1, input({ sel: TOOL.LOAM }));
     const after = world.mat.reduce((a, v) => a + (v === MAT.LOAM ? 1 : 0), 0);
     expect(after).toBe(before);
   });

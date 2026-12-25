@@ -30,6 +30,7 @@ import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
 import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
 import { HOSE_ACT, hoseOffer } from '../sim/hose';
+import { TOOL } from '../sim/input';
 import { HAZARD } from '../sim/hazard';
 import { SCENARIOS, goalsMet } from '../sim/scenario';
 import {
@@ -492,6 +493,7 @@ export class Game {
         localPlayer: this.opts.you,
         predictX: this.predicted.x,
         predictY: this.predicted.y,
+        loam: local.sel === TOOL.LOAM,
         usePredicted: this.predicted.valid,
         alpha: this.lockstep.alpha,
         aimX: this.aimWorldX,
