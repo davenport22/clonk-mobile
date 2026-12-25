@@ -28,13 +28,13 @@ import {
 import { stateHash } from '../sim/hash';
 import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
-import { FORGE, upgraded, GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
+import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
 import { HAZARD } from '../sim/hazard';
 import { SCENARIOS, goalsMet } from '../sim/scenario';
 import {
   BUILDINGS, BUILDING_NAMES, BUY, CONSUMERS, SELL, costOf, countOf, demandOf, openSite, powerOf, raining, supplyOf, wind,
 } from '../sim/settle';
-import { EF, EK, EV, atHome, deliveryPoint, type World } from '../sim/world';
+import { EF, EK, EV, atHome, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
 import type { GameOverlay, PanelState } from '../ui/gameui';
 import { ICONS } from '../ui/icons';
@@ -180,7 +180,7 @@ export class Game {
     this.overlay.onTake = (k) => this.controls.issue(CMD.TAKE, k);
     this.overlay.onCall = () => this.controls.issue(CMD.FOLLOW);
     const panelCmd: Record<string, number> = {
-      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, forge: CMD.FORGE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK,
+      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK,
     };
     this.overlay.onPanel = (act, k, n) => this.controls.issue(panelCmd[act], k, n);
     this.overlay.onWork = () => this.controls.issue(CMD.WORK);
@@ -213,7 +213,7 @@ export class Game {
       !this.controls.desktop
         ? 'Left thumb walks, push up to jump. Hold Dig and lean to dig or chop. Gold has to be blasted.'
         : this.controls.scheme === 'keys'
-          ? 'Arrows move. Select Dig and hold Space to dig or chop. Combine arrows to dig diagonally. Gold has to be blasted.'
+          ? 'Arrows walk and jump. Hold W A S D to dig on that way or chop. Space uses the tool in hand. Gold has to be blasted.'
           : 'A and D walk, W climbs. Hold the left button to dig or chop towards the cursor. Gold has to be blasted.',
       8000,
     );
@@ -276,7 +276,6 @@ export class Game {
   private togglePause(): void {
     if (this.resultShown || !this.running) return;
     this.paused = !this.paused;
-    this.controls.releaseAll();
     this.controls.paused = this.paused;
     if (!this.paused) {
       this.overlay.hideBanner();
@@ -465,7 +464,6 @@ export class Game {
           });
         }
       }
-      if (this.lockstep.sampledLocal) this.controls.consumed();
     }
 
     const localEnt = this.world.playerEnt[this.opts.you];
@@ -527,17 +525,7 @@ export class Game {
    * deterministic as a phone player's stick.
    */
   private updateAim(): void {
-    if (!this.controls.desktop) {
-      const { ax, ay } = this.controls.frame;
-      const id = this.world.playerEnt[this.opts.you];
-      this.showAim = id >= 0 && (ax !== 0 || ay !== 0);
-      if (this.showAim) {
-        this.aimWorldX = Fx.floor(this.world.ents.x[id]) + ax * 0.25;
-        this.aimWorldY = Fx.floor(this.world.ents.y[id]) + ay * 0.25;
-      }
-      return;
-    }
-    if (!this.controls.hasCursor) {
+    if (!this.controls.desktop || !this.controls.hasCursor) {
       this.aimWorldX = 0;
       this.aimWorldY = 0;
       this.showAim = false;
@@ -574,7 +562,7 @@ export class Game {
         this.sfx.dig(ev[i + 3]);
         if (!this.firstDigDone && !this.guide) {
           this.firstDigDone = true;
-          this.overlay.hint(this.controls.desktop ? 'Press Q at the base to store cargo.' : 'Tap Store at the base to unload.', 4500);
+          this.overlay.hint('Carry what you dig into your winding house to bank it.', 4500);
         }
       } else if (type === EV.DEPOSIT) {
         this.sfx.deposit();
@@ -641,11 +629,6 @@ export class Game {
       sell: SELL,
       buy: BUY,
       pack,
-      upgrades: FORGE.map(plan => ({
-        bit: plan.bit, name: plan.name, effect: plan.effect, cost: words(plan.cost),
-        owned: upgraded(w, team, plan.bit),
-        ready: countOf(w, team, EK.FOUNDRY) > 0, affordable: has(plan.cost),
-      })),
       gear: SHELF.map((g) => ({
         id: g,
         name: GEAR_NAMES[g],
@@ -661,7 +644,7 @@ export class Game {
       charge: w.charge[team],
       room: countOf(w, team, EK.BATTERY) * BATTERY_CHARGE,
       wind: wind(w),
-      buildings: [...BUILDINGS.slice(0, 6), EK.LORRY, ...BUILDINGS.slice(6)].map((k) => ({
+      buildings: [...BUILDINGS, EK.LORRY].map((k) => ({
         kind: k,
         name: BUILDING_NAMES[k],
         cost: words(k === EK.LORRY ? LORRY_COST : costOf(k)),
@@ -731,9 +714,6 @@ export class Game {
       );
       const me = w.playerEnt[this.opts.you];
       const pack = me >= 0 ? Array.from(w.pack.subarray(me * PACK, me * PACK + PACK)) : [0, 0, 0, 0];
-      const cargo = me >= 0 ? w.ents.carry[me] : -1;
-      this.overlay.setStorage(cargo >= 0 && w.ents.aux[cargo] !== 1 &&
-        deliveryPoint(w, team, Fx.floor(w.ents.x[me]), Fx.floor(w.ents.y[me])) >= 0);
       this.overlay.setPack(pack);
       if (this.overlay.panelOpen) this.overlay.setPanel(this.panelState(team, me, pack));
       const melee = w.mode === MODE.MELEE;

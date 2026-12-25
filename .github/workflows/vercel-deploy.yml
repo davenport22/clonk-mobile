@@ -1,3 +1,4 @@
+# Switched off: the game lives at undermine-game.pages.dev only. Runs by hand.
 name: Vercel deploy
 
 # Vercel's Hobby plan only auto-deploys commits authored by the project owner,
@@ -14,8 +15,6 @@ name: Vercel deploy
 # Without the secret the job logs a warning and skips.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

@@ -23,7 +23,6 @@ const RESYNC_BACKLOG = 900;
 
 export class Lockstep {
   readonly solo: boolean;
-  sampledLocal = false;
   waiting = false;
   buffered = 0;
   stalls = 0;
@@ -116,7 +115,6 @@ export class Lockstep {
     }
     // After a backgrounded tab, do not try to replay minutes of simulation.
     if (scheduled > 4) scheduled = 4;
-    this.sampledLocal = scheduled > 0;
 
     const out: InputFrame[][] = [];
 

@@ -424,20 +424,6 @@ export function zoomMap(w: World, map: Uint8Array, seed: number): void {
     }
   }
 
-  // Line generated acid seams with blastable, acid-resistant rock.
-  // Leave the mineral veins intact by replacing only the outer acid cells.
-  const rim: number[] = [];
-  for (let i = GRID_W; i < mat.length - GRID_W; i++) {
-    if (mat[i] !== MAT.ACID) continue;
-    for (let dy = -1; dy <= 1; dy++) {
-      if (mat[i + dy * GRID_W - 1] !== MAT.ACID || mat[i + dy * GRID_W] !== MAT.ACID || mat[i + dy * GRID_W + 1] !== MAT.ACID) {
-        rim.push(i);
-        break;
-      }
-    }
-  }
-  for (const i of rim) mat[i] = MAT.ROCK;
-
   // The floor, whatever the chunks did near it.
   for (let y = GRID_H - BEDROCK_ROWS; y < GRID_H; y++) {
     for (let x = 0; x < GRID_W; x++) mat[y * GRID_W + x] = MAT.GRANITE;

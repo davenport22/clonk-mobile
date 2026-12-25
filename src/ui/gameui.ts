@@ -28,18 +28,17 @@ const toolIcon = (i: number): string => {
 
 const BUILDING_ICON: Record<number, string> = {
   [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
-  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.LORRY]: 'lorry1', [EK.DEPOT]: 'depot', [EK.TOWER]: 'tower',
+  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.LORRY]: 'lorry1',
 };
 
 type Help = 'keys' | 'mouse' | 'touch';
 const K = (...k: string[]): string => k.map((x) => `<kbd>${x}</kbd>`).join('');
 const CREW_KEYS: Array<[string, string]> = [
   ['Pick a tool', `${K('1')} to ${K('6')}`],
-  ['Store at base, otherwise throw', K('Q')],
-  ['Throw even at base', K('Shift', 'Q')],
+  ['Throw what you carry', K('Q')],
   ['Build, Base', K('B', 'E')],
   ['In a window', `arrows, ${K('Enter')}`],
-  ['Ladder on solid ground', K('R')],
+  ['Ladder', `hold ${K('R')}`],
   ['Crew: call, work, stop', K('C', 'G', 'V')],
   ['Hire, next worker', K('H', 'X')],
   ['Zoom, overview', K('+', '−', 'Tab')],
@@ -49,9 +48,8 @@ const CREW_KEYS: Array<[string, string]> = [
 const HELP: Record<Help, Array<[string, string]>> = {
   keys: [
     ['Walk', K('←', '→')],
-    ['Dig diagonally', K('Space', '↓', '←') + ' or ' + K('Space', '↓', '→')],
     ['Jump, climb; climb down', K('↑', '↓')],
-    ['Aim shovel, hold Space to dig', K('W', 'A', 'S', 'D')],
+    ['Hold to dig on that way, or chop', K('W', 'A', 'S', 'D')],
     ['Use the tool in hand', K('Space')],
     ...CREW_KEYS,
   ],
@@ -64,12 +62,10 @@ const HELP: Record<Help, Array<[string, string]>> = {
   touch: [
     ['Walk', 'left thumb, anywhere on the left'],
     ['Jump, climb', 'push the thumb up'],
-    ['Dig or chop', 'hold Dig and drag to aim'],
+    ['Dig or chop', 'hold Dig, lean where to go'],
     ['Change tool', 'hold Tools, slide, let go'],
     ['Send crew to a spot', 'long press on the right'],
-    ['Throw / Store', 'tap Store at a base or depot'],
-    ['Ladder', 'tap once on solid ground'],
-    ['Overview', 'tap Map'],
+    ['Overview', 'tap with two fingers'],
   ],
 };
 
@@ -81,7 +77,6 @@ export interface PanelState {
   sell: number[];
   buy: number[];
   pack: number[];
-  upgrades: Array<{ bit: number; name: string; effect: string; cost: string; owned: boolean; ready: boolean; affordable: boolean }>;
   gear: Array<{ id: number; name: string; have: number; queued: number; cost: string; ok: boolean; why: string }>;
   power: Array<{ kind: number; name: string; n: number; on: boolean }>;
   made: number;
@@ -198,9 +193,6 @@ export class GameOverlay {
         <div id="stick"><div id="knob"></div></div>
         <div class="btn" id="btnA"></div>
         <div class="btn" id="btnB">${ICONS.work}<span>Tools</span></div>
-        <div class="btn" role="button" id="jump">Jump</div>
-        <div class="btn" role="button" id="throw">Throw</div>
-        <div class="btn" role="button" id="mapView">Map</div>
         <div id="radial"></div>
       </div>
       <div id="point" aria-hidden="true"></div>
@@ -522,18 +514,7 @@ export class GameOverlay {
     }
   }
 
-  canStore = false;
-  setStorage(near: boolean): void {
-    if (this.canStore === near) return;
-    this.canStore = near;
-    const button = this.root.querySelector<HTMLElement>('#throw')!;
-    const label = near ? 'Store' : 'Throw';
-    if (button.textContent !== label) {
-      button.textContent = label;
-      button.classList.toggle('store', near);
-    }
-  }
-
+  /** The four places of the pack, always in view beside the health bar. */
   setPack(pack: number[]): void {
     const sig = pack.join();
     if (sig === this.packSig) return;
@@ -549,10 +530,7 @@ export class GameOverlay {
   setPanel(p: PanelState): void {
     this.lastPanel = p;
     if (!this.panelOpen) return;
-    // Changing power and trade values must not replace buttons under a finger.
-    const sig = this.panel === 'build'
-      ? JSON.stringify([p.buildNote, p.buildings])
-      : JSON.stringify(p) + this.panel + this.tab;
+    const sig = JSON.stringify(p) + this.panel + this.tab;
     if (sig === this.marketSig) return;
     this.marketSig = sig;
     const btn = (act: string, k: number, label: string, ok = true, n = 1): string =>
@@ -582,10 +560,6 @@ export class GameOverlay {
       body = p.gear
         .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.why || g.cost}</small></span><b>${g.queued ? `${g.queued} on the bench` : ''}</b>${btn('make', g.id, 'Make', g.ok)}</div>`)
         .join('');
-      body += '<div class="note">Crew upgrades · requires a foundry</div>' + p.upgrades.map(u =>
-        `<div class="mr b">${ICONS.hammer}<span>${u.name}<small>${u.effect} · ${u.cost}</small></span>` +
-        btn('forge', u.bit, u.owned ? 'Equipped' : 'Forge', !u.owned && u.ready && u.affordable) + '</div>'
-      ).join('');
     } else if (this.tab === 2) {
       CHUNK_NAMES.forEach((name, k) => {
         if (p.sell[k] === 0) return;

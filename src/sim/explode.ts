@@ -9,7 +9,6 @@ import {
 } from '../data/config';
 import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND_COUNT, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
 import { at, ignite, markCell, roll, setCell } from './grid';
-import { UPGRADE, upgraded } from './gear';
 import { SIZE } from './settle';
 import { EK, EV, despawn, pushEvent, type World } from './world';
 
@@ -181,9 +180,6 @@ export function wreck(w: World, id: number): void {
 export function hurt(w: World, id: number, amount: number, byTeam: number): void {
   const e = w.ents;
   if (e.kind[id] !== EK.CLONK || amount <= 0) return;
-  if (byTeam < w.teamCount && upgraded(w, e.team[id], UPGRADE.ARMOR)) {
-    amount = Math.max(1, amount - (amount >> 2));
-  }
   e.hp[id] -= amount;
   pushEvent(w, EV.HURT, Fx.floor(e.x[id]), Fx.floor(e.y[id]), amount, e.team[id]);
   if (e.hp[id] > 0) return;

@@ -7,7 +7,7 @@ import { TOOL, type InputFrame } from './input';
 import { blastAt, botWorkerInput, charge, mindRoof, takeCover } from './bot';
 import { navigate } from './nav';
 import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
-import { equip, forge, make, stow } from './gear';
+import { equip, make, stow } from './gear';
 import { placeLorry } from './build';
 import { EF, EK, EV, pushEvent, spawn, type World } from './world';
 
@@ -66,7 +66,6 @@ export const CMD = {
   EQUIP: 13,
   STOW: 14,
   SWITCH: 15,
-  FORGE: 16,
 };
 
 /** Fills out with the player's workers, lowest entity id first, and returns how many. */
@@ -132,10 +131,6 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     if (!BUILDINGS.includes(f.cx) || !placeSite(w, lead, f.cx)) return;
     // Whoever has nothing to do takes it as theirs.
     for (const id of scratch) if (id !== lead && e.order[id] === ORDER.IDLE) e.order[id] = ORDER.WORK;
-    return;
-  }
-  if (f.cmd === CMD.FORGE) {
-    forge(w, w.playerTeam[p], f.cx);
     return;
   }
   if (f.cmd === CMD.MAKE) {

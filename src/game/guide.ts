@@ -54,7 +54,7 @@ const SAY: Array<Record<Hands, string>> = [
   },
   {
     touch: 'Hold Dig and lean towards the trunk',
-    keys: 'Face the trunk and hold Space with Dig selected',
+    keys: 'Fell it: stand beside the trunk, hold A or D',
     mouse: 'Fell it: hold the left button towards the trunk',
   },
   {
@@ -68,8 +68,8 @@ const SAY: Array<Record<Hands, string>> = [
     mouse: 'Gold needs a charge. At home, press E and take one along',
   },
   {
-    touch: 'Dig down to the gold: drag Dig down and hold',
-    keys: 'Hold Space and ↓ to dig down to the gold',
+    touch: 'Dig down to the gold: hold Dig and lean down',
+    keys: 'Dig down to the gold: hold S to dig down, A or D sideways',
     mouse: 'Dig down to the gold: hold the left button towards it',
   },
   {
@@ -124,11 +124,6 @@ export class Guide {
     const cx = Fx.floor(e.x[id]);
     const cy = Fx.floor(e.y[id]);
     const carry = e.carry[id] >= 0 ? e.item[e.carry[id]] : -1;
-    if (carry >= 0 && atHome(w, team, cx, cy) && e.aux[e.carry[id]] !== 1) {
-      if (carry === CHUNK_KIND.GOLD) this.step = STEPS.GOLD;
-      else if (carry === CHUNK_KIND.WOOD && this.step < STEPS.HOME) this.step = STEPS.HOME;
-      return { say: hands === 'touch' ? 'Tap Store to unload here' : 'Press Q to unload here', step: this.step, of: STEPS.DONE, at: null };
-    }
     const log = nearestItem(w, CHUNK_KIND.WOOD, cx, cy);
     const nugget = nearestItem(w, CHUNK_KIND.GOLD, cx, cy);
     const far = (x: number, y: number): number => Math.abs(x - cx) + Math.abs(y - cy);

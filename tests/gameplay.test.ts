@@ -98,9 +98,6 @@ describe('the core loop', () => {
     spawnChunk(world, Fx.floor(world.ents.x[id]), Fx.floor(world.ents.y[id]), CHUNK_KIND.GOLD);
     expect(world.gold[0]).toBe(0);
     run(world, 5);
-    expect(world.gold[0]).toBe(0);
-    expect(world.ents.carry[id]).toBeGreaterThanOrEqual(0);
-    run(world, 1, input({ buttons: BTN.STORE }));
     expect(world.gold[0]).toBe(1);
     expect(world.ents.carry[id]).toBe(-1);
   });
@@ -112,11 +109,9 @@ describe('the core loop', () => {
     const y = Fx.floor(world.ents.y[id]);
     spawnChunk(world, x, y, CHUNK_KIND.GOLD);
     run(world, 4);
-    run(world, 1, input({ buttons: BTN.STORE }));
     expect(world.phase).toBe(0);
     spawnChunk(world, x, y, CHUNK_KIND.GOLD);
     run(world, 4);
-    run(world, 1, input({ buttons: BTN.STORE }));
     expect(world.phase).toBe(1);
     expect(world.winner).toBe(0);
   });

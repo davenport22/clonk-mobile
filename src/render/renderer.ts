@@ -48,7 +48,7 @@ const FIRE = [0xff, 0xa8, 0x3c];
 const EMBER = [0xff, 0xe4, 0x8a];
 const BOLT_RGB = [0xe6, 0xf0, 0xff];
 /** Buildings that are one sprite standing on its floor. */
-const PLAIN: Record<number, string> = { [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery", [EK.DEPOT]: "depot", [EK.TOWER]: "tower" };
+const PLAIN: Record<number, string> = { [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery" };
 const STEAM = [0xe8, 0xec, 0xf0];
 const ACID_FUME = [0xb6, 0xe8, 0x6a];
 const BLOOD = [0xc8, 0x3c, 0x34];
@@ -467,13 +467,10 @@ export class Renderer {
     const pick = (first: number, n: number, turn: number): number => first + Math.floor((turn - Math.floor(turn)) * n);
     const t = this.time + id * 0.37;
     if ((flags & EF.IN_WATER) !== 0) return pick(WF.SWIM, WN.SWIM, t * 1.3);
-    if ((flags & EF.CHOPPING) !== 0) return pick(WF.CHOP, WN.CHOP, w.tick / 16 + 0.25);
     if ((flags & EF.DIGGING) !== 0) return pick(WF.DIG, WN.DIG, t * 2.1);
     if ((flags & EF.CLIMBING) !== 0) return pick(WF.CLIMB, WN.CLIMB, y / 9);
     if ((flags & EF.IN_LIFT) !== 0) return pick(WF.IDLE, WN.IDLE, t * 0.4);
     if ((flags & EF.GROUNDED) === 0) return e.vy[id] < 0 ? WF.JUMP : WF.FALL;
-    if (e.carry[id] >= 0) return Fx.abs(e.vx[id]) > 8192
-      ? pick(WF.CARRY, WN.CARRY, x * (e.facing[id] < 0 ? -1 : 1) / 13) : WF.HOLD;
     if (Fx.abs(e.vx[id]) > 8192) return pick(WF.WALK, WN.WALK, (x * (e.facing[id] < 0 ? -1 : 1)) / 13);
     return pick(WF.IDLE, WN.IDLE, t * 0.4);
   }
@@ -581,14 +578,7 @@ export class Renderer {
         } else if (PLAIN[kind]) {
           // A pump nods while it runs.
           const nod = kind === EK.PUMP && powered(w, i) ? Math.sin(this.time * 7) * 0.5 : 0;
-          this.batch.named(PLAIN[kind], x, y - 1 + nod, kind === EK.TOWER && e.facing[i] < 0 ? -1 : 1);
-          if (kind === EK.TOWER && e.timer[i] > 39) {
-            for (let j = 0; j < 32; j++) {
-              const t = j / 32;
-              this.batch.pushWorld(this.batch.atlas.sprites.particle, x + (e.aux[i] - x) * t,
-                y - 7 + (e.aux2[i] - y + 7) * t, 2, 1, 255, 215, 103);
-            }
-          }
+          this.batch.named(PLAIN[kind], x, y - 1 + nod, 1);
         } else if (kind === EK.TURBINE) {
           this.batch.named("turbine", x, y - 1, 1);
           const f = Math.floor(this.time * (2 + wind(w) * 0.16) + i) % ROTOR_FRAMES;

@@ -34,8 +34,6 @@ export const EK = {
   BATTERY: 14,
   /** Something about to happen: aux is what, timer how long until. */
   HAZARD: 15,
-  DEPOT: 16,
-  TOWER: 17,
 } as const;
 
 export const EF = {
@@ -47,7 +45,6 @@ export const EF = {
   IN_LIFT: 32,
   /** A chunk in flight from a throw; its thrower is in aux2, plus one. */
   THROWN: 64,
-  CHOPPING: 128,
 };
 
 /** Render-side effect events. Deterministically produced, drained every tick. */
@@ -361,17 +358,6 @@ export function atHome(w: World, team: number, x: number, y: number): boolean {
   const hw = HUT_W >> 1;
   const hh = HUT_H >> 1;
   return dx >= -hw && dx <= hw && dy >= -hh - 4 && dy <= hh + 6;
-}
-
-/** Depots accept goods, but hiring, packing and taking supplies still need the base. */
-export function deliveryPoint(w: World, team: number, x: number, y: number): number {
-  if (atHome(w, team, x, y)) return w.teamFlag[team];
-  const e = w.ents;
-  for (let i = 0; i < w.entCount; i++) {
-    if (e.kind[i] !== EK.DEPOT || e.team[i] !== team) continue;
-    if (Math.abs(x - (e.x[i] >> 16)) <= 9 && Math.abs(y - (e.y[i] >> 16)) <= 8) return i;
-  }
-  return -1;
 }
 
 export function addStock(w: World, team: number, kind: number, n: number): void {
