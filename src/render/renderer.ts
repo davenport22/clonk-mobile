@@ -8,7 +8,8 @@ import {
   MAX_ENTITIES,
   MODE,
 } from "../data/config";
-import { LIQUID, MAT, PALETTE } from "../data/materials";
+import { LIQUID, SOLID, MAT, PALETTE } from "../data/materials";
+import { catapultAt, shotOf, wound } from "../sim/catapult";
 import { boatUnder } from "../sim/boat";
 import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
@@ -33,6 +34,8 @@ import { MAX_LIGHTS, TerrainRenderer, type Light } from "./terrain";
 export interface FrameView {
   /** Whether the local player has loam in hand. */
   loam: boolean;
+  /** Where the local player leans with something a catapult could fling, or null. */
+  arc: [number, number] | null;
   /** Entity id of the clonk the camera follows, or -1. */
   localEnt: number;
   /** The local player's slot, for drawing their crew's orders. */
@@ -562,6 +565,27 @@ export class Renderer {
     }
   }
 
+  /** The way a shot would take, for whoever stands at a wound catapult. */
+  private drawArc(w: World, view: FrameView): void {
+    const id = view.localEnt;
+    if (!view.arc || id < 0 || w.ents.kind[id] !== EK.CLONK) return;
+    const engine = catapultAt(w, id);
+    if (engine < 0 || !wound(w, engine)) return;
+    const [dx, dy] = view.arc.map((d) => (Math.abs(d) < 24 ? 0 : Math.sign(d)));
+    const p = this.batch.atlas.sprites.particle;
+    let [x, y, vx, vy] = shotOf(w, engine, dx || w.ents.facing[id], dy).map((v) => v / 65536);
+    for (let t = 1; t < 150; t++) {
+      vy = Math.min(vy + 0.22, 6);
+      vx *= 0.94;
+      x += vx;
+      y += vy;
+      if (x < 0 || x >= GRID_W || y >= GRID_H) return;
+      const hit = y > 0 && SOLID[w.mat[Math.floor(y) * GRID_W + Math.floor(x)]] === 1;
+      if (hit || t % 3 === 0) this.batch.pushWorld(p, x, y, hit ? 7 : 3, hit ? 7 : 3, 255, 236, 170, hit ? 255 : 210);
+      if (hit) return;
+    }
+  }
+
   /** Lava on its way down from the fire mountain, trailing sparks. */
   private drawBombs(w: World): void {
     const e = w.ents;
@@ -817,6 +841,8 @@ export class Renderer {
         } else if (kind === EK.LORRY) {
           const loaded = lorryLoad(w, i) > 0 ? 1 : 0;
           this.batch.named(`lorry${loaded}`, x, y - 1, e.facing[i] < 0 ? -1 : 1);
+        } else if (kind === EK.CATAPULT) {
+          this.batch.named(`catapult${e.timer[i] > 24 ? 1 : 0}`, x, y - 3.5, e.facing[i] < 0 ? -1 : 1);
         } else if (kind === EK.BOAT) {
           this.batch.named('boat', x, y - 7.2 + Math.sin(this.time * 1.7 + i) * 0.25, e.facing[i] < 0 ? -1 : 1);
         } else if (kind === EK.ITEM) {
@@ -879,6 +905,7 @@ export class Renderer {
     this.drawLines(w);
     for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.PUMP) this.drawHoses(w, i, lerpPos, view);
     this.drawLoam(w, view);
+    this.drawArc(w, view);
     this.particles.draw(this.batch);
     this.batch.flush(camX, camY, this.camera.viewW, this.camera.viewH);
     this.post.end(this.canvas.width, this.canvas.height);

@@ -116,7 +116,7 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
       continue;
     }
 
-    if (kind === EK.BOAT && dist <= r + 4) {
+    if ((kind === EK.BOAT || kind === EK.CATAPULT) && dist <= r + 4) {
       pushEvent(w, EV.WRECK, ex, ey, kind, team);
       despawn(w, i);
       continue;

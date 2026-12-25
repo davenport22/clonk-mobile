@@ -296,6 +296,11 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
 #portrait { position: relative; width: 44px; height: 44px; border-radius: 10px; background: #a9d3f2; border: 2px solid var(--oak-line); overflow: hidden; flex: none; }
 #portrait { cursor: pointer; pointer-events: auto; }
 #portrait .rank { position: absolute; right: 0; bottom: 0; min-width: 17px; padding: 0 3px; border-radius: 7px 0 0 0; background: var(--oak); color: var(--cream); font-size: 13px; font-weight: 700; line-height: 17px; text-align: center; }
+.crewchip .rank { position: absolute; left: 0; top: 0; min-width: 16px; padding: 0 3px; border-radius: 0 0 7px 0; background: var(--oak); color: var(--cream); font-size: 12px; font-weight: 700; line-height: 16px; text-align: center; }
+.crewchip .rank.ripe { background: var(--lamp); color: var(--ink); }
+.who { display: flex; gap: 5px; margin-bottom: 8px; overflow-x: auto; }
+.who .mb { flex: 1 0 auto; }
+.who .mb i { font-style: normal; font-size: 12px; font-weight: 700; margin-left: 6px; min-width: 18px; line-height: 18px; border-radius: 9px; text-align: center; display: inline-block; background: var(--oak); color: var(--cream); }
 /* A skill to choose: lit until it is chosen. */
 #portrait.ripe { border-color: var(--lamp); box-shadow: 0 0 0 3px var(--lamp); }
 #portrait.ripe .rank { background: var(--lamp); color: var(--ink); }
@@ -500,6 +505,13 @@ body:not(.using-mouse) #keys { bottom: auto; top: 50%; right: auto; left: 50%; t
   #vitals { padding: 4px 6px; gap: 6px; }
   #bars { width: 60px; }
   #slot, #pack span { width: 30px; height: 30px; }
+}
+
+/* With a crew in a narrow window the words go under the icons, or the row would run under the pause button. */
+@media (max-width: 1080px) {
+  body.using-mouse #crew:not(.alone) .crewbtn { flex-direction: column; justify-content: center; gap: 0; min-width: 48px; height: 46px; padding: 0 4px; font-size: 12px; line-height: 1.1; }
+  body.using-mouse #crew:not(.alone) .crewbtn .i { width: 22px; height: 22px; }
+  body.using-mouse #crew:not(.alone) .crewbtn kbd { display: none; }
 }
 
 /* A crew on a phone: the buttons stack icon over word, so all of them fit. */

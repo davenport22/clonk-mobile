@@ -86,6 +86,7 @@ export function placeFoundry(w: World, clonk: number): boolean {
   const id = spawn(w, EK.FOUNDRY);
   if (id < 0) return false;
   e.team[id] = team;
+  e.facing[id] = e.facing[clonk];
   e.x[id] = Fx.of(cx);
   e.y[id] = Fx.of((y0 + y1) >> 1);
   e.timer[id] = 0;
@@ -138,10 +139,11 @@ export function placeElevator(w: World, clonk: number): boolean {
  * lorry that ends up somewhere awkward can simply be pushed out of it, which
  * is a better failure than a refusal the player has to decode.
  */
-export function placeLorry(w: World, clonk: number): boolean {
+/** Puts a new lorry, or something else on wheels, down in front of a worker. */
+export function placeLorry(w: World, clonk: number, kind: number = EK.LORRY, cost: Cost[] = LORRY_COST): boolean {
   const e = w.ents;
   const team = e.team[clonk];
-  if (!canAfford(w, team, LORRY_COST)) {
+  if (!canAfford(w, team, cost)) {
     pushEvent(w, EV.DENY, Fx.floor(e.x[clonk]), Fx.floor(e.y[clonk]), 0, 0);
     return false;
   }
@@ -152,13 +154,13 @@ export function placeLorry(w: World, clonk: number): boolean {
     return false;
   }
 
-  payCost(w, team, LORRY_COST);
-  const id = spawn(w, EK.LORRY);
+  payCost(w, team, cost);
+  const id = spawn(w, kind);
   if (id < 0) return false;
   e.team[id] = team;
   e.x[id] = Fx.of(cx);
   e.y[id] = Fx.of(cy);
-  pushEvent(w, EV.BUILD, cx, cy, EK.LORRY, team);
+  pushEvent(w, EV.BUILD, cx, cy, kind, team);
   return true;
 }
 

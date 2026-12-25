@@ -10,6 +10,7 @@ import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
 import { equip, make, stow } from './gear';
 import { useHose } from './hose';
 import { learn } from './skill';
+import { WHEELED } from './catapult';
 import { placeBoat } from './boat';
 import { placeLorry } from './build';
 import { EF, EK, EV, pushEvent, spawn, type World } from './world';
@@ -131,8 +132,8 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
   }
   if (f.cmd === CMD.MARK) {
     if (lead < 0) return;
-    if (f.cx === EK.LORRY) {
-      placeLorry(w, lead);
+    if (WHEELED[f.cx] !== undefined) {
+      placeLorry(w, lead, f.cx, WHEELED[f.cx]);
       return;
     }
     if (f.cx === EK.BOAT) {
@@ -165,7 +166,9 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     return;
   }
   if (f.cmd === CMD.LEARN) {
-    learn(w, lead, f.cx);
+    // For whoever is steered, or for the one of the crew it names.
+    const who = f.cy > 0 ? f.cy - 1 : lead;
+    if (who >= 0 && who < w.entCount && e.kind[who] === EK.CLONK && e.player[who] === p) learn(w, who, f.cx);
     return;
   }
   if (f.cmd === CMD.HIRE) {

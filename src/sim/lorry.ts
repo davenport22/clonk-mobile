@@ -183,14 +183,17 @@ export function load(w: World, id: number, kind: number): boolean {
 
 /** The lorry a clonk is touching, or -1. */
 export function lorryAt(w: World, px: number, py: number, hw: number, hh: number): number {
+  return touching(w, EK.LORRY, px, py, LORRY_HW + hw + 2, LORRY_HH + hh + 2);
+}
+
+/** The first thing of a kind whose middle is within reach of a point, or -1. */
+export function touching(w: World, kind: number, px: number, py: number, rx: number, ry: number): number {
   const e = w.ents;
   for (let i = 0; i < w.entCount; i++) {
-    if (e.kind[i] !== EK.LORRY) continue;
+    if (e.kind[i] !== kind) continue;
     const dx = Fx.floor(e.x[i]) - px;
     const dy = Fx.floor(e.y[i]) - py;
-    if (dx > LORRY_HW + hw + 2 || dx < -LORRY_HW - hw - 2) continue;
-    if (dy > LORRY_HH + hh + 2 || dy < -LORRY_HH - hh - 2) continue;
-    return i;
+    if (dx <= rx && dx >= -rx && dy <= ry && dy >= -ry) return i;
   }
   return -1;
 }

@@ -12,6 +12,7 @@ import {
 import { CHUNK_KIND, SOLID } from '../data/materials';
 import { botInput, botTrade, botWorkerInput } from './bot';
 import { addWorker, applyCommand } from './crew';
+import { stepCatapult } from './catapult';
 import { stepBoat } from './boat';
 import { HH, resetClonk, stepClonk, stepItem } from './clonk';
 import { explode } from './explode';
@@ -138,6 +139,7 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
       else if (e.kind[i] === EK.FOUNDRY) stepFoundry(w, i);
       else if (e.kind[i] === EK.DYNAMITE) stepDynamite(w, i);
       else if (e.kind[i] === EK.LORRY) stepLorry(w, i);
+      else if (e.kind[i] === EK.CATAPULT) stepCatapult(w, i);
       else if (e.kind[i] === EK.BOAT) stepBoat(w, i);
       else if (e.kind[i] === EK.TREE) stepTree(w, i);
       else if (e.kind[i] === EK.SAPLING) stepSapling(w, i);
