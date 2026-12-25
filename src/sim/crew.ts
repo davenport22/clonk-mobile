@@ -8,6 +8,7 @@ import { blastAt, botWorkerInput, charge, mindRoof, takeCover } from './bot';
 import { navigate } from './nav';
 import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
 import { equip, make, stow } from './gear';
+import { useHose } from './hose';
 import { placeLorry } from './build';
 import { EF, EK, EV, pushEvent, spawn, type World } from './world';
 
@@ -66,6 +67,8 @@ export const CMD = {
   EQUIP: 13,
   STOW: 14,
   SWITCH: 15,
+  /** Take, lay or hang up a pump's hose, whichever fits where the steered worker stands. */
+  HOSE: 16,
 };
 
 /** Fills out with the player's workers, lowest entity id first, and returns how many. */
@@ -147,6 +150,10 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
   }
   if (f.cmd === CMD.SWITCH) {
     if (CONSUMERS.includes(f.cx)) w.off[w.playerTeam[p]] ^= 1 << f.cx;
+    return;
+  }
+  if (f.cmd === CMD.HOSE) {
+    if (lead >= 0) useHose(w, lead);
     return;
   }
   if (f.cmd === CMD.HIRE) {

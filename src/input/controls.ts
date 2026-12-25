@@ -443,6 +443,7 @@ export class Controls {
       if (k === 'h') this.ui.onHire();
       if (k === 'x') this.issue(CMD.NEXT);
       if (k === 'c') this.issue(CMD.FOLLOW);
+      if (k === 'n') this.issue(CMD.HOSE);
       if (k === 'g') this.issue(CMD.WORK);
       if (k === 'v') this.issue(CMD.STOP);
       if (k === '+' || k === '=') this.onZoom(-1);

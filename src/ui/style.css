@@ -253,6 +253,8 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
 .crewbtn:active, .mb:active, .tool:active, .crewchip:active { transform: scale(0.95); }
 .crewbtn.on { background: var(--lamp); color: var(--ink); }
 .crewbtn.no { opacity: 0.55; }
+#hose[hidden] { display: none; }
+#hose b { font-weight: inherit; }
 #crew.alone #crewCall, #crew.alone #crewWork { display: none; }
 
 #town {

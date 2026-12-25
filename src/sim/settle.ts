@@ -4,6 +4,7 @@ import {
   PUMP_H, PUMP_W,  TURBINE_H, TURBINE_W,
 } from '../data/config';
 import { CHUNK_KIND, CHUNK_KIND_COUNT, DIGGABLE, LIQUID, MAT, SOLID } from '../data/materials';
+import { hosed, pumpThrough, stepHose } from './hose';
 import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, PUMP_COST, TURBINE_COST, type Cost } from './costs';
 import { GEAR, hasGear, stepBench } from './gear';
 import { at, setCell } from './grid';
@@ -327,12 +328,25 @@ function stepPower(w: World, team: number): void {
   w.charge[team] = Fx.clamp(w.charge[team] + net, 0, room);
 }
 
-/** A running pump lifts water out of everything open below and around it. */
+/**
+ * A running pump lifts water out of everything open below and around it. With
+ * no hose on it the water is sprayed off, slowly and to nobody's use; with one,
+ * it goes where the hose leads (hose.ts).
+ */
 export function stepPump(w: World, id: number): void {
+  stepHose(w, id);
   if (!powered(w, id)) return;
   const e = w.ents;
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
+  if (hosed(w, id)) {
+    pumpThrough(w, id, (k) => {
+      const x = cx + (hash2(w.tick, k * 2 + 1, id) % 181) - 90;
+      const y = cy + (hash2(w.tick, k * 2 + 2, id) % 170);
+      return x > 0 && x < GRID_W && y > 0 && y < GRID_H ? y * GRID_W + x : -1;
+    });
+    return;
+  }
   for (let k = 0; k < 40; k++) {
     const x = cx + (hash2(w.tick, k * 2 + 1, id) % 181) - 90;
     const y = cy + (hash2(w.tick, k * 2 + 2, id) % 170);
