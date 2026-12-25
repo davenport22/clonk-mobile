@@ -51,12 +51,12 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | Input | Does |
 |---|---|
 | Arrows | Walk, jump, climb up and down, swim |
-| `W` `A` `S` `D` | Hold to dig on that way: the worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked. Two together dig at a slant |
+| `D` | Hold to dig, and steer with the arrows: down, sideways, up, or two together for a slant. The worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked |
 | Space | Use the tool in hand |
 | `1`-`6` | Pick a tool |
 | `Q` | Throw what you are carrying |
 | `B` / `E` | Build / base. Arrows choose, Enter presses, numbers are shortcuts, `Esc` closes |
-| `R` | Hold to put up a ladder |
+| `R` | Hold to put up a ladder. One wood from the base for every 16 cells |
 | `C` `G` `V` | Crew: come here, work, stop |
 | `H` / `X` | Hire / steer the next worker |
 | `+`/`-`, `Tab` | Zoom, overview |

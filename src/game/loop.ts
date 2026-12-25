@@ -98,6 +98,7 @@ function denyReason(code: number): string {
   if (code === 1) return 'No room here';
   if (code === 2) return 'Needs solid ground';
   if (code === 7) return 'The hose reaches no further';
+  if (code === 8) return 'A ladder takes wood: 1 for every stretch. Chop a tree';
   return 'Shaft is blocked';
 }
 
@@ -226,7 +227,7 @@ export class Game {
       !this.controls.desktop
         ? 'Left thumb walks, push up to jump. Hold Dig and lean to dig or chop. Gold has to be blasted.'
         : this.controls.scheme === 'keys'
-          ? 'Arrows walk and jump. Hold W A S D to dig on that way or chop. Space uses the tool in hand. Gold has to be blasted.'
+          ? 'Arrows walk and jump. Hold D and steer with the arrows to dig or chop. Space uses the tool in hand. Gold has to be blasted.'
           : 'A and D walk, W climbs. Hold the left button to dig or chop towards the cursor. Gold has to be blasted.',
       8000,
     );
@@ -539,6 +540,8 @@ export class Game {
    * deterministic as a phone player's stick.
    */
   private updateAim(): void {
+    const me = this.world.playerEnt[this.opts.you];
+    if (me >= 0) this.controls.facing = this.world.ents.facing[me] < 0 ? -1 : 1;
     if (!this.controls.desktop || !this.controls.hasCursor) {
       this.aimWorldX = 0;
       this.aimWorldY = 0;

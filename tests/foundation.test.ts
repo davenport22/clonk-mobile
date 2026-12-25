@@ -32,15 +32,33 @@ describe('getting about', () => {
     expect(Fx.floor(w.ents.y[id])).toBeLessThan(s.y);
   });
 
-  it('climbs a ladder it puts up in the open, and hangs on', () => {
+  it('climbs a ladder it puts up in the open, slowly and for wood, and hangs on', () => {
     const w = solo(3);
     const id = w.playerEnt[0];
     const s = moveToSite(w, id);
-    run(w, 60, { dy: -64, buttons: BTN.LADDER });
+    w.stock[CHUNK_KIND.WOOD] = 10;
+    run(w, 150, { dy: -64, buttons: BTN.LADDER });
     const high = Fx.floor(w.ents.y[id]);
     expect(high).toBeLessThan(s.y - 38);
+    expect(w.stock[CHUNK_KIND.WOOD]).toBeLessThan(8);
+    expect(w.stock[CHUNK_KIND.WOOD]).toBeGreaterThan(3);
     run(w, 40);
     expect(Math.abs(Fx.floor(w.ents.y[id]) - high)).toBeLessThan(3);
+  });
+
+  it('gets no higher than its wood reaches', () => {
+    const climb = (wood: number): number => {
+      const w = solo(3);
+      const id = w.playerEnt[0];
+      const s = moveToSite(w, id);
+      w.stock[CHUNK_KIND.WOOD] = wood;
+      run(w, 300, { dy: -64, buttons: BTN.LADDER });
+      expect(w.stock[CHUNK_KIND.WOOD]).toBe(0);
+      return s.y - Fx.floor(w.ents.y[id]);
+    };
+    expect(climb(0)).toBeLessThan(24);
+    expect(climb(2)).toBeLessThan(56);
+    expect(climb(2)).toBeGreaterThan(25);
   });
 
   it('brings a chunk home from the floor of a cavern far below', () => {
