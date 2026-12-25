@@ -29,6 +29,7 @@ import { stateHash } from '../sim/hash';
 import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
 import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
+import { HOSE_ACT, hoseOffer } from '../sim/hose';
 import { HAZARD } from '../sim/hazard';
 import { SCENARIOS, goalsMet } from '../sim/scenario';
 import {
@@ -94,11 +95,20 @@ function denyReason(code: number): string {
   if (code === 0) return 'Not enough material. Chop wood, mine coal';
   if (code === 1) return 'No room here';
   if (code === 2) return 'Needs solid ground';
+  if (code === 7) return 'The hose reaches no further';
   return 'Shaft is blocked';
 }
 
 /** What runs out comes first; axe and hammer are in the pack from the start. */
 const SHELF = [GEAR.STICK, GEAR.KEG, GEAR.PROP, GEAR.RAIL, GEAR.AXE, GEAR.HAMMER];
+
+const END_NAMES = ['intake', 'drain'];
+/** What the hose button says, by what it would do. */
+function hoseWords(act: number, end: number): string {
+  if (act === HOSE_ACT.TAKE) return `Take ${END_NAMES[end]}`;
+  if (act === HOSE_ACT.LIFT) return `Lift ${END_NAMES[end]}`;
+  return act === HOSE_ACT.LAY ? `Lay ${END_NAMES[end]}` : `Hang up ${END_NAMES[end]}`;
+}
 
 export class Game {
   private world: World;
@@ -183,6 +193,7 @@ export class Game {
       sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK,
     };
     this.overlay.onPanel = (act, k, n) => this.controls.issue(panelCmd[act], k, n);
+    this.overlay.onHose = () => this.controls.issue(CMD.HOSE);
     this.overlay.onWork = () => this.controls.issue(CMD.WORK);
     this.overlay.onLadder = (down) => (this.controls.ladder = down);
     this.overlay.onHire = () => {
@@ -574,6 +585,9 @@ export class Game {
         }
       } else if (type === EV.BUILD) {
         this.sfx.build();
+        if (ev[i + 3] === EK.PUMP && ev[i + 4] === this.world.playerTeam[this.opts.you]) {
+          this.overlay.hint('Lead the intake into the water and the drain to where it may go. What you pump out comes out there.', 7000);
+        }
       } else if (type === EV.SPLASH) {
         this.sfx.splash();
       } else if (type === EV.EXPLODE) {
@@ -715,6 +729,8 @@ export class Game {
       const me = w.playerEnt[this.opts.you];
       const pack = me >= 0 ? Array.from(w.pack.subarray(me * PACK, me * PACK + PACK)) : [0, 0, 0, 0];
       this.overlay.setPack(pack);
+      const hose = hoseOffer(w, me);
+      this.overlay.setHose(hose ? hoseWords(hose.act, hose.end) : null);
       if (this.overlay.panelOpen) this.overlay.setPanel(this.panelState(team, me, pack));
       const melee = w.mode === MODE.MELEE;
       this.overlay.setScores(

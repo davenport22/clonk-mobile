@@ -13,6 +13,7 @@ import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF, WN } from "./worker";
 import { ROTOR_FRAMES } from "./objects";
 import { GEAR } from "../sim/gear";
+import { HOSE, hoseEnd, hoseHeldEnd, hoseHolder } from "../sim/hose";
 import { HAZARD } from "../sim/hazard";
 import { costOf, lacks, powered, raining, wind } from "../sim/settle";
 
@@ -45,6 +46,8 @@ const GOLD_RGB = [0xf2, 0xc1, 0x4e];
 const WHITE = [0xf4, 0xf0, 0xe8];
 const SMOKE = [0x9a, 0x92, 0x88];
 const FIRE = [0xff, 0xa8, 0x3c];
+const HOSE_IN = [0x4f, 0x8f, 0xd0];
+const HOSE_OUT = [0xe0, 0x7a, 0x3a];
 const EMBER = [0xff, 0xe4, 0x8a];
 const BOLT_RGB = [0xe6, 0xf0, 0xff];
 /** Buildings that are one sprite standing on its floor. */
@@ -488,6 +491,46 @@ export class Renderer {
     return y + off;
   }
 
+  /** A pump's two hoses, hanging slack from it, with a pulse running along while something flows. */
+  private drawHoses(w: World, pump: number, where: (id: number) => [number, number], view: FrameView): void {
+    const [px, py] = where(pump);
+    const dot = this.batch.atlas.sprites.particle;
+    const by = hoseHolder(w, pump);
+    for (let end = 0; end < 2; end++) {
+      const cell = hoseEnd(w, pump, end);
+      if (cell < 0) continue;
+      let ex = (cell % GRID_W) + 0.5;
+      let ey = (cell >> 10) - 0.5;
+      if (by >= 0 && hoseHeldEnd(w, pump) === end) {
+        const [hx, hy] = by === view.localEnt && view.usePredicted ? [view.predictX, view.predictY] : where(by);
+        ex = hx + w.ents.facing[by] * 4;
+        ey = hy;
+      }
+      const sx = px + (end === HOSE.IN ? -6 : 6);
+      const sy = py + 2;
+      const len = Math.hypot(ex - sx, ey - sy);
+      const sag = Math.min(16, 3 + len * 0.12);
+      const n = Math.max(2, Math.ceil((len + sag) / 1.1));
+      const rgb = end === HOSE.IN ? HOSE_IN : HOSE_OUT;
+      for (let layer = 0; layer < 2; layer++) {
+        for (let k = 0; k <= n; k++) {
+          const t = k / n;
+          const x = sx + (ex - sx) * t;
+          const y = sy + (ey - sy) * t + sag * 4 * t * (1 - t);
+          if (layer === 0) {
+            this.batch.pushWorld(dot, x, y, 4.6, 4.6, 44, 28, 20);
+            continue;
+          }
+          const run = (end === HOSE.IN ? t : -t) * len * 0.07 + this.time * 3;
+          const lit = w.ents.timer[pump] > 0 && run - Math.floor(run) < 0.3 ? 70 : 0;
+          this.batch.pushWorld(dot, x, y, 2.8, 2.8, Math.min(255, rgb[0] + lit), Math.min(255, rgb[1] + lit), Math.min(255, rgb[2] + lit));
+        }
+      }
+      this.batch.pushWorld(dot, ex, ey, 7, 7, 44, 28, 20);
+      this.batch.pushWorld(dot, ex, ey, 5, 5, 255, 201, 77);
+    }
+  }
+
   frame(w: World, view: FrameView, dt: number): void {
     const t0 = performance.now();
     this.time += dt;
@@ -669,6 +712,7 @@ export class Renderer {
     }
 
 
+    for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.PUMP) this.drawHoses(w, i, lerpPos, view);
     this.particles.draw(this.batch);
     this.batch.flush(camX, camY, this.camera.viewW, this.camera.viewH);
     this.post.end(this.canvas.width, this.canvas.height);

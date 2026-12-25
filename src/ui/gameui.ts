@@ -39,6 +39,7 @@ const CREW_KEYS: Array<[string, string]> = [
   ['Build, Base', K('B', 'E')],
   ['In a window', `arrows, ${K('Enter')}`],
   ['Ladder', `hold ${K('R')}`],
+  ['Take or lay a pump\'s hose', K('N')],
   ['Crew: call, work, stop', K('C', 'G', 'V')],
   ['Hire, next worker', K('H', 'X')],
   ['Zoom, overview', K('+', '−', 'Tab')],
@@ -129,6 +130,7 @@ export class GameOverlay {
   private crewHire: HTMLElement;
   private crewSig = '';
   onTake: (index: number) => void = () => {};
+  onHose: () => void = () => {};
   onCall: () => void = () => {};
   onHire: () => void = () => {};
   onWork: () => void = () => {};
@@ -164,6 +166,7 @@ export class GameOverlay {
         <div class="crewbtn" id="buildBtn" role="button">${ICONS.build}Build<kbd>B</kbd></div>
         <div class="crewbtn" id="trade" role="button">${ICONS.base}Base<kbd>E</kbd></div>
         <div class="crewbtn" id="ladder" role="button">${ICONS.ladder}Ladder<kbd>R</kbd></div>
+        <div class="crewbtn" id="hose" role="button" hidden>${ICONS.hose}<b></b><kbd>N</kbd></div>
         <div class="crewbtn" id="crewCall" role="button">${ICONS.call}Call<kbd>C</kbd></div>
         <div class="crewbtn" id="crewWork" role="button">${ICONS.work}Work<kbd>G</kbd></div>
         <div class="crewbtn" id="crewHire" role="button">${ICONS.hire}Hire<kbd>H</kbd></div>
@@ -244,6 +247,7 @@ export class GameOverlay {
     // On the way up: the card it opens must not catch the end of this same tap.
     root.querySelector('#menuBtn')!.addEventListener('click', () => this.onPause());
     tap(this.keysEl, (ev) => ((ev.target as HTMLElement).closest('.mb') ? this.onScheme() : this.toggleKeys()));
+    tap(root.querySelector('#hose')!, () => this.onHose());
     tap(root.querySelector('#crewCall')!, () => this.onCall());
     tap(this.crewHire, () => this.onHire());
     this.town = root.querySelector('#townInfo')!;
@@ -512,6 +516,14 @@ export class GameOverlay {
       this.onPanel(act, k, n);
       if (act === 'mark') this.togglePanel('build');
     }
+  }
+
+  /** The hose button, there only while there is a hose to do something with. */
+  setHose(say: string | null): void {
+    const btn = this.root.querySelector<HTMLElement>('#hose')!;
+    if (btn.hidden !== (say === null)) btn.hidden = say === null;
+    const b = btn.querySelector('b')!;
+    if (say && b.textContent !== say) b.textContent = say;
   }
 
   /** The four places of the pack, always in view beside the health bar. */

@@ -19,6 +19,7 @@ export const ICONS = {
   hammer: svg(`<path ${wood} d="m3.5 19.8 9.3-9.9 2 1.9-9.3 9.9z"/><path ${steel} d="m9.7 7.6 4.7-4.8c2.6-.4 4.7.2 6.3 2l-1 1 1.9 2-3 3-2-1.9-1.3 1.3z"/>`),
   prop: svg(`<path ${wood} d="M2.5 3h19v4h-19zM5 7h3.5v14.5H5zM15.5 7H19v14.5h-3.5z"/><path d="m8.5 11 3-4m4 4-3-4"/>`),
   rail: svg(`<path ${wood} d="M3 7h3v11H3zM10.5 7h3v11h-3zM18 7h3v11h-3z"/><path ${steel} d="M1.5 8.5h21v2.6h-21zM1.5 14h21v2.6h-21z"/>`),
+  hose: svg(`<path stroke-width="5" d="M3 5h7a5 5 0 0 1 0 10H8a3 3 0 0 0 0 6h6"/><path stroke="#4f8fd0" stroke-width="2.4" d="M3 5h7a5 5 0 0 1 0 10H8a3 3 0 0 0 0 6h6"/><path fill="#ffc94d" d="M14 18h7v6h-7z"/>`),
   ladder: svg(`<path ${wood} d="M5.5 2h2.7v20H5.5zM15.8 2h2.7v20h-2.7z"/><path stroke-width="4.2" d="M8.5 6.5h7M8.5 12h7M8.5 17.5h7"/><path stroke="#d9a468" stroke-width="1.8" d="M8.5 6.5h7M8.5 12h7M8.5 17.5h7"/>`),
   build: svg(`<path fill="#f1dcae" d="M5 11h14v10.5H5z"/><path ${red} d="M2 11.5 12 3l10 8.5-1.8 1.6L12 6.4l-8.2 6.7z"/><path ${wood} d="M10 15h4v6.5h-4z"/>`),
   base: svg(`<path ${wood} d="M3 9.5h18V21H3z"/><path fill="#8b5a2f" d="M3 9.5 5.2 4h13.6L21 9.5z"/><path ${brass} d="M10 8h4v5.5h-4z"/><path d="M3 15.5h7m4 0h7"/>`),
