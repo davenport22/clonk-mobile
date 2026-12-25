@@ -339,6 +339,12 @@ export class Renderer {
       });
     }
 
+    const fire = this.terrain.blaze;
+    if (fire.size > 2) {
+      const flicker = 0.88 + 0.08 * Math.sin(this.time * 11) + 0.04 * Math.sin(this.time * 23.7);
+      out.push({ x: fire.x, y: fire.y - 6, radius: Math.min(170, 50 + 7 * Math.sqrt(fire.size)), intensity: Math.min(1.3, 0.35 + 0.06 * Math.sqrt(fire.size)) * flicker, r: 1.0, g: 0.5, b: 0.16 });
+    }
+
     const cx = this.camera.x + this.camera.viewW / 2;
     const cy = this.camera.y + this.camera.viewH / 2;
     const reach = this.camera.viewW * 0.8;

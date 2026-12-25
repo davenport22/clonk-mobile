@@ -34,6 +34,8 @@ describe('first steps', () => {
         else if (look.step === STEPS.CHOP && look.at && Math.abs(dx) < 14) Object.assign(inp, { ax: dx > 0 ? 64 : -64, buttons: BTN.ACTION | BTN.CHOP });
         else if (look.at === null && look.step === STEPS.GOLD) inp.buttons = w.tick % 10 < 5 ? BTN.THROW : 0;
         else if (look.step === STEPS.BLAST && look.at && !look.say.includes('fuse')) blastAt(w, id, look.at[0], look.at[1], inp);
+        // The arrow hangs over the roof; the way in is the door.
+        else if (look.at && w.ents.carry[id] >= 0 && Math.abs(look.at[0] - Fx.floor(w.ents.x[w.teamFlag[0]])) < 8) navigate(w, id, look.at[0], Fx.floor(w.ents.y[w.teamFlag[0]]) + 6, false, inp);
         else if (look.at) navigate(w, id, look.at[0], look.at[1], look.step === STEPS.CHOP || look.step === STEPS.DIG, inp);
         else if (look.step === STEPS.PACK && w.tick % 15 === 0) seq++;
         if (seq > 0) Object.assign(inp, { cmd: CMD.EQUIP, seq, cx: GEAR.STICK });

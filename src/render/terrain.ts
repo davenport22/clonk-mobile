@@ -1,3 +1,4 @@
+import { Blaze } from './blaze';
 import { Falls } from './falls';
 import { CHUNK, CHUNKS_X, CHUNK_COUNT, GRID_H, GRID_W, SEA_LEVEL } from '../data/config';
 import { MAT, MAT_COUNT, PALETTE } from '../data/materials';
@@ -67,9 +68,8 @@ uniform float uSea;
  * The landscape materials, one tiling bitmap per layer.
  *
  * Clonk draws its ground from tiled texture bitmaps, and no amount of noise
- * in a shader gets to the same place: the grain of real earth is not a
- * function anyone writes by hand. These are OpenClonk's own material
- * textures, CC-BY 3.0, listed with their authors in ASSETS.csv.
+ * in a shader gets to the same place. These are rendered from height fields by
+ * scripts/ground.py.
  */
 uniform sampler2DArray uTex;
 /** Mountains, hills and clouds (scripts/backdrop.py): light, snow or meadow, -, coverage. */
@@ -78,6 +78,8 @@ uniform sampler2D uBack;
 uniform sampler2D uOpen;
 /** Where water is on its way down, softened (falls.ts). */
 uniform sampler2D uFalls;
+/** Heat of a fire, softened (blaze.ts). */
+uniform sampler2D uBlaze;
 /** World pixels per texture repeat, as one over. */
 uniform float uTexScale;
 uniform vec4 uLights[${MAX_LIGHTS}];
@@ -903,13 +905,17 @@ void main() {
     if (f < 0.45) col = uPalette[23] * 1.1;
     else if ((c.x & 3) == 0) col = vec3(0.34, 0.24, 0.15);
   }
-  // Fire is drawn over whatever is behind it: a flickering tongue, white-hot
-  // at its root and red at its tips, bright enough to bloom.
-  if (m == 19u) {
-    float rootness = matAt(c + ivec2(0, 1)) == 19u ? 0.55 : 1.0;
-    float flick = vnoise(vec2(vWorld.x * 0.6, vWorld.y * 0.35 + uTime * 9.0));
-    vec3 flame = mix(vec3(1.4, 0.32, 0.06), vec3(1.7, 1.15, 0.45), flick * rootness);
-    col = mix(col, flame, 0.55 + 0.45 * flick);
+  // Fire stands over whatever is behind it: tongues that lick upward, white-hot
+  // at the root, red where they tear off, bright enough to bloom.
+  float heat = texture(uBlaze, vWorld / uGrid).r;
+  if (heat > 0.01 && fill < 0.6) {
+    vec2 p = vec2(vWorld.x + sin(vWorld.y * 0.35 + uTime * 5.0) * 0.9 * (1.0 - heat), vWorld.y);
+    float lick = vnoise(vec2(p.x * 0.34, p.y * 0.15 + uTime * 3.1)) * 0.62 + vnoise(vec2(p.x * 0.85 + 7.0, p.y * 0.34 + uTime * 5.6)) * 0.38;
+    float f = heat * 1.35 - lick * 0.95;
+    vec3 flame = mix(vec3(0.85, 0.14, 0.02), vec3(1.35, 0.52, 0.08), smoothstep(0.02, 0.34, f));
+    flame = mix(flame, vec3(1.65, 1.22, 0.55), smoothstep(0.36, 0.86, f));
+    col += vec3(0.34, 0.13, 0.03) * heat * heat;
+    col = mix(col, flame, smoothstep(-0.02, 0.16, f) * 0.94 * (1.0 - fill));
   }
 
   // Rain: the light goes grey, and streaks fall wherever there is open sky.
@@ -1012,6 +1018,8 @@ export class TerrainRenderer {
   private openTex: WebGLTexture;
   private fallsTex: WebGLTexture;
   private falls = new Falls();
+  private blazeTex: WebGLTexture;
+  readonly blaze = new Blaze();
   private bgCaptured = false;
   private scratch = new Uint8Array(CHUNK * CHUNK);
   private stamp = new Int32Array(CHUNK_COUNT).fill(-2);
@@ -1029,6 +1037,7 @@ export class TerrainRenderer {
       'uBack',
       'uOpen',
       'uFalls',
+      'uBlaze',
       'uPixels',
       'uPalette',
       'uTime',
@@ -1125,6 +1134,14 @@ export class TerrainRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+    this.blazeTex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.blazeTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, GRID_W, GRID_H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
     const pal = new Float32Array(PALETTE_FLOATS);
     for (let i = 0; i < MAT_COUNT; i++) {
       pal[i * 3] = PALETTE[i][0] / 255;
@@ -1140,6 +1157,7 @@ export class TerrainRenderer {
     gl.uniform1i(this.u.uBack, 4);
     gl.uniform1i(this.u.uOpen, 5);
     gl.uniform1i(this.u.uFalls, 6);
+    gl.uniform1i(this.u.uBlaze, 7);
     gl.uniform1f(this.u.uTexScale, 1 / TEX_REPEAT);
     gl.uniform2f(this.u.uGrid, GRID_W, GRID_H);
     gl.uniform1f(this.u.uSea, SEA_LEVEL);
@@ -1311,15 +1329,19 @@ export class TerrainRenderer {
     }
   }
 
-  /** Follows falling water in the view. Once per frame. */
+  /** Follows falling water and fire in the view. Once per frame. */
   flow(w: World, camX: number, camY: number, viewW: number, viewH: number): void {
-    if (!this.falls.step(w.mat, Math.floor(camX), Math.floor(camY), Math.ceil(camX + viewW), Math.ceil(camY + viewH))) return;
+    const view = [Math.floor(camX), Math.floor(camY), Math.ceil(camX + viewW), Math.ceil(camY + viewH)] as const;
+    if (this.falls.step(w.mat, ...view)) this.patch(this.fallsTex, this.falls.out, this.falls.last);
+    if (this.blaze.step(w.mat, ...view)) this.patch(this.blazeTex, this.blaze.out, this.blaze.box);
+  }
+
+  private patch(tex: WebGLTexture, from: Uint8Array, [l, t, r, b]: number[]): void {
     const gl = this.gl;
-    const [l, t, r, b] = this.falls.last;
-    gl.bindTexture(gl.TEXTURE_2D, this.fallsTex);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, GRID_W);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, l, t, r - l, b - t, gl.RED, gl.UNSIGNED_BYTE, this.falls.out, t * GRID_W + l);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, l, t, r - l, b - t, gl.RED, gl.UNSIGNED_BYTE, from, t * GRID_W + l);
     gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
   }
 
@@ -1349,6 +1371,8 @@ export class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.openTex);
     gl.activeTexture(gl.TEXTURE6);
     gl.bindTexture(gl.TEXTURE_2D, this.fallsTex);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.blazeTex);
     gl.uniform1f(this.u.uPixels, gl.drawingBufferWidth);
     gl.uniform2f(this.u.uCam, camX, camY);
     gl.uniform2f(this.u.uView, viewW, viewH);

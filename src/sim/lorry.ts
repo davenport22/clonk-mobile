@@ -91,7 +91,9 @@ export function stepLorry(w: World, id: number): void {
 export function homeward(w: World, lorry: number): number {
   const team = w.ents.team[lorry];
   const flag = team < w.teamCount ? w.teamFlag[team] : -1;
-  return flag < 0 ? 0 : Math.sign(Fx.floor(w.ents.x[flag]) - Fx.floor(w.ents.x[lorry]));
+  if (flag < 0) return 0;
+  const dx = Fx.floor(w.ents.x[flag]) - Fx.floor(w.ents.x[lorry]);
+  return dx > 0 ? 1 : dx < 0 ? -1 : 0;
 }
 
 /** Whether a lorry stands on track, with one axle at least. */
