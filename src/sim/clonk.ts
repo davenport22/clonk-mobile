@@ -3,8 +3,6 @@ import {
   CLONK_H,
   CLONK_W,
   CLONK_HP,
-  LOAM_SPAN,
-  LOAM_THICK,
   SHOVEL_COOLDOWN,
   SHOVEL_DAMAGE,
   SHOVEL_REACH,
@@ -35,6 +33,7 @@ import {
   placeLorry,
 } from './build';
 import { hurt } from './explode';
+import { aimsLoam, standing, stepLoam } from './loam';
 import { lorryAt, push } from './lorry';
 import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { powered, placeSite, supply, takeSupply } from './settle';
@@ -150,6 +149,7 @@ function digsOn(w: World, id: number, px: number, py: number, dx: number, dy: nu
  * world state without side effects (see game/predict.ts).
  */
 export function moveClonk(w: World, id: number, inp: InputFrame): void {
+  if (aimsLoam(inp)) inp = standing(inp);
   const e = w.ents;
   const p = e.player[id];
   // The steered worker keeps its edge state per player, so prediction can
@@ -308,6 +308,10 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
 
   if (e.timer[id] > 0) e.timer[id]--;
 
+  // Another tool in hand calls a bridge off.
+  if (inp.sel === TOOL.LOAM) stepLoam(w, id, inp);
+  else if (e.aux[id] < 0) e.aux[id] = 0;
+
   if (inp.sel === TOOL.SHOVEL) {
     // In the base with a building waiting, the same button hands out what it needs.
     if (actionEdge && takeSupply(w, id)) {
@@ -335,7 +339,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       setFlag(w, id, EF.DIGGING, false);
     }
   } else {
-    e.aux[id] = 0;
+    if (inp.sel !== TOOL.LOAM) e.aux[id] = 0;
     setFlag(w, id, EF.DIGGING, false);
     if (actionEdge) {
       if (inp.sel === TOOL.FOUNDRY) placeSite(w, id, EK.FOUNDRY);
@@ -346,7 +350,6 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       else if (inp.sel === TOOL.PROP) setProp(w, id);
       else if (inp.sel === TOOL.RAIL) layRails(w, id);
       else if (inp.sel === TOOL.LORRY) placeLorry(w, id);
-      else if (inp.sel === TOOL.LOAM) placeLoam(w, id, sx, sy);
     }
   }
 
@@ -492,53 +495,6 @@ function swing(w: World, id: number, sx: number, sy: number, inp: InputFrame): b
     return true;
   }
   return false;
-}
-
-/**
- * Lays a loam bridge out in front of the clonk.
- *
- * Loam is what Clonk players reach for when the ground runs out: a chasm you
- * cannot jump, a shaft you need to cross, a waterfall you want to dam. It is
- * the one building material that goes exactly where you point it, and it turns
- * the landscape from an obstacle into something you negotiate with.
- */
-function placeLoam(w: World, id: number, sx: number, sy: number): void {
-  const e = w.ents;
-  const team = e.team[id];
-  if (w.stock[team * CHUNK_KIND_COUNT + CHUNK_KIND.LOAM] < 1) {
-    pushEvent(w, EV.DENY, Fx.floor(e.x[id]), Fx.floor(e.y[id]), 0, 0);
-    return;
-  }
-  let dx = sx;
-  let dy = sy;
-  if (dx === 0 && dy === 0) {
-    dx = e.facing[id];
-    dy = 0;
-  }
-  const cx = Fx.floor(e.x[id]) + dx * (HW + 2);
-  const cy = Fx.floor(e.y[id]) + dy * (HH + 2) + (dy === 0 ? HH : 0);
-
-  let placed = 0;
-  for (let step = 0; step < LOAM_SPAN; step++) {
-    const bx = cx + dx * step;
-    const by = cy + dy * step;
-    for (let t = 0; t < LOAM_THICK; t++) {
-      // Thickness is laid across the direction of travel.
-      const ox = dx === 0 ? t - (LOAM_THICK >> 1) : 0;
-      const oy = dx === 0 ? 0 : t - (LOAM_THICK >> 1);
-      const x = bx + ox;
-      const y = by + oy;
-      if (SOLID[at(w, x, y)] === 1) continue;
-      setCell(w, x, y, MAT.LOAM);
-      placed++;
-    }
-  }
-  if (placed === 0) {
-    pushEvent(w, EV.DENY, Fx.floor(e.x[id]), Fx.floor(e.y[id]), 1, 0);
-    return;
-  }
-  addStock(w, team, CHUNK_KIND.LOAM, -1);
-  pushEvent(w, EV.PLACE, cx, cy, CHUNK_KIND.LOAM, team);
 }
 
 function carve(w: World, id: number, tx: number, ty: number, material: number): void {
