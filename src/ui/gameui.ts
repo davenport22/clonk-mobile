@@ -28,7 +28,7 @@ const toolIcon = (i: number): string => {
 
 const BUILDING_ICON: Record<number, string> = {
   [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
-  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.LORRY]: 'lorry1',
+  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1',
 };
 
 type Help = 'keys' | 'mouse' | 'touch';
@@ -85,7 +85,7 @@ export interface PanelState {
   buy: number[];
   pack: number[];
   gear: Array<{ id: number; name: string; have: number; queued: number; cost: string; ok: boolean; why: string }>;
-  power: Array<{ kind: number; name: string; n: number; on: boolean }>;
+  power: Array<{ kind: number; name: string; n: number; cut: number; on: boolean }>;
   made: number;
   used: number;
   charge: number;
@@ -594,7 +594,7 @@ export class GameOverlay {
         `${p.room ? ` Stored ${p.charge} of ${p.room}.` : ' A battery bridges lulls.'}</div>` +
         (p.power
           .filter((c) => c.n > 0)
-          .map((c) => `<div class="mr b">${sprite(BUILDING_ICON[c.kind])}<span>${c.name}<small>${c.n} standing</small></span>${btn('switch', c.kind, c.on ? 'On' : 'Off')}</div>`)
+          .map((c) => `<div class="mr b">${sprite(BUILDING_ICON[c.kind])}<span>${c.name}<small>${c.n} standing${c.cut ? `, ${c.cut} without a line` : ''}</small></span>${btn('switch', c.kind, c.on ? 'On' : 'Off')}</div>`)
           .join('') || '<div class="note">Nothing here runs on power yet.</div>');
     }
     this.market.innerHTML = `<div class="mh"><b>Base</b><span>${ICONS.coin}${p.coins}</span>${close}</div><div class="tabs">${tabs}</div>${body}`;

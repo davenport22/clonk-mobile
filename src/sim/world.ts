@@ -36,6 +36,8 @@ export const EK = {
   HAZARD: 15,
   /** Hare, fish or beetle: aux says which (animal.ts). */
   ANIMAL: 16,
+  /** Carries a power line further (wires.ts). */
+  MAST: 17,
 } as const;
 
 export const EF = {

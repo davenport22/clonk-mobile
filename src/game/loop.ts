@@ -30,6 +30,7 @@ import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
 import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
 import { HOSE_ACT, hoseOffer } from '../sim/hose';
+import { gridOf, onLine, wired } from '../sim/wires';
 import { TOOL } from '../sim/input';
 import { HAZARD } from '../sim/hazard';
 import { SCENARIOS, goalsMet } from '../sim/scenario';
@@ -590,7 +591,9 @@ export class Game {
         if (ev[i + 4] === this.opts.you) this.overlay.hint('A fresh fish. That does you good.', 2000);
       } else if (type === EV.BUILD) {
         this.sfx.build();
-        if (ev[i + 3] === EK.PUMP && ev[i + 4] === this.world.playerTeam[this.opts.you]) {
+        if (ev[i + 4] === this.world.playerTeam[this.opts.you] && this.standsAlone(ev[i + 3], ev[i + 1])) {
+          this.overlay.hint('Too far from the others for a power line. Put up a mast in between.', 7000);
+        } else if (ev[i + 3] === EK.PUMP && ev[i + 4] === this.world.playerTeam[this.opts.you]) {
           this.overlay.hint('Lead the intake into the water and the drain to where it may go. What you pump out comes out there.', 7000);
         }
       } else if (type === EV.SPLASH) {
@@ -642,6 +645,8 @@ export class Game {
     const labbed = countOf(w, team, EK.LAB) > 0;
     const hammer = pack.includes(GEAR.HAMMER);
     const busy = openSite(w, team) >= 0;
+    const grid = gridOf(w, team);
+    const cut = (k: number): number => grid.nodes.filter((id) => e.kind[id] === k && !onLine(w, grid, id)).length;
     return {
       coins: w.coins[team],
       home: me >= 0 && atHome(w, team, Fx.floor(e.x[me]), Fx.floor(e.y[me])),
@@ -658,13 +663,13 @@ export class Game {
         ok: has(RECIPES[g].cost) && (!RECIPES[g].powder || labbed),
         why: RECIPES[g].powder && !labbed ? 'Needs a powder house' : '',
       })),
-      power: CONSUMERS.map((k) => ({ kind: k, name: BUILDING_NAMES[k], n: countOf(w, team, k), on: (w.off[team] & (1 << k)) === 0 })),
+      power: CONSUMERS.map((k) => ({ kind: k, name: BUILDING_NAMES[k], n: countOf(w, team, k), cut: cut(k), on: (w.off[team] & (1 << k)) === 0 })),
       made: powerOf(w, team),
       used: demandOf(w, team),
       charge: w.charge[team],
       room: countOf(w, team, EK.BATTERY) * BATTERY_CHARGE,
       wind: wind(w),
-      buildings: [...BUILDINGS, EK.LORRY].map((k) => ({
+      buildings: [...BUILDINGS.filter((k) => k !== EK.MAST || w.mode === MODE.SETTLE), EK.LORRY].map((k) => ({
         kind: k,
         name: BUILDING_NAMES[k],
         cost: words(k === EK.LORRY ? LORRY_COST : costOf(k)),
@@ -676,6 +681,15 @@ export class Game {
 
   /** Frame timing and tick, for bug reports: add ?stats to the address. */
   private readonly showStats = new URLSearchParams(location.search).has('stats');
+
+  /** Whether a machine just put up here hangs on no line while there is one to hang on. */
+  private standsAlone(kind: number, x: number): boolean {
+    const w = this.world;
+    if (!wired(kind)) return false;
+    const g = gridOf(w, w.playerTeam[this.opts.you]);
+    const k = g.nodes.findIndex((id) => w.ents.kind[id] === kind && Math.abs(Fx.floor(w.ents.x[id]) - x) < 3);
+    return k >= 0 && g.nodes.length > 1 && g.net.filter((n) => n === g.net[k]).length === 1;
+  }
 
   private metBefore: boolean[] | null = null;
 

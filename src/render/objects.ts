@@ -290,6 +290,48 @@ function battery(g: CanvasRenderingContext2D): void {
   g.stroke();
 }
 
+/** A power mast: a tarred pole, a cross-arm and two glass bells for the line. */
+function mast(g: CanvasRenderingContext2D): void {
+  g.fillStyle = lin(g, 4, 0, 6.4, 0, [[0, '#4b3423'], [0.45, '#a3774b'], [1, '#3f2b1c']]);
+  g.fillRect(4.1, 1.4, 1.9, 29.4);
+  g.fillStyle = '#7a5636';
+  rrect(g, 0.6, 4.6, 8.9, 1.5, 0.5);
+  g.fill();
+  g.strokeStyle = '#5b3f28';
+  g.lineWidth = 0.7;
+  g.beginPath();
+  g.moveTo(1.8, 6);
+  g.lineTo(5, 10);
+  g.lineTo(8.3, 6);
+  g.stroke();
+  for (const x of [1.7, 8.4]) {
+    g.fillStyle = '#d9efe9';
+    g.beginPath();
+    g.arc(x, 3.7, 1.05, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+/** Shown over a machine no line reaches: a bolt, struck through. */
+function noline(g: CanvasRenderingContext2D): void {
+  g.fillStyle = '#ffd24d';
+  g.beginPath();
+  g.moveTo(5.2, 0.8);
+  g.lineTo(1.6, 5);
+  g.lineTo(3.8, 5);
+  g.lineTo(2.8, 8.2);
+  g.lineTo(6.4, 3.8);
+  g.lineTo(4.2, 3.8);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = '#e2452f';
+  g.lineWidth = 1.2;
+  g.beginPath();
+  g.moveTo(0.9, 1.2);
+  g.lineTo(7.1, 7.8);
+  g.stroke();
+}
+
 /** The big charge: a squat hooped barrel with a long fuse. */
 function keg(g: CanvasRenderingContext2D, lit: number): void {
   g.fillStyle = lin(g, 0.6, 0, 8.4, 0, [[0, '#5a3c22'], [0.4, '#a9763f'], [1, '#442c18']]);
@@ -774,6 +816,8 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'lab', w: 26, h: 20, draw: lab });
   specs.push({ name: 'pump', w: 16, h: 18, draw: pump });
   specs.push({ name: 'battery', w: 14, h: 14, draw: battery });
+  specs.push({ name: 'mast', w: 10, h: 31, draw: mast });
+  specs.push({ name: 'noline', w: 13, h: 14, draw: (g) => { g.scale(1.55, 1.55); noline(g); } });
   for (let l = 0; l < 2; l++) specs.push({ name: `keg${l}`, w: 9, h: 13.4, draw: (g) => keg(g, l) });
   for (let f = 0; f < ROTOR_FRAMES; f++) {
     specs.push({ name: `rotor${f}`, w: 24, h: 24, draw: (g) => rotor(g, (f / ROTOR_FRAMES) * ((Math.PI * 2) / 3)) });

@@ -1,12 +1,13 @@
 import * as Fx from '../fx/fx';
 import {
   BATTERY_CHARGE, BATTERY_H, BATTERY_W, CLONK_H, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAB_H, LAB_W, LAND_LEVEL,
-  PUMP_H, PUMP_W,  TURBINE_H, TURBINE_W,
+  MAST_H, MAST_W, PUMP_H, PUMP_W,  TURBINE_H, TURBINE_W,
 } from '../data/config';
 import { CHUNK_KIND, CHUNK_KIND_COUNT, DIGGABLE, LIQUID, MAT, SOLID } from '../data/materials';
 import { CLIMATE, climateOf } from './climate';
+import { gridOf } from './wires';
 import { hosed, pumpThrough, stepHose } from './hose';
-import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, PUMP_COST, TURBINE_COST, type Cost } from './costs';
+import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, MAST_COST, PUMP_COST, TURBINE_COST, type Cost } from './costs';
 import { GEAR, hasGear, stepBench } from './gear';
 import { at, setCell } from './grid';
 import { hash2 } from './rng';
@@ -26,6 +27,7 @@ const COSTS: Record<number, Cost[]> = {
   [EK.LAB]: LAB_COST,
   [EK.PUMP]: PUMP_COST,
   [EK.BATTERY]: BATTERY_COST,
+  [EK.MAST]: MAST_COST,
 };
 
 /** Width and height of each building that stands on a plot. */
@@ -35,10 +37,11 @@ export const SIZE: Record<number, [number, number]> = {
   [EK.LAB]: [LAB_W, LAB_H],
   [EK.PUMP]: [PUMP_W, PUMP_H],
   [EK.BATTERY]: [BATTERY_W, BATTERY_H],
+  [EK.MAST]: [MAST_W, MAST_H],
 };
 
 /** Everything a hammer can mark out, in the order it makes sense. */
-export const BUILDINGS: number[] = [EK.FOUNDRY, EK.TURBINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY];
+export const BUILDINGS: number[] = [EK.FOUNDRY, EK.TURBINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY, EK.MAST];
 export const BUILDING_NAMES: Record<number, string> = {
   [EK.FOUNDRY]: 'Foundry',
   [EK.TURBINE]: 'Wind turbine',
@@ -46,6 +49,7 @@ export const BUILDING_NAMES: Record<number, string> = {
   [EK.ELEVATOR]: 'Lift',
   [EK.PUMP]: 'Pump',
   [EK.BATTERY]: 'Battery',
+  [EK.MAST]: 'Power mast',
   [EK.LORRY]: 'Lorry',
 };
 /** The ones that run on power. */
@@ -290,10 +294,15 @@ export function wind(w: World): number {
   return Math.min(100, Fx.idiv(a * (span - f) + b * f, span) + (raining(w) ? 25 : 0));
 }
 
-/** Power units a team's turbines make: nothing in a lull, two each in a good wind. */
-export function powerOf(w: World, team: number): number {
+/** What one turbine makes: nothing in a lull, two units in a good wind. */
+function perTurbine(w: World): number {
   const v = wind(w);
-  return countOf(w, team, EK.TURBINE) * (v < 15 ? 0 : v < 50 ? 1 : 2);
+  return v < 15 ? 0 : v < 50 ? 1 : 2;
+}
+
+/** Power units all of a team's turbines make. */
+export function powerOf(w: World, team: number): number {
+  return countOf(w, team, EK.TURBINE) * perTurbine(w);
 }
 
 /** Consumers a team has switched on. */
@@ -303,29 +312,57 @@ export function demandOf(w: World, team: number): number {
   return n;
 }
 
-/** What can be drawn right now: wind, topped up from batteries while they last. */
+/** What a team can draw right now: wind, topped up from batteries while they last. */
 export function supplyOf(w: World, team: number): number {
   return powerOf(w, team) + (w.charge[team] > 0 ? countOf(w, team, EK.BATTERY) * 2 : 0);
 }
 
-/** Whether a consumer gets power. Shared out oldest first among those switched on. */
+/** Whether a consumer gets power. Shared out along its line, oldest first among those switched on. */
 export function powered(w: World, id: number): boolean {
   const e = w.ents;
   const team = e.team[id];
   if ((w.off[team] & (1 << e.kind[id])) !== 0) return false;
-  let left = supplyOf(w, team);
-  for (let i = 0; i <= id && left > 0; i++) {
-    if (e.team[i] !== team || !CONSUMERS.includes(e.kind[i]) || (w.off[team] & (1 << e.kind[i])) !== 0) continue;
-    if (i === id) return true;
-    left--;
+  const g = gridOf(w, team);
+  const mine = g.net[g.nodes.indexOf(id)];
+  const each = perTurbine(w);
+  let left = 0;
+  let ahead = 0;
+  for (let k = 0; k < g.nodes.length; k++) {
+    if (g.net[k] !== mine) continue;
+    const kind = e.kind[g.nodes[k]];
+    if (kind === EK.TURBINE) left += each;
+    else if (kind === EK.BATTERY) left += w.charge[team] > 0 ? 2 : 0;
+    else if (g.nodes[k] < id && CONSUMERS.includes(kind) && (w.off[team] & (1 << kind)) === 0) ahead++;
   }
-  return false;
+  return left > ahead;
 }
 
-/** Once a second: batteries take what is left over and give what is missing. */
+/**
+ * Once a second: batteries take what is left over on their line and give what
+ * is missing on it. A line without a battery keeps nothing.
+ */
 function stepPower(w: World, team: number): void {
-  const room = countOf(w, team, EK.BATTERY) * BATTERY_CHARGE;
-  const net = powerOf(w, team) - demandOf(w, team);
+  const e = w.ents;
+  const g = gridOf(w, team);
+  const each = perTurbine(w);
+  const made: number[] = [];
+  const store: number[] = [];
+  g.nodes.forEach((id, k) => {
+    const n = g.net[k];
+    const kind = e.kind[id];
+    made[n] = made[n] ?? 0;
+    store[n] = store[n] ?? 0;
+    if (kind === EK.TURBINE) made[n] += each;
+    else if (kind === EK.BATTERY) store[n]++;
+    else if (CONSUMERS.includes(kind) && (w.off[team] & (1 << kind)) === 0) made[n]--;
+  });
+  let net = 0;
+  let room = 0;
+  for (let n = 0; n < made.length; n++) {
+    if (store[n] === 0) continue;
+    net += made[n];
+    room += store[n] * BATTERY_CHARGE;
+  }
   w.charge[team] = Fx.clamp(w.charge[team] + net, 0, room);
 }
 

@@ -159,5 +159,8 @@ export const BATTERY_H = 12;
 /** What one battery holds, in units of one consumer for one second. */
 export const BATTERY_CHARGE = 90;
 
+export const MAST_W = 6;
+export const MAST_H = 30;
+
 export const TURBINE_W = 12;
 export const TURBINE_H = 34;
