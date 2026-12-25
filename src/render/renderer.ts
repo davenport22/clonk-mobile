@@ -57,6 +57,7 @@ export interface FrameView {
 const GOLD_RGB = [0xf2, 0xc1, 0x4e];
 const WHITE = [0xf4, 0xf0, 0xe8];
 const SMOKE = [0x9a, 0x92, 0x88];
+const FOAM = [0xd2, 0xe6, 0xf0];
 const SOOT = [0x3c, 0x34, 0x30];
 const FIRE = [0xff, 0xa8, 0x3c];
 const LOAM_GHOST = [255, 226, 150];
@@ -221,7 +222,7 @@ export class Renderer {
             if (w.ents.kind[id] === EK.CLONK && Math.abs(Fx.floor(w.ents.x[id]) - x) < 8 && Math.abs(Fx.floor(w.ents.y[id]) - y) < 12) this.throwT[id] = this.time;
           }
         }
-        else this.particles.burst(x, y, 5, 22, 0.35, 2, WHITE, 60, BIT.SPARK);
+        else this.particles.burst(x, y - 3, 4, 26, 0.3, 1.1, WHITE, 60, BIT.SPARK);
       } else if (type === EV.DENY) {
         this.particles.burst(x, y, 10, 30, 0.5, 3, BLOOD, 0, BIT.DROP);
       } else if (type === EV.EXPLODE) {
@@ -331,7 +332,7 @@ export class Renderer {
         x: this.flashX,
         y: this.flashY,
         radius: 150,
-        intensity: 2.4 * this.flash,
+        intensity: 2.1 * this.flash * this.flash,
         r: 1.0,
         g: 0.72,
         b: 0.34,
@@ -583,6 +584,39 @@ export class Renderer {
     return false;
   }
 
+  private splashRow = 0;
+  /** Drops and mist where falling water comes down. A quarter of the view is looked through each frame. */
+  private splashes(w: World): void {
+    const x0 = Math.max(4, Math.floor(this.camera.x));
+    const x1 = Math.min(GRID_W - 4, Math.ceil(this.camera.x + this.camera.viewW));
+    const y0 = Math.max(6, Math.floor(this.camera.y));
+    const y1 = Math.min(GRID_H - 3, Math.ceil(this.camera.y + this.camera.viewH));
+    this.splashRow = (this.splashRow + 1) & 3;
+    const open = (m: number): boolean => m === MAT.SKY;
+    let n = 0;
+    for (let y = y0 + this.splashRow; y < y1 && n < 12; y += 4) {
+      const row = y * GRID_W;
+      for (let x = x0; x < x1; x++) {
+        const i = row + x;
+        // A thread of water with air beside it, and an end to it right below.
+        if (w.mat[i] !== MAT.WATER || w.mat[i - 3 * GRID_W] !== MAT.WATER || w.mat[i - 5 * GRID_W] !== MAT.WATER) continue;
+        if (!open(w.mat[i - 3 * GRID_W - 2]) && !open(w.mat[i - 3 * GRID_W + 2])) continue;
+        // Only a thread of it: at the edge of a pool nothing splashes.
+        let wide = 1;
+        for (let q = 1; q < 6 && w.mat[i - 3 * GRID_W + q] === MAT.WATER; q++) wide++;
+        for (let q = 1; q < 6 && w.mat[i - 3 * GRID_W - q] === MAT.WATER; q++) wide++;
+        if (wide > 4) continue;
+        let k = 1;
+        while (k < 5 && w.mat[i + k * GRID_W] === MAT.WATER && (open(w.mat[i + k * GRID_W - 2]) || open(w.mat[i + k * GRID_W + 2]))) k++;
+        const under = w.mat[i + k * GRID_W];
+        if (k >= 5 || open(under) || Math.random() < 0.45) continue;
+        n++;
+        this.particles.spawn(x + 0.5, y + k - 1, (Math.random() - 0.5) * 46, -18 - Math.random() * 30, 0.5, 1.7, FOAM, 150, BIT.DROP);
+        if (Math.random() < 0.4) this.particles.spawn(x + (Math.random() - 0.5) * 6, y + k - 2, (Math.random() - 0.5) * 12, -5, 1.1, 7, FOAM, -2, BIT.PUFF, 1.5);
+      }
+    }
+  }
+
   /** Somebody of another team within reach, in front. */
   private foeAhead(w: World, id: number, face: number): boolean {
     const e = w.ents;
@@ -793,10 +827,11 @@ export class Renderer {
     this.time += dt;
     this.pace(dt);
     this.resize();
+    this.splashes(w);
     this.particles.update(dt, (x, y) => x >= 0 && x < GRID_W && y >= 0 && y < GRID_H && SOLID[w.mat[(y | 0) * GRID_W + (x | 0)]] === 1);
     this.rain += ((raining(w) ? 1 : 0) - this.rain) * Math.min(1, dt * 0.8);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 22);
-    if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.4);
+    if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 4);
 
     const e = w.ents;
     const lerpPos = (id: number): [number, number] => {

@@ -113,6 +113,10 @@ def hills(rows):
     gx = (np.roll(h, -2, 1) - np.roll(h, 2, 1)) * 60
     light = np.clip(0.55 - gx * 0.35 + 0.10 * (relief(W, nz, 120, 60, 2, rng, False) - 0.5), 0, 1)
     lift, rise, base = 120, rows + 40, 104
+    # Room above the highest crown, or the sheet's edge cuts the ridge off flat.
+    crown = (t * rise - h * lift - (15 + 17 * t) * 1.3).min()
+    base = 5 - crown
+    print("hills start at", base)
     L = np.zeros((rows, W))
     E = np.zeros((rows, W))
     A = np.zeros((rows, W))

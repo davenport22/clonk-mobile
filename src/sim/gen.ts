@@ -258,7 +258,8 @@ const FOREST = [110, 12, 110, 22];
 /** A base on a dune would lose the ground beside it, so there the dune ends. */
 function firmGround(w: World, sp: Spawn): void {
   for (let y = sp.y; y < sp.y + 40; y++) {
-    for (let x = sp.x - 44; x <= sp.x + 44; x++) if (w.mat[y * GRID_W + x] === MAT.SAND) w.mat[y * GRID_W + x] = MAT.EARTH;
+    const wide = 44 - ((y - sp.y) >> 1) + ((Math.imul(y >> 2, 0x9e3779b1) >>> 29) & 3);
+    for (let x = sp.x - wide; x <= sp.x + wide; x++) if (w.mat[y * GRID_W + x] === MAT.SAND) w.mat[y * GRID_W + x] = MAT.EARTH;
   }
 }
 
@@ -325,12 +326,14 @@ export function generate(w: World, teamCount: number): GenResult {
  * a base is built on earth.
  */
 function snowCaps(w: World, surface: Int32Array, spawns: Spawn[], line: number, most: number): void {
+  const bare = (x: number): boolean => x < 0 || x >= GRID_W || surface[x] >= line || spawns.some((sp) => Math.abs(sp.x - x) < 48);
   for (let x = 0; x < GRID_W; x++) {
     const s = surface[x];
-    if (s >= line) continue;
-    let nearBase = false;
-    for (const sp of spawns) if (Math.abs(sp.x - x) < 48) nearBase = true;
-    if (nearBase) continue;
+    if (bare(x)) continue;
+    // It runs out to nothing at either end instead of stopping like a kerb.
+    let ends = 1;
+    while (ends < 28 && !bare(x - ends) && !bare(x + ends)) ends++;
+    if (x < 28 || x >= GRID_W - 28) ends = 28;
     // Thicker the higher it lies, with a ragged underside.
     // The wobble is a slow hash of the column, smoothed across eight cells,
     // so the underside rolls instead of zigzagging.
@@ -339,7 +342,7 @@ function snowCaps(w: World, surface: Int32Array, spawns: Spawn[], line: number, 
     const h0 = (Math.imul(k0, 2654435761) >>> 28) & 3;
     const h1 = (Math.imul(k0 + 1, 2654435761) >>> 28) & 3;
     const wobble = (h0 * (8 - f) + h1 * f) >> 3;
-    const depth = Fx.clamp(((line - s) >> 1) + 3 + wobble, 3, most);
+    const depth = Math.min(Fx.clamp(((line - s) >> 1) + 3 + wobble, 3, most), (ends + 1) >> 1);
     for (let y = s, n = 0; y < GRID_H && n < depth + 3; y++) {
       const i = y * GRID_W + x;
       const m = w.mat[i];

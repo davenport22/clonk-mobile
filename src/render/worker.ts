@@ -205,8 +205,8 @@ POSES[WF.DIVE] = { bob: 0, reach: 1.55, lean: 4 * D, hipF: -4 * D, kneeF: -8 * D
 
 const SKIN = '#e6b994';
 const SKIN_DARK = '#b98a68';
-const TROUSER = '#8a6a48';
-const TROUSER_DARK = '#5a4430';
+const TROUSER = '#6d7f96';
+const TROUSER_DARK = '#435063';
 const BOOT = '#4d4640';
 const BOOT_DARK = '#2b2623';
 const GLOVE = '#c89a52';

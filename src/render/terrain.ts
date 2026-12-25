@@ -167,7 +167,7 @@ vec3 modulate(vec3 base, vec3 pattern) {
 }
 
 /** Clonk's Tunnel material has no cell of its own here, so its colour lives in the shader. */
-const vec3 TUNNEL_COL = vec3(0.225, 0.165, 0.125);
+const vec3 TUNNEL_COL = vec3(0.285, 0.212, 0.162);
 
 // --- surface shape ---------------------------------------------------------
 
@@ -257,6 +257,14 @@ vec3 wetness(vec2 w) {
     if (isLiquidM(m)) kind = float(m);
     if (!isVoid(m)) wet += wt;
   }
+  // A bubble one cell wide on its way up through a pool is not worth a hole.
+  if (kind > 0.5 && wet < 0.98) {
+    for (int k = 0; k < 9; k++) {
+      ivec2 o = ivec2(k % 3, k / 3);
+      ivec2 q = b + o - 1;
+      if (isVoid(matAt(q)) && isLiquidM(matAt(q + ivec2(1, 0))) && isLiquidM(matAt(q - ivec2(1, 0)))) wet += wx[o.x] * wy[o.y];
+    }
+  }
   return vec3(wet, kind, gas);
 }
 
@@ -288,7 +296,10 @@ vec3 tunnelColour(ivec2 c) {
     occ += isVoid(matAt(c + ivec2(d * 7.0))) ? 0.0 : 0.6;
   }
   occ /= 12.8;
-  col *= 1.0 - 0.45 * occ;
+  // Big shoulders of rock in the back wall, and darkness gathering in the corners.
+  float bulk = fbm(vWorld * vec2(0.035, 0.05) + 40.0);
+  col *= 0.68 + 0.68 * smoothstep(0.25, 0.75, bulk);
+  col *= 1.0 - 0.58 * occ;
   // The ceiling casts a soft shadow on the back wall below it.
   int side = int(floor(vWorld.x - 0.5));
   float over = mix(roofed(side, c.y), roofed(side + 1, c.y), fract(vWorld.x - 0.5));
@@ -336,7 +347,8 @@ vec3 lightAt(vec2 p) {
     float f = clamp(1.0 - d / max(L.z, 1.0), 0.0, 1.0);
     sum += uLightCol[i] * (f * f * L.w);
   }
-  return sum;
+  // A soft shoulder: next to a blast the ground gets bright, not bleached.
+  return sum / (1.0 + 0.32 * sum);
 }
 
 // --- sky -------------------------------------------------------------------
@@ -366,20 +378,23 @@ vec3 sky(vec2 world, vec2 screen) {
   vec2 sunScreen = vec2(0.78, 0.12);
   float aspect = uView.x / max(uView.y, 1.0);
   float sd = length((screen - sunScreen) * vec2(aspect, 1.0));
-  col += vec3(1.0, 0.93, 0.78) * (0.22 * smoothstep(0.55, 0.0, sd) + 0.5 * smoothstep(0.035, 0.0, sd));
+  // A warm disc in a wide glow. Mixed, not added: added to blue it goes green.
+  vec3 sunCol = uClimate == 3 ? vec3(1.0, 0.72, 0.50) : vec3(1.0, 0.965, 0.84);
+  col = mix(col, sunCol, 0.34 * pow(max(0.0, 1.0 - sd / 0.62), 2.2) + 0.40 * pow(max(0.0, 1.0 - sd / 0.13), 2.0));
+  col = mix(col, vec3(1.0, 0.985, 0.93), smoothstep(0.034, 0.027, sd));
 
   // Fair-weather cumulus in two rows, the far one smaller, paler and slower.
   vec2 sp = vec2(screen.x * aspect, screen.y);
   for (int row = 0; row < 2; row++) {
-    float size = row == 0 ? 0.42 : 0.72;
+    float size = row == 0 ? 0.44 : 0.80;
     vec2 q = vec2(sp.x + uCam.x * (row == 0 ? 0.0004 : 0.0008) + uTime * (row == 0 ? 0.0016 : 0.0030), sp.y + uCam.y * 0.0003) / size;
     float cell = floor(q.x);
     ivec2 id = ivec2(int(cell), 300 + row * 17);
     float h0 = hash1(id);
-    if (h0 < 0.22) continue;
+    if (h0 < 0.10) continue;
     // Bigger and smaller ones, some of them turned round.
     float big = 0.72 + 0.28 * hash1(id + ivec2(0, 5));
-    vec2 at0 = vec2((1.0 - big) * hash1(id + ivec2(0, 7)), (row == 0 ? 0.62 : 0.12) + 0.26 * hash1(id + ivec2(0, 9)));
+    vec2 at0 = vec2((1.0 - big) * hash1(id + ivec2(0, 7)), (row == 0 ? 0.34 : 0.03) + (row == 0 ? 0.26 : 0.16) * hash1(id + ivec2(0, 9)));
     vec2 f = (vec2(fract(q.x), q.y) - at0) / big;
     if (f.x <= 0.004 || f.x >= 0.996 || f.y <= 0.045 || f.y >= 0.49) continue;
     float kind = floor(h0 * 3.999);
@@ -405,6 +420,8 @@ vec3 sky(vec2 world, vec2 screen) {
     float down = clamp(v / rows, 0.0, 1.0);
     vec3 c;
     float haze;
+    // Past the foot of the picture the slope runs on as plain meadow in the haze.
+    float foot = L == 0 ? 0.0 : smoothstep(rows - 120.0, rows - 24.0, v);
     if (L == 0) {
       vec3 stone = mix(vec3(0.20, 0.23, 0.33), vec3(0.62, 0.59, 0.58), b.r);
       vec3 snow = mix(vec3(0.45, 0.56, 0.76), vec3(1.0, 0.985, 0.95), smoothstep(0.08, 0.80, b.r));
@@ -419,7 +436,8 @@ vec3 sky(vec2 world, vec2 screen) {
       else if (uClimate == 2) { lea = mix(vec3(0.62, 0.72, 0.86), vec3(0.98, 0.98, 0.98), b.r); wood = mix(wood, vec3(0.86, 0.91, 0.97), smoothstep(0.30, 0.6, b.r) * 0.75); }
       else if (uClimate == 3) { lea = mix(vec3(0.16, 0.10, 0.10), vec3(0.42, 0.28, 0.24), b.r); wood = lea * 0.45; }
       c = mix(wood, lea, b.g);
-      haze = (L == 1 ? 0.46 : 0.24) + 0.26 * down;
+      if (foot > 0.0) c = mix(c, mix(vec3(0.20, 0.34, 0.18), vec3(0.45, 0.55, 0.28), 0.35 + 0.4 * fbm(lp * vec2(0.022, 0.06) + float(L) * 9.0)) * (uClimate == 0 ? 1.0 : 0.0) + (uClimate == 0 ? vec3(0.0) : mix(wood, lea, 0.7)), foot);
+      haze = (L == 1 ? 0.46 : 0.24) + 0.26 * down + 0.16 * foot;
     }
     col = mix(col, mix(c, horizon, haze), b.a);
   }
@@ -470,7 +488,7 @@ vec3 material(uint m, ivec2 c, vec2 w) {
     ivec2 r = c & ivec2(7, 7);
     if (r.x == 0 || r.y == 0) col *= 0.82;
     if (r.x == 4 && r.y == 4) col *= 1.22;
-    return col;
+    return col * 0.80;
   }
   return base * (0.85 + 0.3 * n);
 }
@@ -481,7 +499,7 @@ vec3 material(uint m, ivec2 c, vec2 w) {
  * a bright, readable world, and the worker's lamp does the rest.
  */
 float caveLight(ivec2 c, float surf) {
-  return mix(1.0, 0.42, smoothstep(4.0, 130.0, float(c.y) - surf));
+  return mix(1.0, 0.52, smoothstep(4.0, 150.0, float(c.y) - surf));
 }
 
 /** Soil that grows grass: earth, loose earth and loam, open to the sky. */
@@ -580,42 +598,70 @@ vec3 airColour(ivec2 c, float surf, float open) {
  * and re-forms. Brighter than white in places on purpose: the bloom pass
  * picks that up and the pool glows.
  */
-vec3 lavaColour(ivec2 c) {
-  vec2 p = vWorld;
+vec3 lavaColour(float deep, bool top) {
+  // Plates of dark crust adrift on the melt, bright where they part.
   float t = uTime;
-  float flow = fbm(p * 0.07 + vec2(t * 0.05, -t * 0.03));
-  float veins = fbm(p * 0.16 + vec2(-t * 0.09, t * 0.04) + flow * 2.0);
-  float crust = smoothstep(0.42, 0.62, veins);
-  vec3 hot = vec3(1.55, 0.95, 0.30);
-  vec3 warm = vec3(1.15, 0.36, 0.06);
-  vec3 skin = vec3(0.30, 0.07, 0.03);
-  vec3 col = mix(hot, warm, smoothstep(0.30, 0.55, flow));
-  col = mix(col, skin, crust * 0.85);
-  // The surface boils: bright blisters that pop and fade.
-  if (matAt(c + ivec2(0, -1)) != 14u) {
-    col = mix(col, hot * 1.2, 0.35 + 0.25 * sin(p.x * 0.5 + t * 3.0));
+  vec2 p = vWorld + vec2(vnoise(vWorld * 0.11 + t * 0.05), vnoise(vWorld * 0.11 + 7.0 - t * 0.04)) * 9.0;
+  vec2 q = p * vec2(0.085, 0.115) + vec2(t * 0.045, 0.0);
+  ivec2 cell = ivec2(floor(q));
+  float d1 = 9.0;
+  float d2 = 9.0;
+  float who = 0.0;
+  for (int k = 0; k < 9; k++) {
+    ivec2 o = cell + ivec2(k % 3 - 1, k / 3 - 1);
+    float h = hash1(o);
+    vec2 at0 = vec2(o) + 0.5 + 0.38 * vec2(sin(t * 0.35 + h * 40.0), cos(t * 0.28 + h * 71.0));
+    float d = length(q - at0);
+    if (d < d1) { d2 = d1; d1 = d; who = h; } else if (d < d2) d2 = d;
+  }
+  float gap = d2 - d1;
+  float heat = 0.5 + 0.5 * sin(t * (0.5 + who) + who * 30.0);
+  vec3 crust = mix(vec3(0.16, 0.055, 0.035), vec3(0.48, 0.12, 0.035), heat * 0.6 + 0.4 * vnoise(vWorld * 0.9));
+  vec3 melt = mix(vec3(1.0, 0.38, 0.05), vec3(1.35, 0.92, 0.34), smoothstep(0.10, 0.0, gap));
+  // Some plates are still soft and glow through, most have gone dull.
+  float soft = smoothstep(0.62, 0.95, who);
+  vec3 col = mix(melt, mix(crust, melt * 0.72, soft), smoothstep(0.03, 0.13 + 0.10 * who, gap + (vnoise(vWorld * 0.8) - 0.5) * 0.07));
+  col += vec3(0.40, 0.10, 0.01) * smoothstep(0.42, 0.05, gap) * 0.55;
+  if (top) {
+    float roll = vnoise(vec2(vWorld.x * 0.30 - t * 0.5, t * 0.4));
+    col = mix(col, vec3(1.40, 1.00, 0.42), smoothstep(1.9, 0.4, deep + (roll - 0.5) * 1.2) * 0.85);
   }
   return col;
 }
 
 /** Acid: a sickly green that glows faintly, with bubbles rising through it. */
-vec3 acidColour(ivec2 c, float dnorm) {
+vec3 acidColour(ivec2 c, float deep, bool top) {
   vec2 p = vWorld;
-  vec3 col = mix(uPalette[15] * 1.1, uPalette[15] * 0.38, dnorm);
-  // Murky swirls, so a pool has depth rather than being a flat green.
-  float swirl = fbm(p * 0.06 + vec2(uTime * 0.04, -uTime * 0.02));
-  col *= 0.75 + 0.5 * swirl;
-  float bubble = hash1(ivec2(floor(p.x * 0.5), floor(p.y * 0.5 + uTime * 4.0)));
-  if (bubble > 0.97) col += vec3(0.25, 0.35, 0.12);
-  col *= 0.9 + 0.15 * fbm(p * 0.12 + vec2(0.0, uTime * 0.3));
-  if (matAt(c + ivec2(0, -1)) != 15u) col += vec3(0.10, 0.14, 0.04);
+  float t = uTime;
+  float d = 1.0 - exp(-deep * 0.22);
+  vec3 col = mix(vec3(0.50, 0.66, 0.10), vec3(0.13, 0.24, 0.05), d);
+  // Murky swirls that turn over slowly.
+  float swirl = fbm(p * 0.09 + vec2(t * 0.07, -t * 0.05));
+  col *= 0.62 + 0.80 * swirl;
+  float vein = 1.0 - abs(vnoise(p * vec2(0.16, 0.24) + vec2(t * 0.12, t * 0.2)) * 2.0 - 1.0);
+  col += vec3(0.20, 0.26, 0.05) * pow(vein, 6.0) * (1.0 - 0.6 * d);
+  // Round bubbles on their way up, each in a lane of its own.
+  float lane = floor(p.x / 4.0);
+  float h = hash1(ivec2(int(lane), 57));
+  float rise = p.y / 9.0 + t * (0.35 + 0.4 * h) + h * 9.0;
+  vec2 b = vec2(fract(p.x / 4.0) * 4.0 - 2.0 + sin(rise * 5.0 + h * 6.0) * 0.6, (fract(rise) - 0.5) * 9.0);
+  float big = 0.5 + 0.7 * hash1(ivec2(int(lane), int(floor(rise))));
+  float rim = smoothstep(big, big - 0.3, length(b)) * step(0.45, hash1(ivec2(int(lane) + 9, int(floor(rise)))));
+  col = mix(col, vec3(0.80, 0.92, 0.42), rim * (0.35 + 0.65 * smoothstep(big - 0.55, big - 0.1, length(b))));
+  if (top) {
+    float froth = vnoise(vec2(p.x * 0.55 + t * 0.4, t * 0.7));
+    col = mix(col, vec3(0.86, 0.95, 0.50), smoothstep(1.7, 0.3, deep + (froth - 0.5) * 1.3) * 0.85);
+  }
   return col;
 }
 
 /** Oil: black and heavy, its skin throwing back what light there is. */
 vec3 oilColour(ivec2 c, float deep, bool top) {
   vec2 p = vWorld;
-  vec3 col = vec3(0.020, 0.018, 0.022) + vec3(0.035, 0.030, 0.040) * fbm(p * 0.08 + vec2(uTime * 0.04, 0.0));
+  vec3 col = vec3(0.030, 0.024, 0.024) + vec3(0.060, 0.048, 0.044) * fbm(p * 0.08 + vec2(uTime * 0.04, 0.0));
+  // Long slow folds with a dull shine on them, so a full pocket is no black hole.
+  float fold = 1.0 - abs(vnoise(p * vec2(0.055, 0.20) + vec2(uTime * 0.06, fbm(p * 0.05) * 3.0)) * 2.0 - 1.0);
+  col += vec3(0.105, 0.088, 0.100) * pow(fold, 5.0);
   float slow = vnoise(vec2(p.x * 0.10 + uTime * 0.16, p.y * 0.9));
   if (top) {
     float skin = smoothstep(1.6, 0.2, deep + (slow - 0.5) * 0.8);
@@ -628,27 +674,42 @@ vec3 oilColour(ivec2 c, float deep, bool top) {
 }
 
 /**
- * Spray about a thin fall of water: the stream itself is a cell or two wide in
- * the grid, what the eye sees of it is wider and in rags.
+ * Water on its way down past this point: 0 none, 1 a full stream. The grid
+ * holds single cells with gaps between them; the eye wants one ribbon.
  */
-float spray(ivec2 c) {
-  float best = 0.0;
-  for (int k = -3; k <= 3; k++) {
-    ivec2 q = c + ivec2(k, 0);
-    if (matAt(q) != 7u) continue;
-    if (matAt(q + ivec2(0, -3)) != 7u && matAt(q + ivec2(0, 3)) != 7u) continue;
-    int wide = 1;
-    for (int j = 1; j <= 4; j++) {
-      if (matAt(q + ivec2(j, 0)) == 7u) wide++;
-      if (matAt(q - ivec2(j, 0)) == 7u) wide++;
+float falling(ivec2 c) {
+  // Mostly there is no water about, and four looks settle it.
+  if (matAt(c - ivec2(0, 1)) != 7u && matAt(c - ivec2(1, 2)) != 7u && matAt(c + ivec2(1, -2)) != 7u && matAt(c - ivec2(0, 3)) != 7u
+      && matAt(c - ivec2(2, 4)) != 7u && matAt(c + ivec2(2, -4)) != 7u && matAt(c - ivec2(0, 5)) != 7u) return 0.0;
+  float off = fract(vWorld.x) - 0.5;
+  float sum = 0.0;
+  float all = 0.0;
+  float rows = 0.0;
+  for (int k = 1; k <= 7; k++) {
+    uint m = matAt(c - ivec2(0, k));
+    if (!isVoid(m) && !isLiquidM(m)) break;
+    rows += 1.0;
+    for (int j = -2; j <= 2; j++) {
+      float w = exp(-(float(j) - off) * (float(j) - off) * 0.42);
+      all += w;
+      if (matAt(c + ivec2(j, -k)) == 7u) sum += w;
     }
-    if (wide > 4) continue;
-    best = max(best, 1.0 - abs(float(q.x) + 0.5 - vWorld.x) / 3.6);
   }
-  if (best <= 0.0) return 0.0;
-  float t = uTime;
-  float run = vnoise(vec2(vWorld.x * 1.25, vWorld.y * 0.13 - t * 5.0)) * 0.6 + vnoise(vec2(vWorld.x * 2.9, vWorld.y * 0.36 - t * 9.0)) * 0.4;
-  return best * smoothstep(0.62 - best * 0.42, 0.88 - best * 0.36, run);
+  return all <= 0.0 ? 0.0 : sum / all * min(1.0, rows / 3.0);
+}
+
+/** Whether water here is on its way down: air right under it, or on both sides. */
+bool streams(ivec2 c) {
+  for (int k = 1; k <= 6; k++) {
+    uint m = matAt(c + ivec2(0, k));
+    // One empty row is a bubble going up through a pool.
+    if (isVoid(m)) return isVoid(matAt(c + ivec2(0, k + 1)));
+    if (!isLiquidM(m)) break;
+  }
+  int air = 0;
+  for (int j = 1; j <= 4; j++) if (isVoid(matAt(c + ivec2(j, 0)))) { air++; break; }
+  for (int j = 1; j <= 4; j++) if (isVoid(matAt(c - ivec2(j, 0)))) { air++; break; }
+  return air > 0 && matAt(c - ivec2(0, 2)) == 7u;
 }
 
 /**
@@ -657,7 +718,6 @@ float spray(ivec2 c) {
  * point lies, in cells and finer than a cell.
  */
 vec4 liquid(uint lm, ivec2 c, float wet, float open) {
-  if (lm == 14u) return vec4(lavaColour(c), 1.0);
   float deep = 0.0;
   // Up to the surface. The banks count as water, but the roof of a full cave
   // is no surface: nothing glitters there.
@@ -671,8 +731,9 @@ vec4 liquid(uint lm, ivec2 c, float wet, float open) {
   if (isVoid(matAt(c))) { deep = 0.0; sky_ = true; }
   // Daylight from the surface, gone by the depth the search above gives up at.
   float lid = sky_ ? 1.0 - smoothstep(3.0, 13.5, deep) : 0.0;
+  if (lm == 14u) return vec4(lavaColour(deep, sky_), 1.0);
   if (lm == 16u) return vec4(oilColour(c, deep, sky_), 0.96);
-  if (lm == 15u) return vec4(acidColour(c, clamp(deep / 8.0, 0.0, 1.0)), 0.80);
+  if (lm == 15u) return vec4(acidColour(c, deep, sky_), 0.90);
 
   vec2 p = vWorld;
   float t = uTime;
@@ -734,6 +795,8 @@ vec3 solidColour(uint m, ivec2 c, float surf, float open_, float cov, vec2 grad)
     m = votedMaterial(m2, c2, vWorld + off, margin);
   }
   vec3 col = material(m, c, vWorld);
+  // Plain stone keeps back so that ore can lead.
+  if (m == 2u || m == 8u) col = mix(col, uPalette[m] * 0.86, 0.26);
   float below = float(c.y) - surf;
 
   // Soil profile: a dark humus band under the surface, then the subsoil
@@ -757,7 +820,8 @@ vec3 solidColour(uint m, ivec2 c, float surf, float open_, float cov, vec2 grad)
   col = mix(col, col * vec3(0.86, 0.88, 0.94), smoothstep(10.0, 260.0, below));
 
   // Seams: a soft dark line where two solids meet, so veins sit in the rock.
-  col *= mix(0.62, 1.0, smoothstep(0.0, 0.42, margin));
+  // Loose stuff lies against its neighbour without one.
+  col *= mix(m == 1u || m == 6u || m == 9u || m == 13u ? 0.84 : 0.62, 1.0, smoothstep(0.0, 0.42, margin));
 
   // Relief from the coverage gradient, lit from the sun's side.
   float slope = length(grad);
@@ -811,20 +875,27 @@ void main() {
     // The surface rises and falls by a fraction of a cell.
     float wave = sin(vWorld.x * 0.21 + uTime * 1.7) * 0.22 + sin(vWorld.x * 0.47 - uTime * 2.6) * 0.13;
     vec3 wet = wetness(vWorld + vec2(0.0, wave));
+    float fall = m == 0u && fill < 0.9 && (wet.y < 0.5 || wet.y == 7.0) ? falling(c) : 0.0;
+    bool thread = wetCell ? wet.y == 7.0 && streams(c) : fall > 0.0 && (fall < 0.7 || isVoid(matAt(c + ivec2(0, 1))) || isVoid(matAt(c - ivec2(0, 1))));
     if (wet.y > 0.5) {
       float in_ = smoothstep(0.42, 0.58, wet.x);
+      if (thread && wet.y == 7.0) in_ *= 0.12;
       vec4 lq = liquid(uint(wet.y + 0.5), c, wet.x, open);
       if (in_ > 0.0) {
         col = mix(col, lq.rgb, in_ * lq.a);
         lit = wet.y < 13.5 || wet.y > 14.5;
       }
     }
-    // Not in the dry: only where there is water in the neighbourhood at all.
-    if (wet.y < 0.5 || wet.y == 7.0) {
-      if (matAt(c + ivec2(1, 0)) == 7u || matAt(c - ivec2(1, 0)) == 7u || matAt(c + ivec2(3, 0)) == 7u || matAt(c - ivec2(3, 0)) == 7u || wet.y == 7.0) {
-        float sp = spray(c);
-        col = mix(col, vec3(0.80, 0.90, 0.95) * mix(0.74, 1.0, open), sp * 0.80);
-      }
+    if (thread) {
+      // Two sheets of streaks running down at different speeds, white where they
+      // meet, frayed at the sides.
+      float t = uTime;
+      float s1 = vnoise(vec2(vWorld.x * 1.15, vWorld.y * 0.10 - t * 4.2));
+      float s2 = vnoise(vec2(vWorld.x * 2.7 + 9.0, vWorld.y * 0.22 - t * 7.5));
+      float body = smoothstep(0.03, 0.34, fall);
+      float streak = smoothstep(0.30, 0.78, s1 * 0.6 + s2 * 0.4 + body * 0.12);
+      vec3 water = mix(vec3(0.34, 0.58, 0.68), vec3(0.93, 0.97, 0.99), streak) * mix(0.62, 1.0, open);
+      col = mix(col, water, body * (0.34 + 0.56 * streak));
     }
     if (wet.z > 0.0) {
       float puff = fbm(vWorld * 0.12 + vec2(uTime * 0.12, uTime * 0.2));

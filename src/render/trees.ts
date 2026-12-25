@@ -504,7 +504,7 @@ export class Forest {
         const u = Math.min(1, t.fell / FALL);
         // Slow to go and then all at once, with a small bounce at the end.
         const settle = Math.max(0, t.fell - FALL);
-        angle = t.dir * (Math.PI / 2.04) * (Math.pow(u, 2.6) - 0.05 * Math.exp(-settle * 9) * Math.sin(settle * 26));
+        angle = t.dir * 1.40 * (Math.pow(u, 2.6) - 0.05 * Math.exp(-settle * 9) * Math.sin(settle * 26));
         alpha = Math.max(0, 1 - settle / FADE);
         if (before < FALL && t.fell >= FALL) {
           const len = FULL * t.size;

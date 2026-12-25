@@ -434,6 +434,37 @@ function drawSmoother(mat: Uint8Array, tx: number, ty: number, size: number, m: 
   fillPolygon(mat, 4, m, mode);
 }
 
+/** Smooth noise, -128 to 127, one value to every 2^s cells and eased between them. */
+function swell(x: number, y: number, s: number, salt: number): number {
+  const node = (i: number, j: number): number => (Math.imul(Math.imul(i + 57 * j + salt, 0x27d4eb2d) ^ (mapSeed + salt), 0x165667b1) >>> 24) - 128;
+  const n = 1 << s;
+  const fx = x & (n - 1);
+  const fy = y & (n - 1);
+  const i = x >> s;
+  const j = y >> s;
+  const top = node(i, j) * (n - fx) + node(i + 1, j) * fx;
+  const low = node(i, j + 1) * (n - fx) + node(i + 1, j + 1) * fx;
+  return (top * (n - fy) + low * fy) >> (2 * s);
+}
+
+/**
+ * Bends the whole landscape a few cells this way and that. The chunks come on a
+ * grid of eight, and without this every wall, roof and seam that runs along it
+ * shows as a ruled line with a notch at each step.
+ */
+function warp(mat: Uint8Array): void {
+  const from = mat.slice();
+  for (let y = 0; y < GRID_H; y++) {
+    for (let x = 0; x < GRID_W; x++) {
+      const dx = (swell(x, y, 5, 11) * 5 + swell(x, y, 3, 23) * 2) >> 7;
+      const dy = (swell(x, y, 5, 37) * 5 + swell(x, y, 3, 41) * 2) >> 7;
+      const sx = Fx.clamp(x + dx, 0, GRID_W - 1);
+      const sy = Fx.clamp(y + dy, 0, GRID_H - 1);
+      mat[y * GRID_W + x] = from[sy * GRID_W + sx];
+    }
+  }
+}
+
 /** Zooms the map into the world's landscape. */
 export function zoomMap(w: World, map: Uint8Array, seed: number): void {
   const mat = w.mat;
@@ -456,6 +487,8 @@ export function zoomMap(w: World, map: Uint8Array, seed: number): void {
       }
     }
   }
+
+  warp(mat);
 
   // The floor, whatever the chunks did near it.
   for (let y = GRID_H - BEDROCK_ROWS; y < GRID_H; y++) {
