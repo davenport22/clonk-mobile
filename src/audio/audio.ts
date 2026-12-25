@@ -1,9 +1,12 @@
+import { Music } from './music';
+
 const SOUND_KEY = 'undermine.sound';
+const MUSIC_KEY = 'undermine.music';
 const LOUD = 0.35;
 
-function storedSound(): boolean {
+function stored(key: string): boolean {
   try {
-    return localStorage.getItem(SOUND_KEY) !== '0';
+    return localStorage.getItem(key) !== '0';
   } catch {
     return true;
   }
@@ -20,7 +23,10 @@ export class Sfx {
   private noise: AudioBuffer | null = null;
   private lastDig = 0;
   private lastStep = 0;
-  enabled = storedSound();
+  enabled = stored(SOUND_KEY);
+  /** Whether the tunes play. Sound off silences them too. */
+  tunes = stored(MUSIC_KEY);
+  private music: Music | null = null;
   /** Where the next sounds come from: loudness and side, from the camera. */
   private near = 1;
   private side = 0;
@@ -38,6 +44,21 @@ export class Sfx {
       // The choice lasts for this round.
     }
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(on ? LOUD : 0, this.ctx.currentTime, 0.05);
+  }
+
+  setTunes(on: boolean): void {
+    this.tunes = on;
+    try {
+      localStorage.setItem(MUSIC_KEY, on ? '1' : '0');
+    } catch {
+      // The choice lasts for this round.
+    }
+    this.music?.setOn(on);
+  }
+
+  /** The tune being played, or nothing. */
+  get tune(): string {
+    return this.music?.playing ?? '';
   }
 
   /** Sounds after this come from there: -1..1 across the view, distance in views. */
@@ -98,8 +119,11 @@ export class Sfx {
   air(depth: number, wind: number, rain: boolean): void {
     if (!this.ctx || !this.wind || !this.cave || !this.rainy) return;
     const t = this.ctx.currentTime;
-    this.wind.gain.setTargetAtTime((0.12 + wind * 0.3) * (1 - depth), t, 0.8);
-    this.cave.gain.setTargetAtTime(depth * 0.5, t, 0.8);
+    this.music?.depth(depth);
+    // The wind steps back while there is music, and has the pauses to itself.
+    const room = this.tune === '' ? 1 : 0.4;
+    this.wind.gain.setTargetAtTime((0.12 + wind * 0.3) * (1 - depth) * room, t, 0.8);
+    this.cave.gain.setTargetAtTime(depth * 0.5 * room, t, 0.8);
     this.rainy.gain.setTargetAtTime(rain ? 1.6 * (1 - depth * 0.8) : 0, t, 0.8);
     if (!this.enabled || t < this.nextCall) return;
     const first = this.nextCall === 0;
@@ -117,6 +141,8 @@ export class Sfx {
 
   /** Stops everything for good; a new round makes its own. */
   close(): void {
+    this.music?.stop();
+    this.music = null;
     for (const l of this.loops) l.stop();
     this.loops = [];
     void this.ctx?.close();
@@ -162,6 +188,8 @@ export class Sfx {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     this.startAir();
+    this.music = new Music(ctx, master, this.tunes);
+    this.music.start();
     void ctx.resume();
   }
 

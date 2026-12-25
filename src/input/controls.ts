@@ -413,11 +413,13 @@ export class Controls {
   }
 
   selectTool(tool: number): void {
+    const other = tool !== this.tool;
     this.tool = tool;
     this.frame.sel = tool;
     this.radialSel = Math.max(0, RADIAL.indexOf(tool));
     this.paintRadial();
     this.ui.setTool(this.radialSel);
+    if (other) this.ui.explain(this.radialSel);
     this.onToolChange(tool);
   }
 
@@ -519,13 +521,12 @@ export class Controls {
         const ay = this.frame.dy;
         const d = this.keys.has('d');
         if (d || (this.keys.has(' ') && this.tool === TOOL.SHOVEL && (ax !== 0 || ay !== 0))) {
-          // The arrows point the shovel. Straight sideways the legs go along;
-          // any other way the worker follows its own tunnel. D is always the
-          // shovel, so nobody lights a fuse by digging.
+          // The arrows point the shovel, and the legs go along sideways, so
+          // that where nothing is left to dig the worker walks on. D is always
+          // the shovel, so nobody lights a fuse by digging.
           this.frame.ax = ax === 0 && ay === 0 ? this.facing * 64 : ax;
           this.frame.ay = ay;
           this.frame.dy = 0;
-          if (ay !== 0) this.frame.dx = 0;
           this.frame.sel = TOOL.SHOVEL;
           buttons |= BTN.ACTION;
         } else if (!this.hasCursor) {

@@ -21,6 +21,21 @@ export const TOOL_META = [
   { icon: 'flint', label: 'Flint', verb: 'THROW', tool: TOOL.FLINT },
 ];
 
+/** What each tool is for, in the order of the bar: in short, and where it comes from. */
+const TOOL_HELP: Array<[string, string]> = [
+  ['Digs earth, sand and rock. Not gold: that has to be blasted', 'Always with you'],
+  ['Wet clay. Lays a bridge or a ramp at any angle', 'Dig up clay, bring it to the base: one lump, one bridge'],
+  ['A stick of dynamite. Drops at your feet, 4 seconds to get away', 'Powder house: brimstone and coal'],
+  ['A barrel of gunpowder. A much bigger hole, 6 seconds to get away', 'Powder house: brimstone, coal and wood'],
+  ['A timber post from floor to roof. Stops a tunnel caving in', 'Base: wood'],
+  ['Track along the floor for the lorry that hauls your ore', 'Base: metal and wood'],
+  ['A stone that explodes where it lands. Thrown, no fuse', 'Turns up as you dig, or base: brimstone and coal'],
+];
+const WORN: Array<[number, string, string, string]> = [
+  [1, 'Axe', 'Fells trees for wood', 'Works by itself, no need to pick it'],
+  [2, 'Hammer', 'Needed to put up buildings', 'Works by itself, no need to pick it'],
+];
+
 /** Icon of a tool in the bar. Sprites are only cut once a page exists, hence a function. */
 const toolIcon = (i: number): string => {
   const ic = TOOL_META[i].icon;
@@ -44,7 +59,7 @@ const CREW_KEYS: Array<[string, string]> = [
   ['Crew: call, work, stop', K('C', 'G', 'V')],
   ['Hire, next worker', K('H', 'X')],
   ['Rank and skills', K('K')],
-  ['Catapult', `beside it: ${K('Q')} or a charge; up steep, down flat`],
+  ['Catapult', `beside it ${K('Q')} or a charge`],
   ['Boat', 'arrows sail it, up jumps off, down gets out'],
   ['Zoom, overview', K('+', '−', 'Tab')],
   ['Send crew to a spot', K('T')],
@@ -55,7 +70,8 @@ const HELP: Record<Help, Array<[string, string]>> = {
     ['Walk', K('←', '→')],
     ['Jump, climb; climb down', K('↑', '↓')],
     ['Hang from a ceiling, once learned; let go', K('↑', '↓')],
-    ['Dig', `hold ${K('D')}, steer with ${K('←', '↑', '↓', '→')}, two for a slant`],
+    ['Dig', `hold ${K('D')} and ${K('←', '↓', '→')}`],
+    ['Dig a way up, on a slant', `hold ${K('D', '↑', '→')}`],
     ['Fell a tree', `double tap ${K('D')} beside it`],
     ['Use the tool in hand', K('Space')],
     ['Loam bridge', `hold ${K('Space')}, turn with ${K('↑', '↓')}, let go`],
@@ -291,7 +307,8 @@ export class GameOverlay {
     tap(root.querySelector('#helpBtn')!, () => this.toggleKeys());
     // On the way up: the card it opens must not catch the end of this same tap.
     root.querySelector('#menuBtn')!.addEventListener('click', () => this.onPause());
-    tap(this.keysEl, (ev) => ((ev.target as HTMLElement).closest('.mb') ? this.onScheme() : this.toggleKeys()));
+    // A click, not a press: a finger on it may only want to scroll.
+    this.keysEl.addEventListener('click', (ev) => ((ev.target as HTMLElement).closest('.mb') ? this.onScheme() : this.toggleKeys()));
     tap(root.querySelector('#hose')!, () => this.onHose());
     tap(root.querySelector('#crewCall')!, () => this.onCall());
     tap(this.crewHire, () => this.onHire());
@@ -483,8 +500,12 @@ export class GameOverlay {
   setHelp(kind: Help): void {
     const swap = kind === 'keys' ? 'Play with mouse' : 'Play without mouse';
     this.keysEl.innerHTML =
-      `<h2>Controls</h2>${HELP[kind].map(([what, how]) => `<div><b>${what}</b><span>${how}</span></div>`).join('')}` +
-      (kind === 'touch' ? '' : `<div class="mb" role="button">${swap}${K('M')}</div>`);
+      `<section><h2>Controls</h2>${HELP[kind].map(([what, how]) => `<div><b>${what}</b><span>${how}</span></div>`).join('')}` +
+      (kind === 'touch' ? '' : `<div class="mb" role="button">${swap}${K('M')}</div>`) +
+      `</section><section><h2>Tools</h2>${[
+        ...TOOL_META.map((t, i) => [toolIcon(i), t.label, ...TOOL_HELP[i]]),
+        ...WORN.map(([g, name, what, from]) => [gearIcon(g), name, what, from]),
+      ].map(([icon, name, what, from]) => `<p>${icon}<span><b>${name}</b>${what}<small>${from}</small></span></p>`).join('')}</section>`;
   }
 
   private choices(): HTMLElement[] {
@@ -747,6 +768,11 @@ export class GameOverlay {
     this.hintEl.classList.add('show');
     clearTimeout(this.hintTimer);
     this.hintTimer = window.setTimeout(() => this.hintEl.classList.remove('show'), ms);
+  }
+
+  /** Says what a tool is for, when it is picked. */
+  explain(i: number): void {
+    this.hint(`${TOOL_META[i].label}: ${TOOL_HELP[i][0]}`, 3600);
   }
 
   net(text: string | null): void {

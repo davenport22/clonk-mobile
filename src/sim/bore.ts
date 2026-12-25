@@ -30,31 +30,41 @@ const UP_PACE = Fx.ratio(60, 100);
 /** Faster than this a body is falling, and no shovel stops that. */
 const FALLING = Fx.of(2);
 
+/** How far over the bore the shovel gets from where one stands. */
+const REACH = 6;
+
 export interface Bore {
   vx: number;
   vy: number;
+  /** Cells above the body the bore is cut, for a worker who stands and digs at the roof. */
+  lift: number;
 }
-const bore: Bore = { vx: 0, vy: 0 };
+const bore: Bore = { vx: 0, vy: 0, lift: 0 };
+
+function solidIn(w: World, x0: number, x1: number, y0: number, y1: number): boolean {
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (SOLID[at(w, x, y)] === 1) return true;
+  return false;
+}
 
 /**
- * Whether there is something to stand on, or in a shaft something to lean
- * against. Whoever holds on to a wall or a roof, or is digging already, can
- * also cut out of a shaft sideways.
+ * Whether there is something to stand on. Whoever holds on to a wall or a roof
+ * can also cut out of a shaft sideways, and one who has begun to goes on for
+ * the few cells until the new floor carries them. Nobody is held up by walls
+ * alone: that way a shovel would fly.
  */
-function braced(w: World, id: number, px: number, py: number, dx: number, dy: number): boolean {
-  const drop = dy < 0 ? 4 : 3;
-  for (let y = py + HH + 1; y <= py + HH + drop; y++) {
-    for (let x = px - HW; x <= px + HW; x++) if (SOLID[at(w, x, y)] === 1) return true;
-  }
-  const holds = dx !== 0 && (w.ents.flags[id] & (EF.CLIMBING | EF.HANGING | EF.DIGGING)) !== 0;
-  if (dy >= 0 && !holds) return false;
-  for (let y = py - HH - 4; y <= py + HH; y++) {
-    for (let r = 1; r <= 6; r++) {
-      if (dx <= 0 && SOLID[at(w, px - HW - r, y)] === 1) return true;
-      if (dx >= 0 && SOLID[at(w, px + HW + r, y)] === 1) return true;
-    }
-  }
-  return false;
+function braced(w: World, id: number, px: number, py: number, dx: number): boolean {
+  if (solidIn(w, px - HW, px + HW, py + HH + 1, py + HH + 3)) return true;
+  if (dx === 0) return false;
+  const flags = w.ents.flags[id];
+  const x0 = dx > 0 ? px + HW + 1 : px - HW - 6;
+  if ((flags & (EF.CLIMBING | EF.HANGING)) !== 0) return solidIn(w, x0, x0 + 5, py - HH - 4, py + HH);
+  return (flags & EF.DIGGING) !== 0 && solidIn(w, x0, x0 + 5, py + HH + 1, py + HH + 2);
+}
+
+/** Whether a slant upwards has ground ahead to be cut into a ramp, at the soles or just under. */
+function rises(w: World, px: number, py: number, dx: number): boolean {
+  const x = px + dx * (HW + 2);
+  return solidIn(w, dx > 0 ? x : x - 1, dx > 0 ? x + 1 : x, py + HH - 2, py + HH + 1);
 }
 
 /**
@@ -62,11 +72,15 @@ function braced(w: World, id: number, px: number, py: number, dx: number, dy: nu
  * dig or nothing to stand on. Reads the world and changes nothing, because
  * movement prediction asks too.
  */
-export function planBore(w: World, id: number, dx: number, dy: number, held: boolean): Bore | null {
+export function planBore(w: World, id: number, dx: number, dy: number, held: boolean, rungs: boolean): Bore | null {
   const e = w.ents;
+  bore.lift = 0;
   if (e.vy[id] > FALLING) return null;
   const px = Fx.floor(e.x[id]);
   const py = Fx.floor(e.y[id]);
+  if (dy < 0 && dx === 0 && !held && !rungs) return overhead(w, id, px, py);
+  // Back over the hole just dug there is no ramp to be had: down it goes on foot.
+  if (dy < 0 && dx !== 0 && !held && !rises(w, px, py, dx)) dy = 0;
   // Upwards a slant climbs one for every two along, a ramp that can be walked.
   const fx = dx * FEEL;
   const fy = dx !== 0 && dy < 0 ? -2 : dy * FEEL;
@@ -90,7 +104,7 @@ export function planBore(w: World, id: number, dx: number, dy: number, held: boo
   if (cells === 0 || !way) return null;
   // Timber in the way of a level cut is the axe's business.
   if (wood && dy === 0 && hasGear(w, id, GEAR.AXE)) return null;
-  if (!held && !braced(w, id, px, py, dx, dy)) return null;
+  if (!held && !(rungs && dy < 0) && !braced(w, id, px, py, dx)) return null;
   // Rock goes at half the speed of earth.
   const slow = (v: number): number => Fx.idiv((knows(w, id, SKILL.DIG) ? v + (v >> 2) : v) * 4 * cells, 2 * cells + work);
   if (dx === 0) bore.vx = 0;
@@ -101,13 +115,43 @@ export function planBore(w: World, id: number, dx: number, dy: number, held: boo
   return bore;
 }
 
+/**
+ * Straight up: feet on the ground, shovel over the head. The roof comes down
+ * as far as arms reach, and no body goes up with it.
+ */
+function overhead(w: World, id: number, px: number, py: number): Bore | null {
+  if (!solidIn(w, px - HW, px + HW, py + HH + 1, py + HH + 1)) return null;
+  for (let k = 1; k <= REACH; k++) {
+    let work = 0;
+    let cells = 0;
+    // Only the upper half: what stands beside the legs is left alone.
+    for (let y = TOP; y < 0; y++) {
+      const half = HALF[-y];
+      for (let x = -half; x <= half; x++) {
+        const m = at(w, px + x, py - 1 + y - k);
+        if (m === MAT.WOOD || DIGGABLE[m] !== 1) continue;
+        cells++;
+        work += DIG_COST[m];
+      }
+    }
+    if (cells === 0) continue;
+    bore.vx = 0;
+    bore.vy = 0;
+    // A row of earth takes two ticks, one of rock about four.
+    const wait = Math.max(2, Fx.idiv(work * (knows(w, id, SKILL.DIG) ? 3 : 4), cells * 4));
+    bore.lift = w.tick % wait === 0 ? k : 0;
+    return bore;
+  }
+  return null;
+}
+
 /** Clears the bore round where the body is about to be. Returns the last ground taken, or -1. */
 export function clearBore(w: World, id: number, b: Bore, took: (m: number) => void): number {
   const e = w.ents;
   const tx = Fx.floor(e.x[id] + b.vx);
-  const ty = Fx.floor(e.y[id] + b.vy) - 1;
+  const ty = Fx.floor(e.y[id] + b.vy) - 1 - b.lift;
   let last = -1;
-  for (let y = TOP; y <= BOTTOM; y++) {
+  for (let y = TOP; y <= (b.lift > 0 ? -1 : BOTTOM); y++) {
     const half = HALF[y < 0 ? -y : y];
     for (let x = -half; x <= half; x++) {
       const m = at(w, tx + x, ty + y);
