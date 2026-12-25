@@ -2,14 +2,14 @@ import { loadOf, roomFor, shoulder, unload } from './load';
 import { XP, gain } from './skill';
 import * as Fx from '../fx/fx';
 import {
-  BATTERY_CHARGE, BATTERY_H, BATTERY_W, CLONK_H, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAB_H, LAB_W, LAND_LEVEL,
+  BATTERY_CHARGE, BATTERY_H, BATTERY_W, CLONK_H, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAB_H, LAB_W, LAND_LEVEL, SAWMILL_H, SAWMILL_W,
   MAST_H, MAST_W, PUMP_H, PUMP_W,  TURBINE_H, TURBINE_W,
 } from '../data/config';
 import { CHUNK_KIND, CHUNK_KIND_COUNT, DIGGABLE, LIQUID, MAT, SOLID } from '../data/materials';
 import { CLIMATE, climateOf } from './climate';
 import { gridOf } from './wires';
 import { hosed, pumpThrough, stepHose } from './hose';
-import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, MAST_COST, PUMP_COST, TURBINE_COST, type Cost } from './costs';
+import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, MAST_COST, PUMP_COST, SAWMILL_COST, TURBINE_COST, type Cost } from './costs';
 import { GEAR, hasGear, stepBench } from './gear';
 import { at, setCell } from './grid';
 import { hash2 } from './rng';
@@ -24,6 +24,7 @@ import { EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type Wo
  */
 
 const COSTS: Record<number, Cost[]> = {
+  [EK.SAWMILL]: SAWMILL_COST,
   [EK.FOUNDRY]: FOUNDRY_COST,
   [EK.TURBINE]: TURBINE_COST,
   [EK.LAB]: LAB_COST,
@@ -34,6 +35,7 @@ const COSTS: Record<number, Cost[]> = {
 
 /** Width and height of each building that stands on a plot. */
 export const SIZE: Record<number, [number, number]> = {
+  [EK.SAWMILL]: [SAWMILL_W, SAWMILL_H],
   [EK.FOUNDRY]: [FOUNDRY_W, FOUNDRY_H],
   [EK.TURBINE]: [TURBINE_W, TURBINE_H],
   [EK.LAB]: [LAB_W, LAB_H],
@@ -43,8 +45,9 @@ export const SIZE: Record<number, [number, number]> = {
 };
 
 /** Everything a hammer can mark out, in the order it makes sense. */
-export const BUILDINGS: number[] = [EK.FOUNDRY, EK.TURBINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY, EK.MAST];
+export const BUILDINGS: number[] = [EK.SAWMILL, EK.FOUNDRY, EK.TURBINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY, EK.MAST];
 export const BUILDING_NAMES: Record<number, string> = {
+  [EK.SAWMILL]: 'Sawmill',
   [EK.FOUNDRY]: 'Foundry',
   [EK.TURBINE]: 'Wind turbine',
   [EK.LAB]: 'Powder house',
@@ -57,7 +60,7 @@ export const BUILDING_NAMES: Record<number, string> = {
   [EK.CATAPULT]: 'Catapult',
 };
 /** The ones that run on power. */
-export const CONSUMERS: number[] = [EK.FOUNDRY, EK.LAB, EK.ELEVATOR, EK.PUMP];
+export const CONSUMERS: number[] = [EK.SAWMILL, EK.FOUNDRY, EK.LAB, EK.ELEVATOR, EK.PUMP];
 
 export function costOf(kind: number): Cost[] {
   return COSTS[kind] ?? ELEVATOR_COST;

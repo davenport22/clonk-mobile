@@ -37,6 +37,7 @@ import { boatUnder, deckOf, sail } from './boat';
 import { catapultAt, fling, wound } from './catapult';
 import { clearBore, glide, planBore, type Bore } from './bore';
 import { hurt } from './explode';
+import { atMill, dragged, grab, layTrunk, letGo, millOf, sawTrunk, trunkAt } from './trunk';
 import { aimsLoam, standing, stepLoam } from './loam';
 import { homeward, lorryAt, push } from './lorry';
 import { GEAR, findFlint, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
@@ -63,6 +64,7 @@ const SWIM_X = Fx.ratio(9, 10);
 const GRAV = Fx.ratio(22, 100);
 const MAX_FALL = Fx.of(6);
 const JUMP = Fx.ratio(-38, 10);
+const HOP = Fx.ratio(-28, 10);
 const CLIMB = Fx.ratio(-8, 10);
 /** Rows of wall anybody gets up; higher takes a climber. */
 const SCRAMBLE = 22;
@@ -157,9 +159,15 @@ function fells(w: World, id: number, inp: InputFrame): boolean {
   return treeInFront(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0) >= 0;
 }
 
+/** The felled trunk a worker means to saw up where it stands, or -1. */
+function sawing(w: World, id: number, inp: InputFrame): number {
+  if ((inp.buttons & BTN.CHOP) === 0 || inp.sel !== TOOL.SHOVEL || (w.ents.flags[id] & EF.GROUNDED) === 0) return -1;
+  return trunkAt(w, id);
+}
+
 /** How a worker steered by hand digs this tick, or null. Aim first, stick second, facing last. */
 function boring(w: World, id: number, inp: InputFrame): Bore | null {
-  if (inp.sel !== TOOL.SHOVEL || (inp.buttons & BTN.ACTION) === 0 || !byHand(w, id) || fells(w, id, inp)) return null;
+  if (inp.sel !== TOOL.SHOVEL || (inp.buttons & BTN.ACTION) === 0 || !byHand(w, id) || fells(w, id, inp) || sawing(w, id, inp) >= 0) return null;
   const e = w.ents;
   let dx = stickDir(inp.ax);
   let dy = stickDir(inp.ay);
@@ -367,7 +375,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (sx === 0 && sy < 0) cling = wallNear(w, px, py, e.facing[id]);
     const wall = cling !== 0 && columnSolid(w, px + cling * (HW + 1), py - HH + 1, py + HH - 1);
 
-    if (sx !== 0) e.vx[id] = human ? pace(e.vx[id], sx, onGround, knows(w, id, SKILL.RUN) ? SPRINT : RUN) : sx * (onGround ? WALK : AIR);
+    if (sx !== 0) e.vx[id] = human ? pace(e.vx[id], sx, onGround, dragged(w, id) >= 0 ? WALK : knows(w, id, SKILL.RUN) ? SPRINT : RUN) : sx * (onGround ? WALK : AIR);
     else if (cling !== 0) e.vx[id] = cling * AIR;
     else if (onGround) e.vx[id] = human ? pace(e.vx[id], 0, true, RUN) : 0;
 
@@ -406,7 +414,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
       (sy < 0 && !follows && !(human && aimsShot(w, id, inp)) && prevDy > -STICK_DEAD) ||
       ((inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0);
     if (grounded(w, id, HW, HH) && jumpEdge) {
-      e.vy[id] = JUMP;
+      // No great leaps with a tree in tow.
+      e.vy[id] = human && dragged(w, id) >= 0 ? HOP : JUMP;
       onGround = false;
       walking = false;
     }
@@ -434,6 +443,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const e = w.ents;
   const human = byHand(w, id);
   const chops = fells(w, id, inp);
+  const log = chops ? -1 : sawing(w, id, inp);
   // Dig first, then move into what was dug.
   const bore = boring(w, id, inp);
   if (bore !== null) digBore(w, id, bore);
@@ -467,6 +477,12 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
     } else if (chops) {
       chopTree(w, id, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0);
       setFlag(w, id, EF.DIGGING, true);
+    } else if (log >= 0) {
+      e.aux[id] = 0;
+      const able = hasGear(w, id, GEAR.SAW);
+      setFlag(w, id, EF.DIGGING, able);
+      if (able) sawTrunk(w, id, log);
+      else if (human && (prevBtn & BTN.CHOP) === 0) pushEvent(w, EV.DENY, Fx.floor(e.x[id]), Fx.floor(e.y[id]), 11, owner);
     } else if (bore !== null) {
       e.aux[id] = 0;
       setFlag(w, id, EF.DIGGING, true);
@@ -516,7 +532,13 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   pickup(w, id);
   supply(w, id);
   // The crew brings things home by itself; whoever is steered puts them down.
-  if (!human) deposit(w, id);
+  if (!human) {
+    deposit(w, id);
+    if (dragged(w, id) >= 0) {
+      const mill = millOf(w, e.team[id], Fx.floor(e.x[id]));
+      if (mill < 0 || atMill(w, mill, id)) letGo(w, id);
+    }
+  }
   carryFollow(w, id);
   if (e.kind[id] === EK.CLONK) {
     e.pbtn[id] = inp.buttons;
@@ -691,7 +713,7 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
   dug(w, id, cells);
   findFlint(w, id, material, cells);
   // Undermining a tree brings it down as surely as cutting it.
-  fellAround(w, tx, ty);
+  fellAround(w, tx, ty, w.ents.facing[id]);
   spoil(w, tx, ty);
   pushEvent(w, EV.DIG, tx, ty, material, w.ents.team[id]);
 }
@@ -700,7 +722,8 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
 function spoil(w: World, x: number, y: number): void {
   for (let k = 0; k < CHUNK_KIND_COUNT; k++) {
     const per = CELLS_PER_ITEM[k];
-    if (per <= 0) continue;
+    // Chips off a trunk are kept count of until it comes down (layTrunk).
+    if (per <= 0 || k === CHUNK_KIND.WOOD) continue;
     while (w.digRemainder[k] >= per) {
       w.digRemainder[k] -= per;
       spawnChunk(w, x, y, k);
@@ -722,7 +745,7 @@ function digBore(w: World, id: number, b: Bore): void {
   findFlint(w, id, m, cells);
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
-  fellAround(w, cx, cy);
+  fellAround(w, cx, cy, e.facing[id]);
   spoil(w, cx, cy);
   // Dust and the scrape of the blade at its edge, a few times a second.
   if (w.tick % 7 !== 0) return;
@@ -735,10 +758,10 @@ const fellSeen = new Set<number>();
 
 /**
  * A cut trunk comes down. Every piece of wood left round the cut is traced, and
- * a piece that no longer stands on anything falls: its wood drops as logs where
- * the axe is, and its crown goes with it.
+ * a piece that no longer stands on anything topples away from the axe and stays
+ * lying there as a trunk (trunk.ts). Its crown is gone with the fall.
  */
-function fellAround(w: World, tx: number, ty: number): void {
+function fellAround(w: World, tx: number, ty: number, dir: number): void {
   const R = DIG_RADIUS + 2;
   fellSeen.clear();
   for (let y = ty - R; y <= ty + R; y++) {
@@ -748,6 +771,8 @@ function fellAround(w: World, tx: number, ty: number): void {
       let held = false;
       let topX = x;
       let topY = y;
+      let footX = x;
+      let footY = y;
       fellStack.length = 0;
       fellStack.push(y * GRID_W + x);
       fellSeen.add(y * GRID_W + x);
@@ -759,6 +784,10 @@ function fellAround(w: World, tx: number, ty: number): void {
         if (cy < topY) {
           topY = cy;
           topX = cx;
+        }
+        if (cy > footY) {
+          footY = cy;
+          footX = cx;
         }
         for (let dy = -1; dy <= 1; dy++) {
           for (let dx = -1; dx <= 1; dx++) {
@@ -780,6 +809,7 @@ function fellAround(w: World, tx: number, ty: number): void {
           if (at(w, xx, yy) === MAT.LEAVES) setCell(w, xx, yy, MAT.SKY);
         }
       }
+      layTrunk(w, footX, footY, dir);
       pushEvent(w, EV.FELL, topX, topY, 0, 255);
     }
   }
@@ -799,7 +829,10 @@ export function spawnChunk(w: World, x: number, y: number, kind: number): number
 
 function pickup(w: World, id: number): void {
   const e = w.ents;
-  if (loadOf(w, id) >= roomFor(w, id)) return;
+  if (dragged(w, id) >= 0 || loadOf(w, id) >= roomFor(w, id)) return;
+  // Somebody sent for a trunk takes it when there. By hand it takes a key.
+  const after = e.ordT[id];
+  if (!byHand(w, id) && after >= 0 && e.kind[after] === EK.TRUNK && !hasGear(w, id, GEAR.SAW) && trunkAt(w, id) === after && grab(w, id, after)) return;
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
   for (let i = 0; i < w.entCount; i++) {
@@ -821,6 +854,7 @@ function deposit(w: World, id: number): boolean {
   const e = w.ents;
   // Not what is on its way out to a building site.
   let item = e.carry[id];
+  if (dragged(w, id) >= 0) return false;
   while (item >= 0 && e.aux[item] === 1) item = e.carry[item];
   if (item < 0) return false;
   const team = e.team[id];
@@ -843,7 +877,11 @@ function deposit(w: World, id: number): boolean {
 function throwCarried(w: World, id: number, sx: number, sy: number): void {
   const e = w.ents;
   const item = e.carry[id];
-  if (item < 0) return;
+  if (item < 0) {
+    if (byHand(w, id)) grab(w, id, trunkAt(w, id));
+    return;
+  }
+  if (letGo(w, id)) return;
   if (byHand(w, id) && deposit(w, id)) {
     while (deposit(w, id));
     return;

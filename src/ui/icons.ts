@@ -15,6 +15,7 @@ const red = 'fill="#dd4f42"';
 
 export const ICONS = {
   shovel: svg(`<path ${wood} d="M4.2 2.8 6 1.9l8 11-1.9 1.3z"/><path ${steel} d="m10.8 14.6 4.5-3.2c3.4 1.2 5.6 5 5.3 10-4.8-.9-8.6-3.3-9.8-6.8z"/>`),
+  saw: svg(`<path ${steel} d="M8.5 8.2 22 11.6v2.6l-1.6 1.7-1.6-1.4-1.6 1.7-1.6-1.4-1.6 1.7-1.6-1.4-1.6 1.7-1.5-1.4-2 1.6z"/><path ${wood} d="M3.4 6.8c2-1.5 5.6-.6 6 1.4l-.9 8.2c-.6 2-4.4 2.4-5.8 1z"/>`),
   axe: svg(`<path ${wood} d="m4 20.3 10.6-14 2 1.5L6 21.8z"/><path ${steel} d="M11.6 6.5c1-3.2 3.3-4.7 6.3-4.6-.2 1.6.2 2.7 1.1 3.5s2 1.2 3.4 1.1c-.7 3-2.5 4.9-5.8 5.1z"/>`),
   hammer: svg(`<path ${wood} d="m3.5 19.8 9.3-9.9 2 1.9-9.3 9.9z"/><path ${steel} d="m9.7 7.6 4.7-4.8c2.6-.4 4.7.2 6.3 2l-1 1 1.9 2-3 3-2-1.9-1.3 1.3z"/>`),
   prop: svg(`<path ${wood} d="M2.5 3h19v4h-19zM5 7h3.5v14.5H5zM15.5 7H19v14.5h-3.5z"/><path d="m8.5 11 3-4m4 4-3-4"/>`),
@@ -52,4 +53,4 @@ export const sprite = (name: string): string => `<img class="i" src="${spriteUrl
 export const chunkIcon = (kind: number): string => sprite(`item${kind}`);
 /** A piece of gear, by GEAR id. */
 export const gearIcon = (g: number): string =>
-  [ '', ICONS.axe, ICONS.hammer, '', '', ICONS.prop, ICONS.rail ][g] || (g === 3 ? sprite('dyn0') : g === 4 ? sprite('keg0') : g === 7 ? sprite('flint') : '');
+  [ '', ICONS.axe, ICONS.hammer, '', '', ICONS.prop, ICONS.rail, '', ICONS.saw ][g] || (g === 3 ? sprite('dyn0') : g === 4 ? sprite('keg0') : g === 7 ? sprite('flint') : '');

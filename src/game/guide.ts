@@ -1,7 +1,8 @@
 import * as Fx from '../fx/fx';
-import { GRID_H, GRID_W } from '../data/config';
+import { GRID_H, GRID_W, SAW_PRICE } from '../data/config';
 import { CHUNK_KIND, CHUNK_KIND_COUNT, MAT, SOLID } from '../data/materials';
-import { GEAR, PACK } from '../sim/gear';
+import { GEAR, PACK, hasGear, inStore } from '../sim/gear';
+import { looseTrunk } from '../sim/trunk';
 import { EK, atHome, type World } from '../sim/world';
 
 /**
@@ -44,9 +45,14 @@ export interface Look {
   at: [number, number] | null;
 }
 
-export const STEPS = { WALK: 0, CHOP: 1, HOME: 2, PACK: 3, DIG: 4, BLAST: 5, GOLD: 6, DONE: 7 } as const;
+export const STEPS = { BUY: 0, WALK: 1, CHOP: 2, SAW: 3, HOME: 4, PACK: 5, DIG: 6, BLAST: 7, GOLD: 8, DONE: 9 } as const;
 
 const SAY: Array<Record<Hands, string>> = [
+  {
+    touch: 'You need wood, and a saw for it. In the base, open Base and buy one',
+    keys: 'You need wood, and a saw for it. In the base, press E and buy one',
+    mouse: 'You need wood, and a saw for it. In the base, press E and buy one',
+  },
   {
     touch: 'Walk to the tree with your left thumb',
     keys: 'Walk to the tree with the arrow keys',
@@ -56,6 +62,11 @@ const SAY: Array<Record<Hands, string>> = [
     touch: 'Fell it: face the trunk and double tap Dig',
     keys: 'Fell it: face the trunk and double tap D',
     mouse: 'Fell it: face the trunk and double click',
+  },
+  {
+    touch: 'Saw it up: stand at the trunk, double tap Dig and hold',
+    keys: 'Saw it up: stand at the trunk, double tap D and hold',
+    mouse: 'Saw it up: stand at the trunk, double click and hold',
   },
   {
     touch: 'Walk over a log to pick it up. In the base, tap Dig to put it down',
@@ -103,7 +114,7 @@ const LEFT_GOLD = 45;
 
 export class Guide {
   /** The task at hand. Goes back when the world does: a charge wasted, gold lost. */
-  step: number = STEPS.WALK;
+  step: number = STEPS.BUY;
 
   /** `player` is the seat; called a few times a second. */
   look(w: World, player: number, hands: Hands): Look | null {
@@ -145,7 +156,18 @@ export class Guide {
       if (log) return this.say(STEPS.HOME, hands, log);
       this.step = STEPS.CHOP;
     }
-    if (this.step <= STEPS.CHOP) {
+    if (this.step < STEPS.HOME) {
+      if (!hasGear(w, id, GEAR.SAW)) {
+        // Neither saw nor the money for one: the gold does not need it.
+        if (w.coins[team] < SAW_PRICE && inStore(w, team, GEAR.SAW) < 1) this.step = STEPS.PACK;
+        else return this.say((this.step = STEPS.BUY), hands, atHome(w, team, cx, cy) ? null : [hx, hy - 14]);
+      } else if (this.step === STEPS.BUY) this.step = STEPS.WALK;
+    }
+    if (this.step < STEPS.HOME) {
+      const trunk = looseTrunk(w, cx, cy, 400, () => false);
+      if (trunk >= 0) return this.say((this.step = STEPS.SAW), hands, [Fx.floor(e.x[trunk]), Fx.floor(e.y[trunk]) - 4]);
+      for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.TRUNK) return this.say((this.step = STEPS.CHOP), hands, null);
+      if (this.step === STEPS.SAW) this.step = STEPS.CHOP;
       const tree = easiestTree(w, hx, hy);
       if (!tree) this.step = STEPS.PACK;
       else {

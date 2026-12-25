@@ -32,7 +32,8 @@ const TOOL_HELP: Array<[string, string]> = [
   ['A stone that explodes where it lands. Thrown, no fuse', 'Turns up as you dig, or base: brimstone and coal'],
 ];
 const WORN: Array<[number, string, string, string]> = [
-  [1, 'Axe', 'Fells trees for wood', 'Works by itself, no need to pick it'],
+  [1, 'Axe', 'Fells trees. The trunk then has to be sawn up', 'Works by itself, no need to pick it'],
+  [8, 'Saw', 'Cuts a felled trunk into logs. Double tap Dig beside it', 'Base: 5 coins'],
   [2, 'Hammer', 'Needed to put up buildings', 'Works by itself, no need to pick it'],
 ];
 
@@ -43,7 +44,7 @@ const toolIcon = (i: number): string => {
 };
 
 const BUILDING_ICON: Record<number, string> = {
-  [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
+  [EK.SAWMILL]: 'sawmill', [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
   [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1', [EK.BOAT]: 'boat', [EK.CATAPULT]: 'catapult0',
 };
 
@@ -52,6 +53,7 @@ const K = (...k: string[]): string => k.map((x) => `<kbd>${x}</kbd>`).join('');
 const CREW_KEYS: Array<[string, string]> = [
   ['Pick a tool', `${K('1')} to ${K('7')}`],
   ['Throw, or put down in the base', K('Q')],
+  ['Take hold of a trunk, let go', K('Q')],
   ['Build, Base', K('B', 'E')],
   ['In a window', `arrows, ${K('Enter')}`],
   ['Ladder, costs wood', `hold ${K('R')}`],
@@ -96,6 +98,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
     ['Dig', 'hold Dig, lean where to go'],
     ['Fell a tree', 'double tap Dig beside it'],
     ['Throw, or put down in the base', 'tap Dig in the open'],
+    ['Take hold of a trunk, let go', 'tap Dig beside it'],
     ['Loam bridge', 'hold Loam, lean where to, let go'],
     ['Change tool', 'hold Tools, slide, let go'],
     ['Send crew to a spot', 'long press on the right'],
@@ -111,7 +114,7 @@ export interface PanelState {
   sell: number[];
   buy: number[];
   pack: number[];
-  gear: Array<{ id: number; name: string; have: number; queued: number; cost: string; ok: boolean; why: string }>;
+  gear: Array<{ id: number; name: string; have: number; queued: number; coins: number; cost: string; ok: boolean; why: string }>;
   power: Array<{ kind: number; name: string; n: number; cut: number; on: boolean }>;
   made: number;
   used: number;
@@ -665,11 +668,11 @@ export class GameOverlay {
         `<div class="note">${p.home ? 'Pick a place to put it back. Four places in all.' : 'Go to the base to change what you carry.'}</div>` +
         `<div class="packrow">${p.pack.map((g, i) => `<div class="mb slot${g ? '' : ' no'}" data-act="stow" data-k="${i}">${gearIcon(g)}</div>`).join('')}</div>` +
         p.gear
-          .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.have} at the base</small></span>${btn('equip', g.id, 'Take', p.home && g.have > 0 && p.pack.includes(0))}</div>`)
+          .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.have} at the base</small></span>${g.coins && g.have === 0 ? btn('make', g.id, `Buy −${g.coins}`, g.ok) : btn('equip', g.id, 'Take', p.home && g.have > 0 && p.pack.includes(0))}</div>`)
           .join('');
     } else if (this.tab === 1) {
       body = p.gear
-        .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.why || g.cost}</small></span><b>${g.queued ? `${g.queued} on the bench` : ''}</b>${btn('make', g.id, 'Make', g.ok)}</div>`)
+        .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.why || g.cost}</small></span><b>${g.queued ? `${g.queued} on the bench` : ''}</b>${btn('make', g.id, g.coins ? 'Buy' : 'Make', g.ok)}</div>`)
         .join('');
     } else if (this.tab === 2) {
       CHUNK_NAMES.forEach((name, k) => {

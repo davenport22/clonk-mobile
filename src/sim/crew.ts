@@ -1,19 +1,20 @@
+import { dragged, handles, idle, lies, millOf, sawsHere } from './trunk';
 import * as Fx from '../fx/fx';
 import { CREW_MAX, HIRE_COST } from '../data/config';
 import { DIGGABLE, MAT } from '../data/materials';
 import { HH, resetClonk } from './clonk';
 import { at } from './grid';
-import { TOOL, type InputFrame } from './input';
+import { BTN, TOOL, type InputFrame } from './input';
 import { blastAt, botWorkerInput, charge, mindRoof, takeCover } from './bot';
 import { navigate } from './nav';
 import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
-import { equip, make, stow } from './gear';
+import { GEAR, equip, hasGear, make, stow } from './gear';
 import { useHose } from './hose';
 import { learn } from './skill';
 import { WHEELED } from './catapult';
 import { placeBoat } from './boat';
 import { placeLorry } from './build';
-import { EF, EK, EV, pushEvent, spawn, type World } from './world';
+import { EF, EK, EV, atHome, pushEvent, spawn, type World } from './world';
 
 /**
  * The crew.
@@ -146,7 +147,12 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     return;
   }
   if (f.cmd === CMD.MAKE) {
-    if (!make(w, w.playerTeam[p], f.cx) && lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), 0, 0);
+    if (!make(w, w.playerTeam[p], f.cx)) {
+      if (lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), f.cx === GEAR.SAW ? 12 : 0, 0);
+    } else if (f.cx === GEAR.SAW && lead >= 0 && !hasGear(w, lead, GEAR.SAW) && hasGear(w, lead, GEAR.NONE) && atHome(w, e.team[lead], Fx.floor(e.x[lead]), Fx.floor(e.y[lead]))) {
+      // Bought at the counter, it goes straight into the hand.
+      equip(w, lead, GEAR.SAW);
+    }
     return;
   }
   if (f.cmd === CMD.EQUIP) {
@@ -178,7 +184,7 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
   if (f.cmd === CMD.ORDER || f.cmd === CMD.FOLLOW || f.cmd === CMD.STOP || f.cmd === CMD.WORK) {
     const tx = Fx.clamp(f.cx, 0, 1023);
     const ty = Fx.clamp(f.cy, 0, 511);
-    const item = f.cmd === CMD.ORDER ? itemNear(w, tx, ty, 10) : -1;
+    const item = f.cmd === CMD.ORDER ? itemNear(w, tx, ty, 10, true) : -1;
     const m = at(w, tx, ty);
     let sent = false;
     // Pointing at a building site means: get it built.
@@ -245,12 +251,12 @@ export function addWorker(w: World, p: number, x: number, y: number): number {
 }
 
 /** An untouched chunk within r of a point, nearest first, or -1. */
-function itemNear(w: World, x: number, y: number, r: number): number {
+function itemNear(w: World, x: number, y: number, r: number, trunks: boolean): number {
   const e = w.ents;
   let best = -1;
   let bestD = r * r + 1;
   for (let i = 0; i < w.entCount; i++) {
-    if (e.kind[i] !== EK.ITEM || (e.flags[i] & (EF.CARRIED | EF.THROWN)) !== 0) continue;
+    if ((e.kind[i] !== EK.ITEM && !(trunks && idle(w, i))) || (e.flags[i] & (EF.CARRIED | EF.THROWN)) !== 0) continue;
     const dx = Fx.floor(e.x[i]) - x;
     const dy = Fx.floor(e.y[i]) - y;
     const d = dx * dx + dy * dy;
@@ -356,21 +362,27 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
         return out;
       }
       e.ordT[id] = -2;
+      const mill = dragged(w, id) >= 0 ? millOf(w, team, cx) : -1;
+      if (mill >= 0) {
+        navigate(w, id, Fx.floor(e.x[mill]), Fx.floor(e.y[mill]) + 3, false, out);
+        return out;
+      }
       navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
       return out;
     }
     let item = e.ordT[id];
-    if (item < 0 || e.kind[item] !== EK.ITEM || (e.flags[item] & EF.CARRIED) !== 0) {
+    if (item < 0 || (e.kind[item] !== EK.ITEM && !lies(w, item)) || (e.flags[item] & EF.CARRIED) !== 0) {
       // Delivered, or someone else took it: fetch the next chunk lying near
       // the spot, and stop when there are none.
-      item = itemNear(w, e.ordX[id], e.ordY[id], 48);
+      item = itemNear(w, e.ordX[id], e.ordY[id], 48, handles(w, id));
       e.ordT[id] = item;
       if (item < 0) {
         e.order[id] = ORDER.IDLE;
         return out;
       }
     }
-    navigate(w, id, Fx.floor(e.x[item]), Fx.floor(e.y[item]) - 2, false, out);
+    if (e.kind[item] === EK.TRUNK && sawsHere(w, id, item)) out.buttons |= BTN.CHOP;
+    else navigate(w, id, Fx.floor(e.x[item]), Fx.floor(e.y[item]) - 2, false, out);
     return out;
   }
 

@@ -148,8 +148,16 @@ export const CREW_START = 2;
 export const CREW_MAX = 6;
 /** In coins. */
 export const HIRE_COST = 8;
-export const START_COINS = 10;
+export const START_COINS = 13;
+/** What a hand saw costs. A base starts with enough for one and for a second worker. */
+export const SAW_PRICE = 5;
 
+export const SAWMILL_W = 28;
+export const SAWMILL_H = 18;
+/** Ticks a sawmill with power takes over one piece of wood. Without, three times that. */
+export const SAW_PERIOD = 40;
+/** Ticks one worker takes to saw one log off a trunk by hand. */
+export const HAND_SAW_TICKS = 75;
 export const LAB_W = 24;
 export const LAB_H = 18;
 export const PUMP_W = 14;
