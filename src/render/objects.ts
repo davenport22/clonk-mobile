@@ -602,6 +602,56 @@ function lift(g: CanvasRenderingContext2D): void {
   g.fillRect(0.4, 6.6, 14.5, 0.9);
 }
 
+function boat(g: CanvasRenderingContext2D): void {
+  // Mast and a patched sail, filled from behind.
+  g.fillStyle = lin(g, 9.4, 0, 10.6, 0, [[0, '#b98a55'], [1, '#6c4a2a']]);
+  g.fillRect(9.5, 0.6, 1, 14);
+  g.beginPath();
+  g.moveTo(10.7, 1.2);
+  g.quadraticCurveTo(18.6, 5.2, 19.2, 11.6);
+  g.quadraticCurveTo(15, 10.6, 10.7, 11.4);
+  g.closePath();
+  g.fillStyle = lin(g, 11, 1, 19, 11, [[0, '#fbf3dd'], [0.6, '#ead9b0'], [1, '#c9ad79']]);
+  g.fill();
+  g.strokeStyle = '#6c4a2a';
+  g.lineWidth = 0.4;
+  g.stroke();
+  g.strokeStyle = 'rgba(110,80,40,0.45)';
+  g.lineWidth = 0.25;
+  g.beginPath();
+  g.moveTo(10.9, 5);
+  g.quadraticCurveTo(14, 4.700, 16.600, 5.200);
+  g.moveTo(10.9, 8.400);
+  g.quadraticCurveTo(15, 7.800, 18.500, 8.500);
+  g.stroke();
+  g.fillStyle = '#c9502f';
+  g.fillRect(12.4, 6, 1.700, 1.500);
+  // Hull: three strakes, a bright gunwale and a dark keel.
+  g.beginPath();
+  g.moveTo(0.6, 13.200);
+  g.lineTo(23.400, 12.600);
+  g.quadraticCurveTo(21.600, 17.800, 18, 18.600);
+  g.lineTo(5.200, 18.600);
+  g.quadraticCurveTo(2, 17.600, 0.6, 13.200);
+  g.closePath();
+  g.fillStyle = lin(g, 0, 13, 0, 18.600, [[0, '#b67a42'], [0.5, '#8d5a2e'], [1, '#4a2c16']]);
+  g.fill();
+  g.strokeStyle = '#3a2415';
+  g.lineWidth = 0.45;
+  g.stroke();
+  g.strokeStyle = 'rgba(45,26,12,0.55)';
+  g.lineWidth = 0.3;
+  g.beginPath();
+  g.moveTo(1.700, 15.100);
+  g.lineTo(22.500, 14.700);
+  g.moveTo(3.200, 16.900);
+  g.lineTo(21, 16.700);
+  g.stroke();
+  g.fillStyle = lin(g, 0, 12.400, 0, 13.800, [[0, '#e0ab6c'], [1, '#a26d3a']]);
+  rrect(g, 0.3, 12.600, 23.400, 1.200, 0.5);
+  g.fill();
+}
+
 function lorry(g: CanvasRenderingContext2D, load: number): void {
   // Load first, so the rim overlaps it.
   if (load === 1) {
@@ -826,6 +876,7 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'scaffold10', w: 16, h: 34, draw: (g) => scaffold(g, 16, 34) });
   specs.push({ name: 'scaffold5', w: 14, h: 20, draw: (g) => scaffold(g, 14, 20) });
   specs.push({ name: 'lift', w: 15.33, h: 8.67, draw: lift });
+  specs.push({ name: 'boat', w: 24, h: 19, draw: (g) => boat(g) });
   for (let l = 0; l < 2; l++) specs.push({ name: `lorry${l}`, w: 18, h: 14.67, draw: (g) => lorry(g, l) });
   specs.push({ name: 'rail', w: 1.33, h: 32, draw: (g) => rail(g, 32), outline: false });
   for (let l = 0; l < 2; l++) specs.push({ name: `dyn${l}`, w: 7.33, h: 14, draw: (g) => dynamite(g, l) });

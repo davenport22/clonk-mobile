@@ -28,7 +28,7 @@ const toolIcon = (i: number): string => {
 
 const BUILDING_ICON: Record<number, string> = {
   [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
-  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1',
+  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1', [EK.BOAT]: 'boat',
 };
 
 type Help = 'keys' | 'mouse' | 'touch';
@@ -43,6 +43,7 @@ const CREW_KEYS: Array<[string, string]> = [
   ['Crew: call, work, stop', K('C', 'G', 'V')],
   ['Hire, next worker', K('H', 'X')],
   ['Rank and skills', K('K')],
+  ['Boat', 'arrows sail it, up jumps off, down gets out'],
   ['Zoom, overview', K('+', '−', 'Tab')],
   ['Send crew to a spot', K('T')],
   ['Fullscreen, pause', K('F', 'Esc')],
@@ -71,6 +72,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
     ['Walk', 'left thumb, anywhere on the left'],
     ['Jump, climb', 'push the thumb up'],
     ['Hang from a ceiling', 'once learned: push up under it, down lets go'],
+    ['Boat', 'thumb sails it, up jumps off, down gets out'],
     ['Rank and skills', 'tap the portrait'],
     ['Dig', 'hold Dig, lean where to go'],
     ['Fell a tree', 'double tap Dig beside it'],

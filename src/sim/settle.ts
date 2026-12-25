@@ -53,6 +53,7 @@ export const BUILDING_NAMES: Record<number, string> = {
   [EK.BATTERY]: 'Battery',
   [EK.MAST]: 'Power mast',
   [EK.LORRY]: 'Lorry',
+  [EK.BOAT]: 'Boat',
 };
 /** The ones that run on power. */
 export const CONSUMERS: number[] = [EK.FOUNDRY, EK.LAB, EK.ELEVATOR, EK.PUMP];
