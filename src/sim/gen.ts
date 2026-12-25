@@ -179,6 +179,70 @@ function prepareSpawn(w: World, surface: Int32Array, sp: Spawn): void {
     }
     surface[x] = sp.y;
   }
+  bank(w, surface, sp, -1);
+  bank(w, surface, sp, 1);
+}
+
+/**
+ * Slopes the ground from the levelled patch to whatever lies beside it, so a
+ * base stands in a landscape and not in a box cut out of a hill.
+ */
+function bank(w: World, surface: Int32Array, sp: Spawn, dir: number): void {
+  const mat = w.mat;
+  for (let k = 27; k < 120; k++) {
+    const x = sp.x + dir * k;
+    if (x < 2 || x >= GRID_W - 2) return;
+    // Gentle to start with, then as steep as a worker can still walk up.
+    const most = sp.y + Fx.idiv((k - 26) * 2, 3);
+    const least = sp.y - Fx.idiv((k - 26) * 2, 3);
+    const s = surface[x];
+    // Out over a sea or an abyss there is nothing to lean the slope on.
+    if (s > most + 34) return;
+    const to = Fx.clamp(s, least, most);
+    if (to === s && k > 30) return;
+    if (to > s) {
+      uproot(w, x, s);
+      for (let y = s; y < to; y++) mat[y * GRID_W + x] = MAT.SKY;
+      for (let y = to; y < to + 6; y++) {
+        const m = mat[y * GRID_W + x];
+        if (m === MAT.SKY || m === MAT.WATER) mat[y * GRID_W + x] = MAT.EARTH;
+      }
+    } else if (to < s) {
+      uproot(w, x, s);
+      for (let y = to; y < s; y++) mat[y * GRID_W + x] = MAT.EARTH;
+    }
+    surface[x] = to;
+  }
+}
+
+/** Takes out the tree standing on a column whose ground is about to move. */
+export function uproot(w: World, x: number, ground: number): void {
+  const mat = w.mat;
+  if (mat[(ground - 1) * GRID_W + x] !== MAT.WOOD) return;
+  const stack = [(ground - 1) * GRID_W + x];
+  let top = ground;
+  let tx = x;
+  while (stack.length > 0) {
+    const i = stack.pop()!;
+    if (mat[i] !== MAT.WOOD) continue;
+    mat[i] = MAT.SKY;
+    const y = i >> 10;
+    if (y < top) {
+      top = y;
+      tx = i % GRID_W;
+    }
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) stack.push(i + dy * GRID_W + dx);
+  }
+  for (let y = Math.max(0, top - 14); y < top + 14; y++) {
+    for (let xx = Math.max(0, tx - 14); xx <= Math.min(GRID_W - 1, tx + 14); xx++) if (mat[y * GRID_W + xx] === MAT.LEAVES) mat[y * GRID_W + xx] = MAT.SKY;
+  }
+}
+
+/** Plants a tree with its foot in the ground, whatever way that slopes. */
+function plant(w: World, rng: Rng, surface: Int32Array, x: number, size: number): void {
+  let y = surface[x];
+  for (let k = 1; k < 4; k++) y = Math.max(y, surface[Math.min(GRID_W - 1, x + k)]);
+  tree(w, rng, x, y - 1, size);
 }
 
 /** The slab the base stands on, which nobody can dig away. */
@@ -194,7 +258,8 @@ const FOREST = [110, 12, 110, 22];
 /** A base on a dune would lose the ground beside it, so there the dune ends. */
 function firmGround(w: World, sp: Spawn): void {
   for (let y = sp.y; y < sp.y + 40; y++) {
-    for (let x = sp.x - 44; x <= sp.x + 44; x++) if (w.mat[y * GRID_W + x] === MAT.SAND) w.mat[y * GRID_W + x] = MAT.EARTH;
+    const wide = 44 - ((y - sp.y) >> 1) + ((Math.imul(y >> 2, 0x9e3779b1) >>> 29) & 3);
+    for (let x = sp.x - wide; x <= sp.x + wide; x++) if (w.mat[y * GRID_W + x] === MAT.SAND) w.mat[y * GRID_W + x] = MAT.EARTH;
   }
 }
 
@@ -226,8 +291,8 @@ export function generate(w: World, teamCount: number): GenResult {
     // A pair of trees within sight of the base: the first foundry costs wood,
     // so the first thing to do must be visible from the spawn. Planted clear of
     // the levelled platform, which has to stay free for building on.
-    tree(w, rng, sp.x - rng.range(30, 36), sp.y - 1, 2);
-    tree(w, rng, sp.x + rng.range(30, 36), sp.y - 1, 1);
+    plant(w, rng, surface, sp.x - rng.range(30, 36), 2);
+    plant(w, rng, surface, sp.x + rng.range(30, 36), 1);
     // Deepest first: a vein never overwrites another, so the shallowest - the
     // one the player is meant to find first - goes last only to keep it clear
     // of the others' fallback rock.
@@ -261,12 +326,14 @@ export function generate(w: World, teamCount: number): GenResult {
  * a base is built on earth.
  */
 function snowCaps(w: World, surface: Int32Array, spawns: Spawn[], line: number, most: number): void {
+  const bare = (x: number): boolean => x < 0 || x >= GRID_W || surface[x] >= line || spawns.some((sp) => Math.abs(sp.x - x) < 48);
   for (let x = 0; x < GRID_W; x++) {
     const s = surface[x];
-    if (s >= line) continue;
-    let nearBase = false;
-    for (const sp of spawns) if (Math.abs(sp.x - x) < 48) nearBase = true;
-    if (nearBase) continue;
+    if (bare(x)) continue;
+    // It runs out to nothing at either end instead of stopping like a kerb.
+    let ends = 1;
+    while (ends < 28 && !bare(x - ends) && !bare(x + ends)) ends++;
+    if (x < 28 || x >= GRID_W - 28) ends = 28;
     // Thicker the higher it lies, with a ragged underside.
     // The wobble is a slow hash of the column, smoothed across eight cells,
     // so the underside rolls instead of zigzagging.
@@ -275,7 +342,7 @@ function snowCaps(w: World, surface: Int32Array, spawns: Spawn[], line: number, 
     const h0 = (Math.imul(k0, 2654435761) >>> 28) & 3;
     const h1 = (Math.imul(k0 + 1, 2654435761) >>> 28) & 3;
     const wobble = (h0 * (8 - f) + h1 * f) >> 3;
-    const depth = Fx.clamp(((line - s) >> 1) + 3 + wobble, 3, most);
+    const depth = Math.min(Fx.clamp(((line - s) >> 1) + 3 + wobble, 3, most), (ends + 1) >> 1);
     for (let y = s, n = 0; y < GRID_H && n < depth + 3; y++) {
       const i = y * GRID_W + x;
       const m = w.mat[i];

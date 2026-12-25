@@ -102,6 +102,8 @@ export const EV = {
   LEARN: 31,
   /** A catapult has let go. */
   FLING: 32,
+  /** Somebody found a flint in the ground. */
+  FLINT: 33,
 };
 
 export interface Entities {
@@ -276,8 +278,9 @@ export function createWorld(seed: number, playerCount: number, teamCount: number
     stock: new Int32Array(MAX_TEAMS * CHUNK_KIND_COUNT),
     gold: new Int32Array(MAX_TEAMS),
     pack: new Uint8Array(MAX_ENTITIES * 4),
-    gear: new Int32Array(MAX_TEAMS * 7),
-    queue: new Int32Array(MAX_TEAMS * 7),
+    // GEAR_COUNT of them, which gear.ts holds and checks in its test.
+    gear: new Int32Array(MAX_TEAMS * 8),
+    queue: new Int32Array(MAX_TEAMS * 8),
     bench: new Int32Array(MAX_TEAMS),
     charge: new Int32Array(MAX_TEAMS),
     off: new Int32Array(MAX_TEAMS),

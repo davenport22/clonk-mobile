@@ -293,9 +293,28 @@ function react(w: World, x: number, y: number, m: number): boolean {
   return false;
 }
 
+/** The nearest column a liquid lying on top of its pool could run off to, or -1. */
+function drop(w: World, x: number, y: number, m: number, d1: number): number {
+  const reach = VISCOSITY[m] > 1 ? 10 : 40;
+  let a = true;
+  let b = true;
+  for (let k = 1; k <= reach && (a || b); k++) {
+    for (let s = 0; s < 2; s++) {
+      if (s === 0 ? !a : !b) continue;
+      const xx = s === 0 ? x + d1 * k : x - d1 * k;
+      const c = at(w, xx, y);
+      if (c === MAT.SKY && at(w, xx, y + 1) === MAT.SKY) return xx;
+      if (c === MAT.SKY || c === m) continue;
+      if (s === 0) a = false;
+      else b = false;
+    }
+  }
+  return -1;
+}
+
 /**
- * Flow for every liquid. Down first, then diagonally down, then sideways under
- * pressure. A denser liquid displaces a lighter one below it, which is the
+ * Flow for every liquid. Down first, then diagonally down, then sideways to
+ * where it can go down again. A denser liquid displaces a lighter one below it, which is the
  * whole of buoyancy: oil comes up through water because water sinks through
  * oil.
  */
@@ -314,12 +333,24 @@ function flowLiquid(w: World, x: number, y: number, m: number, rightward: boolea
   } else if (at(w, x - d1, y + 1) === MAT.SKY && at(w, x - d1, y) === MAT.SKY) {
     tx = x - d1; ty = y + 1; found = true;
   } else {
-    // Lateral spread only under pressure: liquid above, or liquid pushing from
-    // the opposite side. Without this a single cell oscillates forever and the
-    // chunk never goes quiet.
-    const pressured = LIQUID[at(w, x, y - 1)] === 1 || at(w, x - d1, y) === m;
-    if (pressured && at(w, x + d1, y) === MAT.SKY) {
-      tx = x + d1; ty = y; found = true;
+    // Pushed from above it spreads along the ground.
+    if (LIQUID[at(w, x, y - 1)] === 1) {
+      const far = VISCOSITY[m] > 1 ? 1 : 4;
+      for (let s = 0; s < 2 && !found; s++) {
+        const d = s === 0 ? d1 : -d1;
+        for (let k = 1; k <= far && at(w, x + d * k, y) === MAT.SKY; k++) {
+          tx = x + d * k; ty = y; found = true;
+          if (at(w, tx, y + 1) === MAT.SKY) break;
+        }
+      }
+    } else {
+      // On top of a pool it slides to the nearest drop, if there is one within
+      // reach, and lies still if there is none. So a pool comes to rest, and
+      // it comes to rest level.
+      const to = drop(w, x, y, m, d1);
+      if (to >= 0) {
+        tx = to; ty = y + 1; found = true;
+      }
     }
   }
   if (!found) return busy;

@@ -1,3 +1,5 @@
+import { Blaze } from './blaze';
+import { Falls } from './falls';
 import { CHUNK, CHUNKS_X, CHUNK_COUNT, GRID_H, GRID_W, SEA_LEVEL } from '../data/config';
 import { MAT, MAT_COUNT, PALETTE } from '../data/materials';
 import type { World } from '../sim/world';
@@ -59,16 +61,25 @@ uniform int uClimate;
 uniform vec2 uGrid;
 uniform vec2 uCam;
 uniform vec2 uView;
+/** Pixels across the picture. */
+uniform float uPixels;
 uniform float uSea;
 /**
  * The landscape materials, one tiling bitmap per layer.
  *
  * Clonk draws its ground from tiled texture bitmaps, and no amount of noise
- * in a shader gets to the same place: the grain of real earth is not a
- * function anyone writes by hand. These are OpenClonk's own material
- * textures, CC-BY 3.0, listed with their authors in ASSETS.csv.
+ * in a shader gets to the same place. These are rendered from height fields by
+ * scripts/ground.py.
  */
 uniform sampler2DArray uTex;
+/** Mountains, hills and clouds (scripts/backdrop.py): light, snow or meadow, -, coverage. */
+uniform sampler2D uBack;
+/** How far into the open a cell of natural air lies: 1 under the sky, 0 deep in a cave. */
+uniform sampler2D uOpen;
+/** Where water is on its way down, softened (falls.ts). */
+uniform sampler2D uFalls;
+/** Heat of a fire, softened (blaze.ts). */
+uniform sampler2D uBlaze;
 /** World pixels per texture repeat, as one over. */
 uniform float uTexScale;
 uniform vec4 uLights[${MAX_LIGHTS}];
@@ -103,11 +114,13 @@ float fbm(vec2 p) {
 
 uint matAt(ivec2 c) {
   if (c.x < 0 || c.y < 0 || c.x >= int(uGrid.x) || c.y >= int(uGrid.y)) return 8u;
-  return texelFetch(uMat, c, 0).r;
+  uint m = texelFetch(uMat, c, 0).r;
+  // Trees are painted over this (trees.ts): where they stand there is air.
+  return m == 11u || m == 12u ? 0u : m;
 }
 
 /** Passable to a clonk. Used by the shading that asks "is there open space". */
-bool isAir(uint m) { return m == 0u || m == 7u || m == 12u || (m >= 14u && m <= 16u) || (m >= 19u && m != 21u); }
+bool isAir(uint m) { return m == 0u || m == 7u || (m >= 14u && m <= 16u) || (m >= 19u && m != 21u); }
 bool isLiquidM(uint m) { return m == 7u || (m >= 14u && m <= 16u); }
 /**
  * Empty space, as far as the eye is concerned. Only sky. Water and leaves are
@@ -145,99 +158,39 @@ const float TUNNEL_LAYER = 7.0;
  * grain.
  */
 vec3 texAt(vec2 w, float layer) {
-  return texture(uTex, vec3(w * uTexScale, layer)).rgb;
+  vec2 uv = w * uTexScale;
+  vec3 a = texture(uTex, vec3(uv, layer)).rgb;
+  // The same square every 128 cells would show, so patches of it come from
+  // elsewhere on the sheet.
+  float k = smoothstep(0.44, 0.56, vnoise(w * 0.021 + layer * 7.0));
+  if (k <= 0.0) return a;
+  return mix(a, texture(uTex, vec3(uv + vec2(0.37, 0.61), layer)).rgb, k);
 }
 
 vec3 modulate(vec3 base, vec3 pattern) {
-  // The bitmaps carry strong cracks and blotches that read as cartoon at
-  // close zoom. Pulling the pattern towards mid-grey keeps the grain and drops
-  // the doodles; a fine per-subpixel hash adds the grit real soil has.
-  vec3 pat = mix(vec3(0.5), pattern, 0.62);
-  float grit = hash1(ivec2(floor(vWorld * 3.0))) - 0.5;
-  return clamp(base * pat * 2.0 * (1.0 + grit * 0.07), 0.0, 1.0);
+  return clamp(base * pattern * 2.0, 0.0, 1.0);
 }
 
 /** Clonk's Tunnel material has no cell of its own here, so its colour lives in the shader. */
-const vec3 TUNNEL_COL = vec3(0.30, 0.23, 0.17);
+const vec3 TUNNEL_COL = vec3(0.285, 0.212, 0.162);
 
 // --- surface shape ---------------------------------------------------------
 
-float solidF(ivec2 c) { uint m = matAt(c); return isVoid(m) || m == 12u ? 0.0 : 1.0; }
-
-/** How much foliage surrounds a point, blurred well past the cell grid. */
-float leafCover(vec2 w) {
-  vec2 p = w - 0.5;
-  ivec2 b = ivec2(floor(p));
-  float sum = 0.0;
-  float tot = 0.0;
-  for (int y = -1; y <= 2; y++) for (int x = -1; x <= 2; x++) {
-    vec2 d = vec2(float(x), float(y)) - fract(p);
-    float k = max(0.0, 1.0 - dot(d, d) / 5.0);
-    k *= k;
-    tot += k;
-    if (matAt(b + ivec2(x, y)) == 12u) sum += k;
-  }
-  return sum / tot;
-}
-
-/**
- * A crown as round puffs of leaves: the nearest of a jittered field of balls,
- * each lit from the upper right like the sun in the sky. rgb is the colour, w
- * the coverage, so crowns have scalloped outlines rather than cell edges.
- */
-vec4 foliage(vec2 w) {
-  vec2 sway = vec2(sin(uTime * 1.1 + w.x * 0.04) * 0.5, 0.0);
-  vec2 q = (w + sway) / 4.6;
-  vec2 g = floor(q);
-  float best = 9.0;
-  vec3 blend = vec3(0.0);
-  float mass = 0.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    ivec2 id = ivec2(g) + ivec2(x, y);
-    vec2 o = vec2(hash1(id), hash1(id + ivec2(57, 113)));
-    vec2 d = g + vec2(float(x), float(y)) + 0.2 + 0.6 * o - q;
-    float l = dot(d, d);
-    best = min(best, l);
-    // Neighbouring puffs melt into each other instead of meeting at a crease.
-    float k = exp(-l * 9.0);
-    blend += vec3(-d, o.x) * k;
-    mass += k;
-  }
-  vec2 rel = blend.xy / mass;
-  float tone = blend.z / mass;
-  float r = sqrt(best);
-  float cover = leafCover(w + sway) + (0.42 - r) * 0.34;
-  float a = smoothstep(0.40, 0.48, cover);
-  float light = clamp(0.5 + dot(rel, vec2(0.62, -0.9)), 0.0, 1.0);
-  float high = 1.0 - leafCover(w + vec2(2.6, -4.2));
-  float v = light * 0.62 + high * 0.42 - smoothstep(0.5, 0.85, r) * 0.3 + (vnoise(w * 1.7) - 0.5) * 0.16;
-  vec3 col = mix(vec3(0.13, 0.30, 0.15), vec3(0.30, 0.52, 0.19), smoothstep(0.12, 0.5, v));
-  col = mix(col, vec3(0.62, 0.77, 0.30), smoothstep(0.5, 0.95, v));
-  col *= 0.92 + 0.16 * tone;
-  // A soft dark rim holds the crown against the sky.
-  col = mix(vec3(0.10, 0.21, 0.12), col, smoothstep(0.44, 0.60, cover));
-  return vec4(col, a);
-}
-
-/** Whether any leaf is near enough for foliage() to matter here. */
-bool leafNear(ivec2 c) {
-  return matAt(c) == 12u || matAt(c + ivec2(2, 0)) == 12u || matAt(c - ivec2(2, 0)) == 12u
-      || matAt(c + ivec2(0, 2)) == 12u || matAt(c - ivec2(0, 2)) == 12u;
-}
+float solidF(ivec2 c) { uint m = matAt(c); return isVoid(m) || isLiquidM(m) ? 0.0 : 1.0; }
 
 /**
  * The material to draw at a point inside solid ground, with how clear-cut the
  * choice is. A weighted vote of the nine cells around it rounds the corners of
  * veins and boulders, which the raw grid draws as stairs.
  */
-uint votedMaterial(uint m, ivec2 c, out float margin) {
+uint votedMaterial(uint m, ivec2 c, vec2 w, out float margin) {
   margin = 1.0;
   // Inside a vein, which is nearly everywhere, there is nothing to decide.
   if (matAt(c + ivec2(1, 0)) == m && matAt(c - ivec2(1, 0)) == m
       && matAt(c + ivec2(0, 1)) == m && matAt(c - ivec2(0, 1)) == m) return m;
   uint around[9];
   float wt[9];
-  vec2 f = fract(vWorld) - 0.5;
+  vec2 f = fract(w) - 0.5;
   for (int k = 0; k < 9; k++) {
     ivec2 o = ivec2(k % 3 - 1, k / 3 - 1);
     around[k] = matAt(c + o);
@@ -249,7 +202,7 @@ uint votedMaterial(uint m, ivec2 c, out float margin) {
   uint pick = m;
   for (int k = 0; k < 9; k++) {
     uint n = around[k];
-    if (isVoid(n) || isLiquidM(n) || n == 11u || n == 12u || n == 10u) continue;
+    if (isVoid(n) || isLiquidM(n) || n == 10u) continue;
     bool seen = false;
     float sum = 0.0;
     for (int j = 0; j < 9; j++) {
@@ -287,6 +240,39 @@ vec3 coverage(vec2 w) {
   return r;
 }
 
+/**
+ * Liquid at a point: how far inside it lies (0 dry, 1 well in), which liquid,
+ * and in z the same for gas. The ground counts as wet here, so that a pool
+ * runs in under its banks and only its surface has an edge of its own.
+ */
+vec3 wetness(vec2 w) {
+  ivec2 b = ivec2(floor(w));
+  vec2 f = fract(w);
+  vec2 g = 1.0 - f;
+  vec3 wx = vec3(0.5 * g.x * g.x, 0.75 - (f.x - 0.5) * (f.x - 0.5), 0.5 * f.x * f.x);
+  vec3 wy = vec3(0.5 * g.y * g.y, 0.75 - (f.y - 0.5) * (f.y - 0.5), 0.5 * f.y * f.y);
+  float wet = 0.0;
+  float gas = 0.0;
+  float kind = 0.0;
+  for (int k = 0; k < 9; k++) {
+    ivec2 o = ivec2(k % 3, k / 3);
+    uint m = matAt(b + o - 1);
+    float wt = wx[o.x] * wy[o.y];
+    if (m == 22u) gas += wt;
+    if (isLiquidM(m)) kind = float(m);
+    if (!isVoid(m)) wet += wt;
+  }
+  // A bubble one cell wide on its way up through a pool is not worth a hole.
+  if (kind > 0.5 && wet < 0.98) {
+    for (int k = 0; k < 9; k++) {
+      ivec2 o = ivec2(k % 3, k / 3);
+      ivec2 q = b + o - 1;
+      if (isVoid(matAt(q)) && isLiquidM(matAt(q + ivec2(1, 0))) && isLiquidM(matAt(q - ivec2(1, 0)))) wet += wx[o.x] * wy[o.y];
+    }
+  }
+  return vec3(wet, kind, gas);
+}
+
 /** How closely a column is roofed over at this height: 1 right under the roof, 0 four cells below. */
 float roofed(int x, int y) {
   for (int k = 1; k <= 4; k++) {
@@ -315,7 +301,10 @@ vec3 tunnelColour(ivec2 c) {
     occ += isVoid(matAt(c + ivec2(d * 7.0))) ? 0.0 : 0.6;
   }
   occ /= 12.8;
-  col *= 1.0 - 0.45 * occ;
+  // Big shoulders of rock in the back wall, and darkness gathering in the corners.
+  float bulk = fbm(vWorld * vec2(0.035, 0.05) + 40.0);
+  col *= 0.68 + 0.68 * smoothstep(0.25, 0.75, bulk);
+  col *= 1.0 - 0.58 * occ;
   // The ceiling casts a soft shadow on the back wall below it.
   int side = int(floor(vWorld.x - 0.5));
   float over = mix(roofed(side, c.y), roofed(side + 1, c.y), fract(vWorld.x - 0.5));
@@ -344,15 +333,11 @@ float sunShadow(ivec2 c, float surf) {
 
 /** Material of the nearest solid neighbour, for antialiasing the silhouette. */
 uint nearestSolid(ivec2 c) {
-  uint m;
-  m = matAt(c + ivec2(0, 1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(0, -1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(-1, 0)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(1, 0)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(-1, 1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(1, 1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(-1, -1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(1, -1)); if (!isVoid(m) && m != 12u) return m;
+  const ivec2 AT[8] = ivec2[8](ivec2(0, 1), ivec2(0, -1), ivec2(-1, 0), ivec2(1, 0), ivec2(-1, 1), ivec2(1, 1), ivec2(-1, -1), ivec2(1, -1));
+  for (int k = 0; k < 8; k++) {
+    uint m = matAt(c + AT[k]);
+    if (!isVoid(m) && !isLiquidM(m)) return m;
+  }
   return 0u;
 }
 
@@ -367,20 +352,16 @@ vec3 lightAt(vec2 p) {
     float f = clamp(1.0 - d / max(L.z, 1.0), 0.0, 1.0);
     sum += uLightCol[i] * (f * f * L.w);
   }
-  return sum;
+  // A soft shoulder: next to a blast the ground gets bright, not bleached.
+  return sum / (1.0 + 0.32 * sum);
 }
 
 // --- sky -------------------------------------------------------------------
 
-/**
- * A ridge line for a distant mountain range, in layer pixels. Two octaves of
- * smooth noise plus a sharper third, so peaks are pointed and slopes are long.
- */
-float ridge(float x, float seed) {
-  float a = vnoise(vec2(x * 0.0045, seed)) * 0.62;
-  float b = vnoise(vec2(x * 0.011, seed + 7.0)) * 0.26;
-  float c = vnoise(vec2(x * 0.027, seed + 13.0)) * 0.12;
-  return a + b + c;
+/** A piece of the backdrop sheet, by texel. x wraps. */
+vec4 back(vec2 t, float perWorld) {
+  float lod = max(0.0, log2(perWorld * uView.x / uPixels));
+  return textureLod(uBack, t / vec2(2048.0, 1024.0), lod);
 }
 
 vec3 sky(vec2 world, vec2 screen) {
@@ -388,18 +369,13 @@ vec3 sky(vec2 world, vec2 screen) {
   float h = clamp(screen.y, 0.0, 1.0);
   vec3 zenith = vec3(0.30, 0.52, 0.84);
   vec3 horizon = vec3(0.76, 0.85, 0.93);
-  vec3 near1 = vec3(0.33, 0.52, 0.47);
-  vec3 near2 = vec3(0.27, 0.49, 0.30);
   vec3 cloudTint = vec3(1.0);
   if (uClimate == 1) {
     zenith = vec3(0.33, 0.58, 0.85); horizon = vec3(0.98, 0.88, 0.69);
-    near1 = vec3(0.80, 0.60, 0.38); near2 = vec3(0.86, 0.65, 0.36);
   } else if (uClimate == 2) {
     zenith = vec3(0.44, 0.62, 0.84); horizon = vec3(0.90, 0.94, 0.98);
-    near1 = vec3(0.60, 0.72, 0.82); near2 = vec3(0.72, 0.82, 0.90);
   } else if (uClimate == 3) {
     zenith = vec3(0.36, 0.27, 0.38); horizon = vec3(0.97, 0.62, 0.38);
-    near1 = vec3(0.42, 0.27, 0.27); near2 = vec3(0.30, 0.20, 0.20);
     cloudTint = vec3(0.72, 0.52, 0.50);
   }
   vec3 col = mix(zenith, horizon, pow(h, 1.6));
@@ -407,87 +383,68 @@ vec3 sky(vec2 world, vec2 screen) {
   vec2 sunScreen = vec2(0.78, 0.12);
   float aspect = uView.x / max(uView.y, 1.0);
   float sd = length((screen - sunScreen) * vec2(aspect, 1.0));
-  col += vec3(1.0, 0.93, 0.78) * (0.22 * smoothstep(0.55, 0.0, sd) + 0.5 * smoothstep(0.035, 0.0, sd));
+  // A warm disc in a wide glow. Mixed, not added: added to blue it goes green.
+  vec3 sunCol = uClimate == 3 ? vec3(1.0, 0.72, 0.50) : vec3(1.0, 0.965, 0.84);
+  col = mix(col, sunCol, 0.34 * pow(max(0.0, 1.0 - sd / 0.62), 2.2) + 0.40 * pow(max(0.0, 1.0 - sd / 0.13), 2.0));
+  col = mix(col, vec3(1.0, 0.985, 0.93), smoothstep(0.034, 0.027, sd));
 
-  // Fair-weather cumulus: heaped puffs on a flat base, sunlit on top. Two
-  // rows drift at different speeds.
+  // Fair-weather cumulus in two rows, the far one smaller, paler and slower.
   vec2 sp = vec2(screen.x * aspect, screen.y);
-  for (int row = 0; row < 2 && h < 0.8; row++) {
-    float size = row == 0 ? 0.62 : 0.9;
-    vec2 q = vec2(sp.x + uCam.x * (row == 0 ? 0.0005 : 0.0009) + uTime * (row == 0 ? 0.002 : 0.0035), sp.y + uCam.y * 0.0003) / size;
+  for (int row = 0; row < 2; row++) {
+    float size = row == 0 ? 0.44 : 0.80;
+    vec2 q = vec2(sp.x + uCam.x * (row == 0 ? 0.0004 : 0.0008) + uTime * (row == 0 ? 0.0016 : 0.0030), sp.y + uCam.y * 0.0003) / size;
     float cell = floor(q.x);
-    float body = 0.0;
-    float lightC = 0.0;
-    float fray = -1.0;
-    for (int n = -1; n <= 1; n++) {
-      ivec2 id = ivec2(int(cell) + n, 300 + row * 17);
-      float h0 = hash1(id);
-      if (h0 < 0.3) continue;
-      vec2 at0 = vec2(cell + float(n) + 0.3 + 0.4 * hash1(id + ivec2(0, 5)), (row == 0 ? 0.34 : 0.10) + 0.22 * hash1(id + ivec2(0, 9)));
-      float wide = 0.20 + 0.14 * h0;
-      // Most of the sky is nowhere near this cloud.
-      vec2 off = q - at0;
-      if (abs(off.x) > wide * 1.35 || off.y > 0.013 || off.y < -wide) continue;
-      if (fray < 0.0) fray = (vnoise(q * 30.0) - 0.5) * 0.12;
-      for (int k = 0; k < 6; k++) {
-        float t = float(k) / 5.0 * 2.0 - 1.0;
-        float rad = wide * (0.46 - 0.24 * t * t) * (0.8 + 0.4 * hash1(id + ivec2(k, 21)));
-        vec2 ctr = at0 + vec2(t * wide, -rad * 0.75);
-        vec2 d = q - ctr;
-        float l = length(d) / rad;
-        float a = smoothstep(1.0, 0.86, l + fray) * smoothstep(0.012, -0.012, q.y - at0.y);
-        float lit = clamp(0.62 + dot(d / rad, vec2(0.35, -0.5)), 0.0, 1.0) * smoothstep(0.02, -0.16, q.y - at0.y - 0.0);
-        lightC = mix(lightC, lit, a);
-        body = max(body, a);
-      }
-    }
-    vec3 cloud = mix(vec3(0.74, 0.82, 0.92), vec3(1.0, 0.995, 0.97), lightC);
-    col = mix(col, cloud * cloudTint, (uClimate == 1 ? 0.45 : 1.0) * body * (row == 0 ? 0.8 : 0.96) * (1.0 - smoothstep(0.45, 0.8, h)));
+    ivec2 id = ivec2(int(cell), 300 + row * 17);
+    float h0 = hash1(id);
+    if (h0 < 0.10) continue;
+    // Bigger and smaller ones, some of them turned round.
+    float big = 0.72 + 0.28 * hash1(id + ivec2(0, 5));
+    vec2 at0 = vec2((1.0 - big) * hash1(id + ivec2(0, 7)), (row == 0 ? 0.34 : 0.03) + (row == 0 ? 0.26 : 0.16) * hash1(id + ivec2(0, 9)));
+    vec2 f = (vec2(fract(q.x), q.y) - at0) / big;
+    if (f.x <= 0.004 || f.x >= 0.996 || f.y <= 0.045 || f.y >= 0.49) continue;
+    float kind = floor(h0 * 3.999);
+    vec4 c = back(vec2((kind + f.x) * 512.0, 768.0 + f.y * 512.0), 512.0 / (size * big * uView.y));
+    vec3 cloud = mix(vec3(0.56, 0.65, 0.79), vec3(1.0, 0.99, 0.965), smoothstep(0.26, 0.86, c.r));
+    cloud = mix(cloud, col, row == 0 ? 0.34 : 0.06);
+    col = mix(col, cloud * cloudTint, c.a * (uClimate == 1 ? 0.55 : 1.0));
   }
 
-  // Distant ranges, two layers. Each is drawn in its own parallax space so it
-  // slides behind the island more slowly the further away it is, and fades
-  // towards the horizon colour with distance: aerial perspective.
+  // The range on the horizon and two lines of hills before it. Each slides
+  // more slowly the further off it is and sinks into the haze.
   for (int L = 0; L < 3; L++) {
-    float k = L == 0 ? 0.08 : L == 1 ? 0.18 : 0.32;
+    float k = L == 0 ? 0.08 : L == 1 ? 0.17 : 0.30;
     vec2 lp = world - uCam * (1.0 - k);
-    float base = uSea - (L == 0 ? 165.0 : L == 1 ? 118.0 : 78.0);
-    float amp = L == 0 ? 120.0 : L == 1 ? 105.0 : 70.0;
-    float seed = float(L) * 31.0;
-    float r = ridge(lp.x, seed);
-    // Crags on the far range, treetops on the hills.
-    float crag = L == 0 ? abs(vnoise(vec2(lp.x * 0.05, 3.0)) - 0.5) * 22.0 + abs(vnoise(vec2(lp.x * 0.16, 9.0)) - 0.5) * 7.0 : 0.0;
-    float fir = 0.0;
-    if (L > 0 && uClimate != 1 && uClimate != 3) {
-      float pitch = L == 1 ? 4.0 : 7.0;
-      float u = lp.x / pitch;
-      float hgt = hash1(ivec2(int(floor(u)), 40 + L));
-      fir = (1.0 - abs(fract(u) * 2.0 - 1.0)) * pitch * (0.7 + 1.1 * hgt);
+    float per = L == 0 ? 3.6 : L == 1 ? 5.2 : 3.4;
+    float top = L == 0 ? 34.0 : L == 1 ? 104.0 : 132.0;
+    float rows = L == 0 ? 448.0 : 320.0;
+    float v = (lp.y - top) * per;
+    // Stay clear of the picture above on the sheet, the more the coarser it is read.
+    float edge = 1.0 + 1.5 * max(1.0, per * uView.x / uPixels);
+    if (v < edge) continue;
+    vec4 b = back(vec2(lp.x * per + float(L) * 700.0, (L == 0 ? 0.0 : 448.0) + min(v, rows - 6.0)), per);
+    float down = clamp(v / rows, 0.0, 1.0);
+    vec3 c;
+    float haze;
+    // Past the foot of the picture the slope runs on as plain meadow in the haze.
+    float foot = L == 0 ? 0.0 : smoothstep(rows - 120.0, rows - 24.0, v);
+    if (L == 0) {
+      vec3 stone = mix(vec3(0.20, 0.23, 0.33), vec3(0.62, 0.59, 0.58), b.r);
+      vec3 snow = mix(vec3(0.45, 0.56, 0.76), vec3(1.0, 0.985, 0.95), smoothstep(0.08, 0.80, b.r));
+      if (uClimate == 1) { stone = mix(vec3(0.45, 0.24, 0.17), vec3(0.96, 0.68, 0.44), b.r); snow = stone * 1.06; }
+      else if (uClimate == 3) { stone = mix(vec3(0.13, 0.09, 0.13), vec3(0.48, 0.32, 0.30), b.r); snow = mix(stone, vec3(0.62, 0.44, 0.40), 0.35); }
+      c = mix(stone, snow, b.g);
+      haze = 0.40 + 0.46 * down * down;
+    } else {
+      vec3 wood = mix(vec3(0.055, 0.15, 0.115), vec3(0.37, 0.55, 0.27), smoothstep(0.02, 0.62, b.r));
+      vec3 lea = mix(vec3(0.24, 0.36, 0.14), vec3(0.66, 0.74, 0.36), b.r);
+      if (uClimate == 1) { lea = mix(vec3(0.62, 0.40, 0.22), vec3(0.98, 0.78, 0.48), b.r); wood = mix(lea * 0.62, vec3(0.42, 0.44, 0.20), 0.45); }
+      else if (uClimate == 2) { lea = mix(vec3(0.62, 0.72, 0.86), vec3(0.98, 0.98, 0.98), b.r); wood = mix(wood, vec3(0.86, 0.91, 0.97), smoothstep(0.30, 0.6, b.r) * 0.75); }
+      else if (uClimate == 3) { lea = mix(vec3(0.16, 0.10, 0.10), vec3(0.42, 0.28, 0.24), b.r); wood = lea * 0.45; }
+      c = mix(wood, lea, b.g);
+      if (foot > 0.0) c = mix(c, mix(vec3(0.20, 0.34, 0.18), vec3(0.45, 0.55, 0.28), 0.35 + 0.4 * fbm(lp * vec2(0.022, 0.06) + float(L) * 9.0)) * (uClimate == 0 ? 1.0 : 0.0) + (uClimate == 0 ? vec3(0.0) : mix(wood, lea, 0.7)), foot);
+      haze = (L == 1 ? 0.46 : 0.24) + 0.26 * down + 0.16 * foot;
     }
-    float top = base - r * amp - crag - fir;
-    if (lp.y > top) {
-      float under = lp.y - top;
-      vec3 col0;
-      if (L == 0) {
-        // Faces turned to the sun or away from it, snow lying on the upper parts.
-        float face = vnoise(vec2(lp.x * 0.05 + under * 0.03, 3.0)) - vnoise(vec2(lp.x * 0.05 + under * 0.03 + 0.35, 3.0));
-        col0 = mix(vec3(0.42, 0.50, 0.66), vec3(0.62, 0.68, 0.78), smoothstep(-0.10, 0.12, face));
-        float line = 14.0 + 60.0 * (r - 0.45) + 16.0 * vnoise(vec2(lp.x * 0.09, 17.0));
-        float snow = smoothstep(line, line - 5.0, under);
-        if (uClimate == 1) col0 = mix(vec3(0.70, 0.50, 0.40), vec3(0.88, 0.70, 0.52), smoothstep(-0.10, 0.12, face)) * (0.94 + 0.10 * step(0.5, fract(under * 0.07)));
-        else if (uClimate == 3) {
-          // Glowing runs down the flanks.
-          float run = smoothstep(0.035, 0.0, abs(vnoise(vec2(lp.x * 0.06, under * 0.012)) - 0.5)) * smoothstep(120.0, 0.0, under);
-          col0 = mix(mix(vec3(0.34, 0.24, 0.30), vec3(0.50, 0.34, 0.34), smoothstep(-0.10, 0.12, face)), vec3(1.5, 0.55, 0.16), run);
-        } else col0 = mix(col0, mix(vec3(0.80, 0.87, 0.97), vec3(1.0, 0.99, 0.97), smoothstep(-0.08, 0.08, face)), snow);
-      } else {
-        vec3 far = L == 1 ? near1 : near2;
-        col0 = far * (0.86 + 0.28 * vnoise(lp * vec2(0.10, 0.16)));
-        col0 = mix(col0, far * 1.45, 0.4 * smoothstep(10.0, 60.0, under));
-      }
-      float haze = (L == 0 ? 0.46 : L == 1 ? 0.26 : 0.10) + 0.34 * smoothstep(0.0, 170.0, under);
-      col = mix(col0, horizon, clamp(haze, 0.0, 0.85));
-    }
+    col = mix(col, mix(c, horizon, haze), b.a);
   }
   return col;
 }
@@ -511,30 +468,14 @@ vec3 material(uint m, ivec2 c, vec2 w) {
   float grain = hash1(fine);
   float n = fbm(p * 0.09);
 
-  if (m == 11u) {
-    // Bark: a round trunk, lit from the sun's side, with vertical furrows and
-    // the odd knot. The position across the trunk comes from how far the wood
-    // runs to either side.
-    int dl = 0;
-    int dr = 0;
-    for (int k = 1; k <= 4; k++) { if (matAt(c - ivec2(k, 0)) != 11u) break; dl = k; }
-    for (int k = 1; k <= 4; k++) { if (matAt(c + ivec2(k, 0)) != 11u) break; dr = k; }
-    float across = (float(dl) + fract(w.x) + 0.0) / float(dl + dr + 1);
-    float round_ = sin(across * 3.14159);
-    float furrow = vnoise(vec2(w.x * 2.2, w.y * 0.22));
-    vec3 col = mix(vec3(0.24, 0.17, 0.11), vec3(0.50, 0.38, 0.26), furrow);
-    col *= 0.55 + 0.45 * round_ + 0.25 * across;
-    if (vnoise(p * 0.4) > 0.82) col *= 0.7;
-    return col;
-  }
   if (m == 18u) {
-    // Snow: near-white, blue in its hollows, with the odd crystal catching the
-    // light. Wind-packed layers show as faint horizontal bands.
-    float drift = vnoise(vec2(p.x * 0.05, p.y * 0.22));
-    vec3 col = mix(vec3(0.80, 0.86, 0.95), base, smoothstep(0.25, 0.75, n));
-    col *= 0.94 + 0.08 * drift;
-    if (hash1(fine) > 0.985) col += vec3(0.25);
-    return col;
+    // Snow: soft drifts, blue where they turn from the sun, with a fine crust.
+    float e = 0.7;
+    float d0 = fbm(p * vec2(0.13, 0.26));
+    float d1 = fbm((p + vec2(e, -e)) * vec2(0.13, 0.26));
+    float lit = clamp(0.62 + (d0 - d1) * 5.0, 0.0, 1.0);
+    vec3 col = mix(vec3(0.64, 0.75, 0.92), vec3(0.985, 0.99, 1.0), lit);
+    return col * (0.965 + 0.05 * vnoise(p * 2.6));
   }
   if (m == 17u) {
     // Ice: clear blue with depth, long fracture lines and bright streaks where
@@ -552,7 +493,7 @@ vec3 material(uint m, ivec2 c, vec2 w) {
     ivec2 r = c & ivec2(7, 7);
     if (r.x == 0 || r.y == 0) col *= 0.82;
     if (r.x == 4 && r.y == 4) col *= 1.22;
-    return col;
+    return col * 0.80;
   }
   return base * (0.85 + 0.3 * n);
 }
@@ -563,7 +504,7 @@ vec3 material(uint m, ivec2 c, vec2 w) {
  * a bright, readable world, and the worker's lamp does the rest.
  */
 float caveLight(ivec2 c, float surf) {
-  return mix(1.0, 0.42, smoothstep(4.0, 130.0, float(c.y) - surf));
+  return mix(1.0, 0.52, smoothstep(4.0, 150.0, float(c.y) - surf));
 }
 
 /** Soil that grows grass: earth, loose earth and loam, open to the sky. */
@@ -583,29 +524,77 @@ vec4 grassBlade(ivec2 c, float surf) {
     if (!isVoid(m)) { if (grassy(m) && isVoid(matAt(c + ivec2(0, k - 1)))) g = k; break; }
   }
   if (g < 0) return vec4(0.0);
-  float sway = sin(uTime * 1.3 + vWorld.x * 0.05) * 0.25;
   float above = float(c.y + g) - vWorld.y;            // height above the ground, cells
-  float gx = (vWorld.x + sway * above * 0.5) * 1.15;
-  float r = hash1(ivec2(int(floor(gx)), 77));
-  float hgt = 1.0 + r * 2.4;
-  if (above > hgt) return vec4(0.0);
-  float body = abs(fract(gx) - 0.5) * 2.0;
-  float a = smoothstep(0.0, 0.25, 1.0 - above / hgt - body * 0.9);
-  vec3 col = mix(vec3(0.27, 0.50, 0.17), vec3(0.66, 0.82, 0.32), clamp(above / hgt, 0.0, 1.0)) * (0.9 + 0.2 * r);
-  if (uClimate == 3) return vec4(mix(vec3(0.34, 0.27, 0.20), vec3(0.66, 0.47, 0.28), clamp(above / hgt, 0.0, 1.0)) * (0.9 + 0.2 * r), a);
+  // Gusts run along the meadow.
+  float sway = (sin(uTime * 1.3 + vWorld.x * 0.05) + 0.6 * sin(uTime * 2.9 + vWorld.x * 0.13)) * 0.17;
+  // Longer in some places than in others.
+  float lush = 0.45 + 0.9 * vnoise(vec2(vWorld.x * 0.11, 41.0));
+  float a = 0.0;
+  vec3 col = vec3(0.0);
+  float gx = 0.0;
+  float r = 0.0;
+  float hgt = 1.0;
+  float body = 1.0;
+  for (int k = 0; k < 2; k++) {
+    float lean = hash1(ivec2(int(floor(vWorld.x * (k == 0 ? 2.1 : 1.5))), 13 + k)) - 0.5;
+    float x = (vWorld.x + (sway + lean * 0.55) * above * 0.5) * (k == 0 ? 2.1 : 1.5) + float(k) * 0.4;
+    float r1 = hash1(ivec2(int(floor(x)), 77 + k));
+    float h1 = (0.7 + r1 * (k == 0 ? 2.6 : 1.9)) * lush;
+    if (above > h1) continue;
+    float b1 = abs(fract(x) - 0.5) * 2.0;
+    float a1 = smoothstep(0.0, 0.3, 1.0 - above / h1 - b1 * 0.85);
+    vec3 c1 = mix(vec3(0.20, 0.37, 0.12), k == 0 ? vec3(0.52, 0.68, 0.27) : vec3(0.66, 0.77, 0.34), clamp(above / h1, 0.0, 1.0)) * (0.82 + 0.34 * r1);
+    col = mix(col, c1, a1);
+    a = max(a, a1);
+    gx = x; r = r1; hgt = h1; body = b1;
+  }
+  if (a <= 0.0) return vec4(0.0);
   // Now and then a flower.
   if (r > 0.955 && above > hgt - 1.1) { col = hash1(ivec2(int(floor(gx)), 5)) > 0.5 ? vec3(1.0, 0.93, 0.55) : vec3(1.0, 0.72, 0.74); a = 1.0 - smoothstep(0.55, 0.75, body); }
   return vec4(col, a);
 }
 
-/** Colour of the open air at a point: sky above the ground, tunnel below it. */
-vec3 airColour(ivec2 c, float surf, float depth) {
-  // Anything that was solid when the island was made is a dug tunnel.
-  if (!isVoid(texelFetch(uBg, c, 0).r)) return tunnelColour(c) * caveLight(c, surf);
-  float t = clamp((float(c.y) - surf) / 3.5, 0.0, 1.0);
-  if (t < 1.0) return mix(sky(vWorld, vScreen), tunnelColour(c) * caveLight(c, surf), t);
-  return tunnelColour(c) * caveLight(c, surf);
+float wasSolid(ivec2 c) { return isVoid(texelFetch(uBg, clamp(c, ivec2(0), ivec2(uGrid) - 1), 0).r) ? 0.0 : 1.0; }
 
+/** How far this point lies in ground that was there when the island was made, rounded like coverage(). */
+float dugness(vec2 w) {
+  ivec2 b = ivec2(floor(w));
+  // Far from the old outline one look is enough.
+  float corners = wasSolid(b + ivec2(-1, -1)) + wasSolid(b + ivec2(1, -1)) + wasSolid(b + ivec2(-1, 1)) + wasSolid(b + ivec2(1, 1));
+  if (corners < 0.5) return 0.0;
+  if (corners > 3.5) return 1.0;
+  vec2 f = fract(w);
+  vec2 g = 1.0 - f;
+  vec3 wx = vec3(0.5 * g.x * g.x, 0.75 - (f.x - 0.5) * (f.x - 0.5), 0.5 * f.x * f.x);
+  vec3 wy = vec3(0.5 * g.y * g.y, 0.75 - (f.y - 0.5) * (f.y - 0.5), 0.5 * f.y * f.y);
+  float r = 0.0;
+  for (int k = 0; k < 3; k++) {
+    r += wy[k] * dot(wx, vec3(wasSolid(b + ivec2(-1, k - 1)), wasSolid(b + ivec2(0, k - 1)), wasSolid(b + ivec2(1, k - 1))));
+  }
+  return r;
+}
+
+/** Colour of the open air at a point: sky above the ground, tunnel below it. */
+vec3 airColour(ivec2 c, float surf, float open) {
+  // Anything that was solid when the island was made is a dug tunnel, and its
+  // back wall ends in a rounded, slightly ragged line where the sky begins.
+  float dug = dugness(vWorld + (vec2(vnoise(vWorld * 0.55), vnoise(vWorld * 0.55 + 19.0)) - 0.5) * 1.6);
+  dug = smoothstep(0.42, 0.58, dug);
+  vec3 back_ = vec3(0.0);
+  if (dug > 0.0) back_ = tunnelColour(c) * caveLight(c, surf);
+  if (dug >= 1.0) return back_;
+  vec3 air;
+  // The back wall of a cave starts somewhere behind its mouth, rough-edged,
+  // and the day still falls on it for a way in.
+  float wall = open >= 0.99 ? 0.0 : 1.0 - smoothstep(0.60, 0.68, open + (vnoise(vWorld * 0.35) - 0.5) * 0.34 + (vnoise(vWorld * 1.1) - 0.5) * 0.10);
+  if (wall <= 0.0) air = sky(vWorld, vScreen);
+  else {
+    vec3 cave = tunnelColour(c) * max(caveLight(c, surf), 1.25 * open);
+    // The rock at its rim is thin and catches the light.
+    air = wall >= 1.0 ? cave : mix(sky(vWorld, vScreen), cave * 1.15, wall);
+  }
+  // The rim of the wall catches the light too.
+  return mix(air, back_ * (1.0 + 0.45 * (1.0 - dug)), dug);
 }
 
 
@@ -614,99 +603,166 @@ vec3 airColour(ivec2 c, float surf, float depth) {
  * and re-forms. Brighter than white in places on purpose: the bloom pass
  * picks that up and the pool glows.
  */
-vec3 lavaColour(ivec2 c) {
-  vec2 p = vWorld;
+vec3 lavaColour(float deep, bool top) {
+  // Plates of dark crust adrift on the melt, bright where they part.
   float t = uTime;
-  float flow = fbm(p * 0.07 + vec2(t * 0.05, -t * 0.03));
-  float veins = fbm(p * 0.16 + vec2(-t * 0.09, t * 0.04) + flow * 2.0);
-  float crust = smoothstep(0.42, 0.62, veins);
-  vec3 hot = vec3(1.55, 0.95, 0.30);
-  vec3 warm = vec3(1.15, 0.36, 0.06);
-  vec3 skin = vec3(0.30, 0.07, 0.03);
-  vec3 col = mix(hot, warm, smoothstep(0.30, 0.55, flow));
-  col = mix(col, skin, crust * 0.85);
-  // The surface boils: bright blisters that pop and fade.
-  if (matAt(c + ivec2(0, -1)) != 14u) {
-    col = mix(col, hot * 1.2, 0.35 + 0.25 * sin(p.x * 0.5 + t * 3.0));
+  vec2 p = vWorld + vec2(vnoise(vWorld * 0.11 + t * 0.05), vnoise(vWorld * 0.11 + 7.0 - t * 0.04)) * 9.0;
+  vec2 q = p * vec2(0.085, 0.115) + vec2(t * 0.045, 0.0);
+  ivec2 cell = ivec2(floor(q));
+  float d1 = 9.0;
+  float d2 = 9.0;
+  float who = 0.0;
+  for (int k = 0; k < 9; k++) {
+    ivec2 o = cell + ivec2(k % 3 - 1, k / 3 - 1);
+    float h = hash1(o);
+    vec2 at0 = vec2(o) + 0.5 + 0.38 * vec2(sin(t * 0.35 + h * 40.0), cos(t * 0.28 + h * 71.0));
+    float d = length(q - at0);
+    if (d < d1) { d2 = d1; d1 = d; who = h; } else if (d < d2) d2 = d;
+  }
+  float gap = d2 - d1;
+  float heat = 0.5 + 0.5 * sin(t * (0.5 + who) + who * 30.0);
+  vec3 crust = mix(vec3(0.16, 0.055, 0.035), vec3(0.48, 0.12, 0.035), heat * 0.6 + 0.4 * vnoise(vWorld * 0.9));
+  vec3 melt = mix(vec3(1.0, 0.38, 0.05), vec3(1.35, 0.92, 0.34), smoothstep(0.10, 0.0, gap));
+  // Some plates are still soft and glow through, most have gone dull.
+  float soft = smoothstep(0.62, 0.95, who);
+  vec3 col = mix(melt, mix(crust, melt * 0.72, soft), smoothstep(0.03, 0.13 + 0.10 * who, gap + (vnoise(vWorld * 0.8) - 0.5) * 0.07));
+  col += vec3(0.40, 0.10, 0.01) * smoothstep(0.42, 0.05, gap) * 0.55;
+  if (top) {
+    float roll = vnoise(vec2(vWorld.x * 0.30 - t * 0.5, t * 0.4));
+    col = mix(col, vec3(1.40, 1.00, 0.42), smoothstep(1.9, 0.4, deep + (roll - 0.5) * 1.2) * 0.85);
   }
   return col;
 }
 
 /** Acid: a sickly green that glows faintly, with bubbles rising through it. */
-vec3 acidColour(ivec2 c, float dnorm) {
+vec3 acidColour(ivec2 c, float deep, bool top) {
   vec2 p = vWorld;
-  vec3 col = mix(uPalette[15] * 1.1, uPalette[15] * 0.38, dnorm);
-  // Murky swirls, so a pool has depth rather than being a flat green.
-  float swirl = fbm(p * 0.06 + vec2(uTime * 0.04, -uTime * 0.02));
-  col *= 0.75 + 0.5 * swirl;
-  float bubble = hash1(ivec2(floor(p.x * 0.5), floor(p.y * 0.5 + uTime * 4.0)));
-  if (bubble > 0.97) col += vec3(0.25, 0.35, 0.12);
-  col *= 0.9 + 0.15 * fbm(p * 0.12 + vec2(0.0, uTime * 0.3));
-  if (matAt(c + ivec2(0, -1)) != 15u) col += vec3(0.10, 0.14, 0.04);
+  float t = uTime;
+  float d = 1.0 - exp(-deep * 0.22);
+  vec3 col = mix(vec3(0.50, 0.66, 0.10), vec3(0.13, 0.24, 0.05), d);
+  // Murky swirls that turn over slowly.
+  float swirl = fbm(p * 0.09 + vec2(t * 0.07, -t * 0.05));
+  col *= 0.62 + 0.80 * swirl;
+  float vein = 1.0 - abs(vnoise(p * vec2(0.16, 0.24) + vec2(t * 0.12, t * 0.2)) * 2.0 - 1.0);
+  col += vec3(0.20, 0.26, 0.05) * pow(vein, 6.0) * (1.0 - 0.6 * d);
+  // Round bubbles on their way up, each in a lane of its own.
+  float lane = floor(p.x / 4.0);
+  float h = hash1(ivec2(int(lane), 57));
+  float rise = p.y / 9.0 + t * (0.35 + 0.4 * h) + h * 9.0;
+  vec2 b = vec2(fract(p.x / 4.0) * 4.0 - 2.0 + sin(rise * 5.0 + h * 6.0) * 0.6, (fract(rise) - 0.5) * 9.0);
+  float big = 0.5 + 0.7 * hash1(ivec2(int(lane), int(floor(rise))));
+  float rim = smoothstep(big, big - 0.3, length(b)) * step(0.45, hash1(ivec2(int(lane) + 9, int(floor(rise)))));
+  col = mix(col, vec3(0.80, 0.92, 0.42), rim * (0.35 + 0.65 * smoothstep(big - 0.55, big - 0.1, length(b))));
+  if (top) {
+    float froth = vnoise(vec2(p.x * 0.55 + t * 0.4, t * 0.7));
+    col = mix(col, vec3(0.86, 0.95, 0.50), smoothstep(1.7, 0.3, deep + (froth - 0.5) * 1.3) * 0.85);
+  }
   return col;
 }
 
-/** Oil: nearly black, with a rainbow sheen sliding across its surface. */
-vec3 oilColour(ivec2 c) {
+/** Oil: black and heavy, its skin throwing back what light there is. */
+vec3 oilColour(ivec2 c, float deep, bool top) {
   vec2 p = vWorld;
-  vec3 col = uPalette[16] * (0.85 + 0.3 * fbm(p * 0.1 + vec2(uTime * 0.05, 0.0)));
-  if (matAt(c + ivec2(0, -1)) != 16u) {
-    float h = fract(p.x * 0.02 + fbm(p * 0.05) * 1.5 + uTime * 0.04);
-    vec3 sheen = 0.5 + 0.5 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67)));
-    col += sheen * 0.22;
+  vec3 col = vec3(0.030, 0.024, 0.024) + vec3(0.060, 0.048, 0.044) * fbm(p * 0.08 + vec2(uTime * 0.04, 0.0));
+  // Long slow folds with a dull shine on them, so a full pocket is no black hole.
+  float fold = 1.0 - abs(vnoise(p * vec2(0.055, 0.20) + vec2(uTime * 0.06, fbm(p * 0.05) * 3.0)) * 2.0 - 1.0);
+  col += vec3(0.105, 0.088, 0.100) * pow(fold, 5.0);
+  float slow = vnoise(vec2(p.x * 0.10 + uTime * 0.16, p.y * 0.9));
+  if (top) {
+    float skin = smoothstep(1.6, 0.2, deep + (slow - 0.5) * 0.8);
+    float h = p.x * 0.012 + slow * 0.5;
+    vec3 sheen = vec3(0.34, 0.32, 0.36) + 0.16 * cos(6.2831 * (h + vec3(0.0, 0.33, 0.67)));
+    col = mix(col, sheen, skin * 0.85);
+    col += sheen * 0.30 * smoothstep(0.62, 0.85, slow) * smoothstep(5.0, 1.0, deep);
   }
   return col;
 }
 
-/** Water, shaded by how deep below its own surface the pixel sits, and
- *  translucent over whatever is behind it. */
-vec3 waterColour(ivec2 c, float depth) {
-  uint lm = matAt(c);
-  if (lm == 14u) return lavaColour(c);
-  if (lm == 16u) return oilColour(c);
-  if (lm == 15u) {
-    int ad = 1;
-    for (int k = 1; k <= 8; k++) {
-      if (matAt(c + ivec2(0, -k)) != 15u) break;
-      ad = k + 1;
-    }
-    vec3 a = acidColour(c, clamp(float(ad) / 8.0, 0.0, 1.0));
-    if (!isVoid(texelFetch(uBg, c, 0).r)) a = mix(tunnelColour(c) * 0.75, a, 0.7);
-    return a;
+/**
+ * A liquid as it stands before whatever lies behind it: the colour, and in w
+ * how much of the back it hides. inside is how far in from the surface the
+ * point lies, in cells and finer than a cell.
+ */
+vec4 liquid(uint lm, ivec2 c, float wet, float open) {
+  float deep = 0.0;
+  // Up to the surface. The banks count as water, but the roof of a full cave
+  // is no surface: nothing glitters there.
+  bool sky_ = false;
+  for (int k = 1; k <= 14; k++) {
+    uint u = matAt(c - ivec2(0, k));
+    if (u != lm) { sky_ = isVoid(u); break; }
+    deep = float(k);
   }
-  int wd = 1;
-  for (int k = 1; k <= 8; k++) {
-    if (matAt(c + ivec2(0, -k)) != 7u) break;
-    wd = k + 1;
+  deep = min(deep + fract(vWorld.y), 14.0);
+  if (isVoid(matAt(c))) { deep = 0.0; sky_ = true; }
+  // Daylight from the surface, gone by the depth the search above gives up at.
+  float lid = sky_ ? 1.0 - smoothstep(3.0, 13.5, deep) : 0.0;
+  if (lm == 14u) return vec4(lavaColour(deep, sky_), 1.0);
+  if (lm == 16u) return vec4(oilColour(c, deep, sky_), 0.96);
+  if (lm == 15u) return vec4(acidColour(c, deep, sky_), 0.90);
+
+  vec2 p = vWorld;
+  float t = uTime;
+  float d = 1.0 - exp(-deep * 0.16);
+  vec3 body = mix(vec3(0.16, 0.42, 0.50), vec3(0.035, 0.15, 0.27), d);
+  if (uClimate == 2) body *= vec3(0.92, 1.05, 1.12);
+  float hide = mix(0.50, 0.90, d);
+
+  // Slow swells of lighter and darker water.
+  float swell = vnoise(vec2(p.x * 0.045 + t * 0.10, p.y * 0.16 - t * 0.05));
+  body *= 0.84 + 0.34 * swell;
+
+  // Light through the ripples, a net that drifts and thins out with depth.
+  vec2 q = p * vec2(0.20, 0.34) + vec2(t * 0.22, t * 0.10);
+  float n1 = 1.0 - abs(vnoise(q) * 2.0 - 1.0);
+  float n2 = 1.0 - abs(vnoise(q * 1.7 + vec2(-t * 0.5, 4.0)) * 2.0 - 1.0);
+  float net = pow(n1 * n2, 5.0);
+  body += vec3(0.30, 0.46, 0.44) * net * (1.0 - d * 0.75) * (0.35 + 0.65 * max(open, 0.4 * lid));
+
+  if (sky_) {
+    // The skin of the water: a bright line that breaks up as it moves, the sky
+    // lying on it in long flat dashes just below.
+    float along = vnoise(vec2(p.x * 0.33 - t * 1.1, t * 0.35));
+    float line = smoothstep(1.25, 0.25, deep + (along - 0.5) * 0.5);
+    float dash = smoothstep(0.60, 0.80, vnoise(vec2(p.x * 0.16 + t * 0.55, p.y * 1.25 - t * 0.3))) * smoothstep(5.0, 0.8, deep);
+    vec3 glint = mix(vec3(0.40, 0.52, 0.56), vec3(0.86, 0.95, 0.98), max(open, 0.25));
+    body = mix(body, glint, clamp(line * (0.45 + 0.55 * along) + dash * 0.34, 0.0, 1.0));
+    hide = max(hide, line * 0.9);
   }
-  float dnorm = clamp(float(wd) / 8.0, 0.0, 1.0);
-  float wave = sin(vWorld.x * 0.14 + uTime * 1.6) * 0.5 + 0.5;
-  float wave2 = sin(vWorld.x * 0.41 - uTime * 2.3) * 0.5 + 0.5;
-  vec3 shallow = uPalette[7] * 1.18 + vec3(0.03, 0.06, 0.08);
-  vec3 deepCol = uPalette[7] * 0.86;
-  vec3 col = mix(shallow, deepCol, dnorm);
-  col *= 0.90 + 0.12 * wave + 0.06 * wave2;
-  float caustic = fbm(vec2(vWorld.x * 0.30 + uTime * 0.8, vWorld.y * 0.16));
-  col += vec3(0.05, 0.09, 0.10) * smoothstep(0.55, 0.9, caustic) * (1.0 - dnorm);
-  if (matAt(c + ivec2(0, -1)) != 7u) {
-    col += vec3(0.22, 0.26, 0.28) * (0.6 + 0.4 * wave);
-    if (hash1(ivec2(floor(vWorld * 3.0)) + ivec2(int(uTime * 6.0), 0)) > 0.82) {
-      col += vec3(0.20, 0.24, 0.26);
-    }
+
+  // Falling or thrown about it turns white: air on a side or underneath.
+  float loose = 0.0;
+  for (int k = 1; k <= 3; k++) {
+    if (isVoid(matAt(c + ivec2(k, 0)))) loose += 0.20;
+    if (isVoid(matAt(c - ivec2(k, 0)))) loose += 0.20;
+    if (isVoid(matAt(c + ivec2(0, k)))) loose += 0.30;
   }
-  // See through it into a flooded tunnel. A cell can only hold one material,
-  // so what is behind the water is whatever the background layer says was
-  // there before it was dug.
-  if (!isVoid(texelFetch(uBg, c, 0).r)) col = mix(tunnelColour(c) * 0.75, col, 0.62);
-  return col;
+  loose *= smoothstep(1.0, 4.0, deep) * 0.8 + (isVoid(matAt(c + ivec2(0, 1))) ? 0.5 : 0.0);
+  if (loose > 0.01) {
+    float run = vnoise(vec2(p.x * 1.5, p.y * 0.20 - t * 7.0)) * 0.65 + vnoise(vec2(p.x * 3.1, p.y * 0.42 - t * 11.0)) * 0.35;
+    float foam = clamp(loose, 0.0, 1.0) * smoothstep(0.34, 0.66, run);
+    body = mix(body, vec3(0.86, 0.94, 0.97), foam * 0.88);
+    hide = mix(hide, 0.95, foam);
+  }
+  // Under the ground there is little for it to shine with.
+  body *= mix(0.72, 1.0, max(open, 0.35 * lid));
+  return vec4(body, hide);
 }
 
 /** Fully shaded material colour, including relief and edge lighting. */
-vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad) {
-  if (isLiquidM(m)) return waterColour(c, depth);
+vec3 solidColour(uint m, ivec2 c, float surf, float open_, float cov, vec2 grad) {
   float margin = 1.0;
-  if (m != 10u && m != 11u) m = votedMaterial(m, c, margin);
+  if (m != 10u) {
+    // Seams wander a little off the grid, as the edge of a real vein does.
+    vec2 off = (vec2(vnoise(vWorld * 0.7), vnoise(vWorld * 0.7 + 31.0)) - 0.5) * 1.5;
+    ivec2 c2 = ivec2(floor(vWorld + off));
+    uint m2 = matAt(c2);
+    if (isAir(m2) || m2 == 10u) { off = vec2(0.0); c2 = c; m2 = m; }
+    m = votedMaterial(m2, c2, vWorld + off, margin);
+  }
   vec3 col = material(m, c, vWorld);
+  // Plain stone keeps back so that ore can lead.
+  if (m == 2u || m == 8u) col = mix(col, uPalette[m] * 0.86, 0.26);
   float below = float(c.y) - surf;
 
   // Soil profile: a dark humus band under the surface, then the subsoil
@@ -715,14 +771,23 @@ vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad)
     float humus = 1.0 - smoothstep(2.0, 9.0 + 3.0 * vnoise(vWorld * 0.08), below);
     col = mix(col, col * vec3(0.62, 0.55, 0.48), humus * 0.8);
     // A green cap where the soil meets daylight, or what grows there instead.
-    vec3 cap = uClimate == 1 ? vec3(0.80, 0.66, 0.40) : uClimate == 3 ? vec3(0.42, 0.33, 0.24) : vec3(0.30, 0.50, 0.17);
-    if (isVoid(matAt(c + ivec2(0, -1))) && below < 3.0) col = mix(col, cap, 0.85);
-    else if (isVoid(matAt(c + ivec2(0, -2))) && below < 4.0) col = mix(col, cap * 0.78, 0.45);
+    vec3 cap = uClimate == 1 ? vec3(0.80, 0.66, 0.40) : uClimate == 3 ? vec3(0.42, 0.33, 0.24) : mix(vec3(0.17, 0.31, 0.10), vec3(0.31, 0.42, 0.15), vnoise(vec2(vWorld.x * 0.07, 1.0)));
+    if (open_ > 0.6 && (isVoid(matAt(c + ivec2(0, -1))) || isVoid(matAt(c + ivec2(0, -2))) || isVoid(matAt(c + ivec2(0, -3))))) {
+      // Turf hangs over the edge in tufts of uneven length, following the
+      // rounded outline and not the cells.
+      float hang = 0.9 + 2.3 * vnoise(vec2(vWorld.x * 0.9, 3.0)) * vnoise(vec2(vWorld.x * 0.23, 8.0)) + 0.5 * vnoise(vec2(vWorld.x * 3.3, 5.0));
+      float up = 1.0 - coverage(vWorld - vec2(0.0, hang)).x;
+      float turf = smoothstep(0.42, 0.62, up);
+      float blade = vnoise(vec2(vWorld.x * 3.6, vWorld.y * 0.6)) * 0.6 + vnoise(vec2(vWorld.x * 1.1, vWorld.y * 1.4)) * 0.4;
+      vec3 green = cap * mix(0.40, 1.45, blade) * mix(0.72, 1.0, smoothstep(0.5, 0.95, up));
+      col = mix(col, green, turf * 0.94);
+    }
   }
   col = mix(col, col * vec3(0.86, 0.88, 0.94), smoothstep(10.0, 260.0, below));
 
   // Seams: a soft dark line where two solids meet, so veins sit in the rock.
-  col *= mix(0.62, 1.0, smoothstep(0.0, 0.42, margin));
+  // Loose stuff lies against its neighbour without one.
+  col *= mix(m == 1u || m == 6u || m == 9u || m == 13u ? 0.84 : 0.62, 1.0, smoothstep(0.0, 0.42, margin));
 
   // Relief from the coverage gradient, lit from the sun's side.
   float slope = length(grad);
@@ -751,11 +816,7 @@ void main() {
   float surf = float(texelFetch(uSurf, ivec2(clamp(c.x, 0, int(uGrid.x) - 1), 0), 0).r);
   // Shading that depends on depth uses a rounded surface line, or every cliff
   // casts a vertical edge straight down through the soil.
-  float soft = surf;
-  if (!isVoid(m) && float(c.y) < surf + 60.0) {
-    for (int k = -2; k <= 2; k++) if (k != 0) soft += float(texelFetch(uSurf, ivec2(clamp(c.x + k * 9, 0, int(uGrid.x) - 1), 0), 0).r);
-    soft = max(surf, soft / 5.0);
-  }
+  float soft = float(texelFetch(uSurf, ivec2(clamp(c.x, 0, int(uGrid.x) - 1), 1), 0).r);
   float depth = clamp((float(c.y) - surf) / 260.0, 0.0, 1.0);
 
   // Antialiased silhouette. The smoothed coverage field decides how much of
@@ -767,39 +828,61 @@ void main() {
   vec2 grad = edge.yz;
   float fill = smoothstep(0.44, 0.56, cov);
 
-  vec3 col;
+  vec3 col = vec3(0.0);
   bool lit = true;
-
-  // Behind foliage is whatever the air there would show.
-  if (m == 12u) m = 0u;
-  if (!isVoid(m) && fill >= 0.999) {
-    col = solidColour(m, c, soft, depth, cov, grad);
-  } else if (isVoid(m) && fill <= 0.001) {
-    col = airColour(c, surf, depth);
-    if (float(c.y) <= surf) lit = false;
-  } else {
-    // In the transition band: blend sky against the nearest material, which is
+  float open = texture(uOpen, vWorld / uGrid).r;
+  bool wetCell = isLiquidM(m);
+  if (wetCell) m = 0u;
+  // Everything about the ground is shaded by a smoothed surface line, or each
+  // step of it would throw a straight dark column down through the soil.
+  if (fill < 0.999) {
+    col = airColour(c, soft, open);
+    if (open > 0.99) lit = false;
+    // The surface rises and falls by a fraction of a cell.
+    float wave = sin(vWorld.x * 0.21 + uTime * 1.7) * 0.22 + sin(vWorld.x * 0.47 - uTime * 2.6) * 0.13;
+    vec3 wet = wetness(vWorld + vec2(0.0, wave));
+    float fall = m == 0u ? texture(uFalls, vWorld / uGrid).r : 0.0;
+    float body = smoothstep(0.04, 0.42, fall);
+    if (wet.y > 0.5) {
+      float in_ = smoothstep(0.42, 0.58, wet.x);
+      if (wet.y == 7.0) in_ *= 1.0 - smoothstep(0.02, 0.12, fall);
+      vec4 lq = liquid(uint(wet.y + 0.5), c, wet.x, open);
+      if (in_ > 0.0) {
+        col = mix(col, lq.rgb, in_ * lq.a);
+        lit = wet.y < 13.5 || wet.y > 14.5;
+      }
+    }
+    if (body > 0.0) {
+      // Two sheets of streaks running down at different speeds, white where they
+      // meet, frayed at the sides.
+      float t = uTime;
+      float s1 = vnoise(vec2(vWorld.x * 1.15, vWorld.y * 0.10 - t * 4.2));
+      float s2 = vnoise(vec2(vWorld.x * 2.7 + 9.0, vWorld.y * 0.22 - t * 7.5));
+      float streak = smoothstep(0.30, 0.78, s1 * 0.6 + s2 * 0.4 + body * 0.12);
+      vec3 water = mix(vec3(0.34, 0.58, 0.68), vec3(0.93, 0.97, 0.99), streak) * mix(0.62, 1.0, open);
+      // Frayed at the sides, where only the streaks hold together.
+      col = mix(col, water, smoothstep(0.0, 0.55, body - (1.0 - streak) * 0.42) * (0.55 + 0.37 * streak));
+    }
+    if (wet.z > 0.0) {
+      float puff = fbm(vWorld * 0.12 + vec2(uTime * 0.12, uTime * 0.2));
+      col = mix(col, uPalette[22] * 0.9, (0.14 + 0.42 * puff) * smoothstep(0.15, 0.95, wet.z + (puff - 0.5) * 0.7));
+    }
+  }
+  if (fill > 0.001) {
+    // In the transition band: blend against the nearest material, which is
     // what antialiases the outline.
     uint sm = isVoid(m) ? nearestSolid(c) : m;
-    vec3 air = airColour(c, surf, depth);
-    vec3 solid = sm == 0u ? air : solidColour(sm, c, soft, depth, cov, grad);
-    col = mix(air, solid, fill);
+    if (sm != 0u) {
+      col = mix(col, solidColour(sm, c, soft, open, cov, grad), fill);
+      if (fill > 0.5) lit = true;
+    }
   }
 
-  if (isVoid(m) && fill < 0.5) {
+  if (isVoid(m) && !wetCell && fill < 0.5) {
     vec4 gb = grassBlade(c, surf);
     col = mix(col, gb.rgb * (1.0 - 0.18 * sunShadow(c, surf)), gb.w);
   }
 
-  // Crowns stand in front of trunks and sky alike.
-  if (float(c.y) < surf + 40.0 && leafNear(c)) {
-    vec4 lf = foliage(vWorld);
-    col = mix(col, lf.rgb, lf.w);
-    if (lf.w > 0.5) lit = true;
-  }
-
-  // Lava glows by itself: no shading pass dims it.
-  if (m == 14u) lit = false;
   if (lit) col *= 1.0 + lightAt(vWorld);
 
   // Ladders: two rails and a rung every fourth cell, over whatever is behind.
@@ -822,18 +905,17 @@ void main() {
     if (f < 0.45) col = uPalette[23] * 1.1;
     else if ((c.x & 3) == 0) col = vec3(0.34, 0.24, 0.15);
   }
-  if (m == 22u) {
-    float puff = fbm(vWorld * 0.12 + vec2(uTime * 0.12, uTime * 0.2));
-    col = mix(col, uPalette[22] * 0.9, 0.22 + 0.4 * puff);
-  }
-
-  // Fire is drawn over whatever is behind it: a flickering tongue, white-hot
-  // at its root and red at its tips, bright enough to bloom.
-  if (m == 19u) {
-    float rootness = matAt(c + ivec2(0, 1)) == 19u ? 0.55 : 1.0;
-    float flick = vnoise(vec2(vWorld.x * 0.6, vWorld.y * 0.35 + uTime * 9.0));
-    vec3 flame = mix(vec3(1.4, 0.32, 0.06), vec3(1.7, 1.15, 0.45), flick * rootness);
-    col = mix(col, flame, 0.55 + 0.45 * flick);
+  // Fire stands over whatever is behind it: tongues that lick upward, white-hot
+  // at the root, red where they tear off, bright enough to bloom.
+  float heat = texture(uBlaze, vWorld / uGrid).r;
+  if (heat > 0.01 && fill < 0.6) {
+    vec2 p = vec2(vWorld.x + sin(vWorld.y * 0.35 + uTime * 5.0) * 0.9 * (1.0 - heat), vWorld.y);
+    float lick = vnoise(vec2(p.x * 0.34, p.y * 0.15 + uTime * 3.1)) * 0.62 + vnoise(vec2(p.x * 0.85 + 7.0, p.y * 0.34 + uTime * 5.6)) * 0.38;
+    float f = heat * 1.35 - lick * 0.95;
+    vec3 flame = mix(vec3(0.85, 0.14, 0.02), vec3(1.35, 0.52, 0.08), smoothstep(0.02, 0.34, f));
+    flame = mix(flame, vec3(1.65, 1.22, 0.55), smoothstep(0.36, 0.86, f));
+    col += vec3(0.34, 0.13, 0.03) * heat * heat;
+    col = mix(col, flame, smoothstep(-0.02, 0.16, f) * 0.94 * (1.0 - fill));
   }
 
   // Rain: the light goes grey, and streaks fall wherever there is open sky.
@@ -879,15 +961,39 @@ const MAX_CHUNK_UPLOADS = 768;
  * atlas means bleeding between neighbours at every repeat. A layer wraps on
  * its own.
  */
-const TEX_SIZE = 192;
+const TEX_SIZE = 512;
 const TEX_LAYERS = 8;
+/** Size of the backdrop sheet. */
+const BACK_W = 2048;
+const BACK_H = 1024;
 /**
  * World pixels one tile covers: the tile size, so one texel lands on one
  * landscape pixel. Clonk samples its patterns exactly like this, and any other
  * ratio either blurs the grain or makes it chunky.
  */
-const TEX_REPEAT = TEX_SIZE;
+const TEX_REPEAT = 128;
 const PALETTE_FLOATS = MAT_COUNT * 3;
+
+/** The surface line with its steps and gaps smoothed out, for shading by depth. */
+function rounded(surface: Int32Array): Uint16Array {
+  let line = Float32Array.from(surface);
+  for (let pass = 0; pass < 3; pass++) {
+    const next = new Float32Array(GRID_W);
+    for (let x = 0; x < GRID_W; x++) {
+      let sum = 0;
+      let n = 0;
+      for (let k = Math.max(0, x - 11); k <= Math.min(GRID_W - 1, x + 11); k++) {
+        // A pit weighs little against the ground on either side of it.
+        const wt = 1 / (1 + Math.max(0, line[k] - surface[x]) * 0.06);
+        sum += line[k] * wt;
+        n += wt;
+      }
+      next[x] = sum / n;
+    }
+    line = next;
+  }
+  return Uint16Array.from(line);
+}
 
 export interface Light {
   x: number;
@@ -908,6 +1014,12 @@ export class TerrainRenderer {
   private bgTex: WebGLTexture;
   private surfTex: WebGLTexture;
   private texArr: WebGLTexture;
+  private backTex: WebGLTexture;
+  private openTex: WebGLTexture;
+  private fallsTex: WebGLTexture;
+  private falls = new Falls();
+  private blazeTex: WebGLTexture;
+  readonly blaze = new Blaze();
   private bgCaptured = false;
   private scratch = new Uint8Array(CHUNK * CHUNK);
   private stamp = new Int32Array(CHUNK_COUNT).fill(-2);
@@ -922,6 +1034,11 @@ export class TerrainRenderer {
       'uView',
       'uMat',
       'uSurf',
+      'uBack',
+      'uOpen',
+      'uFalls',
+      'uBlaze',
+      'uPixels',
       'uPalette',
       'uTime',
       'uRain',
@@ -964,7 +1081,7 @@ export class TerrainRenderer {
 
     this.surfTex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, this.surfTex);
-    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16UI, GRID_W, 1);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R16UI, GRID_W, 2);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
 
@@ -977,7 +1094,7 @@ export class TerrainRenderer {
     // ever hands over RGBA, and WebGL refuses RGBA data for an RGB texture.
     // With RGB8 here every layer upload failed and the ground silently stayed
     // the flat mid-grey seed below - no texture at all.
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, TEX_SIZE, TEX_SIZE, TEX_LAYERS);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 6, gl.RGBA8, TEX_SIZE, TEX_SIZE, TEX_LAYERS);
     const flat = new Uint8Array(TEX_SIZE * TEX_SIZE * 4);
     flat.fill(128);
     for (let l = 0; l < TEX_LAYERS; l++) {
@@ -985,11 +1102,45 @@ export class TerrainRenderer {
         gl.TEXTURE_2D_ARRAY, 0, 0, 0, l, TEX_SIZE, TEX_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, flat,
       );
     }
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
     this.loadMaterials();
+
+    this.backTex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.backTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 5, gl.RGBA8, BACK_W, BACK_H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.loadBackdrop();
+
+    this.openTex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.openTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, GRID_W, GRID_H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    this.fallsTex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.fallsTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, GRID_W, GRID_H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+    this.blazeTex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.blazeTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, GRID_W, GRID_H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
     const pal = new Float32Array(PALETTE_FLOATS);
     for (let i = 0; i < MAT_COUNT; i++) {
@@ -1003,6 +1154,10 @@ export class TerrainRenderer {
     gl.uniform1i(this.u.uSurf, 1);
     gl.uniform1i(this.u.uBg, 2);
     gl.uniform1i(this.u.uTex, 3);
+    gl.uniform1i(this.u.uBack, 4);
+    gl.uniform1i(this.u.uOpen, 5);
+    gl.uniform1i(this.u.uFalls, 6);
+    gl.uniform1i(this.u.uBlaze, 7);
     gl.uniform1f(this.u.uTexScale, 1 / TEX_REPEAT);
     gl.uniform2f(this.u.uGrid, GRID_W, GRID_H);
     gl.uniform1f(this.u.uSea, SEA_LEVEL);
@@ -1033,8 +1188,77 @@ export class TerrainRenderer {
           gl.TEXTURE_2D_ARRAY, 0, 0, 0, l, TEX_SIZE, TEX_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, cv,
         );
       }
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     };
-    img.src = `${import.meta.env.BASE_URL}materials.jpg`;
+    img.src = `${import.meta.env.BASE_URL}ground.webp`;
+  }
+
+  /** The backdrop sheet: three grey pictures one under the other, put back together as channels. */
+  private loadBackdrop(): void {
+    const gl = this.gl;
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement('canvas');
+      cv.width = BACK_W;
+      cv.height = BACK_H * 3;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0);
+      const from = ctx.getImageData(0, 0, BACK_W, BACK_H * 3).data;
+      const n = BACK_W * BACK_H;
+      const out = new Uint8Array(n * 4);
+      for (let i = 0; i < n; i++) {
+        out[i * 4] = from[i * 4];
+        out[i * 4 + 1] = from[(i + n) * 4];
+        out[i * 4 + 3] = from[(i + n * 2) * 4];
+      }
+      gl.activeTexture(gl.TEXTURE4);
+      gl.bindTexture(gl.TEXTURE_2D, this.backTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, BACK_W, BACK_H, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    };
+    img.src = `${import.meta.env.BASE_URL}backdrop.webp`;
+  }
+
+  /**
+   * Works out how far each cell of natural air is from the open sky. A gap in
+   * the ground narrower than a house counts as a hole, with a wall behind it.
+   */
+  private openness(land: Uint8Array, surface: Int32Array): Uint8Array {
+    const reach = 26;
+    const low = new Int32Array(GRID_W);
+    const line = new Int32Array(GRID_W);
+    for (let x = 0; x < GRID_W; x++) {
+      let m = GRID_H;
+      for (let k = Math.max(0, x - reach); k <= Math.min(GRID_W - 1, x + reach); k++) m = Math.min(m, surface[k]);
+      low[x] = m;
+    }
+    for (let x = 0; x < GRID_W; x++) {
+      let m = 0;
+      for (let k = Math.max(0, x - reach); k <= Math.min(GRID_W - 1, x + reach); k++) m = Math.max(m, low[k]);
+      line[x] = m;
+    }
+    const out = new Uint8Array(GRID_W * GRID_H);
+    let ring: number[] = [];
+    for (let x = 0; x < GRID_W; x++) {
+      const end = Math.min(GRID_H, Math.max(line[x], 0) + 4);
+      for (let y = 0; y < end; y++) out[y * GRID_W + x] = 255;
+      for (let y = 0; y < end; y++) ring.push(y * GRID_W + x);
+    }
+    for (let v = 247; v > 0 && ring.length > 0; v -= 8) {
+      const next: number[] = [];
+      for (const i of ring) {
+        const x = i % GRID_W;
+        for (const j of [x > 0 ? i - 1 : -1, x < GRID_W - 1 ? i + 1 : -1, i - GRID_W, i + GRID_W]) {
+          if (j < 0 || j >= out.length || out[j] > 0) continue;
+          out[j] = v;
+          // Rock takes a value too, for the blend at its edge, but passes none on.
+          if (land[j] === MAT.SKY || land[j] === MAT.WATER) next.push(j);
+        }
+      }
+      ring = next;
+    }
+    return out;
   }
 
   /**
@@ -1057,8 +1281,11 @@ export class TerrainRenderer {
       const behind = w.mat.slice();
       for (let i = 0; i < behind.length; i++) {
         const m = behind[i];
-        if (m === MAT.WOOD || m === MAT.LEAVES || m === MAT.LADDER || m === MAT.FIRE || m === MAT.PROP || m === MAT.RAIL) behind[i] = MAT.SKY;
+        if (m === MAT.WOOD || m === MAT.LEAVES || m === MAT.LADDER || m === MAT.FIRE || m === MAT.PROP || m === MAT.RAIL || m === MAT.WATER) behind[i] = MAT.SKY;
       }
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.bindTexture(gl.TEXTURE_2D, this.openTex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GRID_W, GRID_H, gl.RED, gl.UNSIGNED_BYTE, this.openness(behind, surface));
       gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
       gl.texSubImage2D(
         gl.TEXTURE_2D,
@@ -1078,6 +1305,7 @@ export class TerrainRenderer {
     for (let x = 0; x < GRID_W; x++) surf[x] = surface[x];
     gl.bindTexture(gl.TEXTURE_2D, this.surfTex);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GRID_W, 1, gl.RED_INTEGER, gl.UNSIGNED_SHORT, surf);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 1, GRID_W, 1, gl.RED_INTEGER, gl.UNSIGNED_SHORT, rounded(surface));
     for (let i = 0; i < CHUNK_COUNT; i++) this.stamp[i] = w.chunkStamp[i];
   }
 
@@ -1101,6 +1329,22 @@ export class TerrainRenderer {
     }
   }
 
+  /** Follows falling water and fire in the view. Once per frame. */
+  flow(w: World, camX: number, camY: number, viewW: number, viewH: number): void {
+    const view = [Math.floor(camX), Math.floor(camY), Math.ceil(camX + viewW), Math.ceil(camY + viewH)] as const;
+    if (this.falls.step(w.mat, ...view)) this.patch(this.fallsTex, this.falls.out, this.falls.last);
+    if (this.blaze.step(w.mat, ...view)) this.patch(this.blazeTex, this.blaze.out, this.blaze.box);
+  }
+
+  private patch(tex: WebGLTexture, from: Uint8Array, [l, t, r, b]: number[]): void {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, GRID_W);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, l, t, r - l, b - t, gl.RED, gl.UNSIGNED_BYTE, from, t * GRID_W + l);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  }
+
   draw(
     camX: number,
     camY: number,
@@ -1121,6 +1365,15 @@ export class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.bgTex);
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texArr);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.backTex);
+    gl.activeTexture(gl.TEXTURE5);
+    gl.bindTexture(gl.TEXTURE_2D, this.openTex);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, this.fallsTex);
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, this.blazeTex);
+    gl.uniform1f(this.u.uPixels, gl.drawingBufferWidth);
     gl.uniform2f(this.u.uCam, camX, camY);
     gl.uniform2f(this.u.uView, viewW, viewH);
     gl.uniform1f(this.u.uTime, time);

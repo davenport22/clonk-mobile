@@ -17,7 +17,7 @@ import { stepBoat } from './boat';
 import { HH, resetClonk, stepClonk, stepItem } from './clonk';
 import { explode } from './explode';
 import { stepLorry } from './lorry';
-import { YIELD_RADIUS } from './gear';
+import { GEAR, YIELD_RADIUS } from './gear';
 import { stepHazard, stepHazards } from './hazard';
 import { goalsMet, setUp } from './scenario';
 import { powered, stepPump, stepSapling, stepWorld } from './settle';
@@ -167,6 +167,23 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
 }
 
 /** A lit charge falls, rolls and goes off. */
+/** Whether a flint on its way (dx, dy) has struck ground, a wall, a beast or somebody of another team. */
+function strikes(w: World, id: number, dx: number, dy: number): boolean {
+  const e = w.ents;
+  const x = Fx.floor(e.x[id]);
+  const y = Fx.floor(e.y[id]);
+  // A roof only knocks it down: in a low tunnel it would go off in the hand.
+  for (let k = -1; k <= 1; k++) {
+    if (dx !== 0 && SOLID[at(w, x + (dx > 0 ? 2 : -2), y + k)] === 1) return true;
+    if (dy >= 0 && SOLID[at(w, x + k, y + 2)] === 1) return true;
+  }
+  for (let i = 0; i < w.entCount; i++) {
+    const foe = e.kind[i] === EK.ANIMAL || (e.kind[i] === EK.CLONK && e.team[i] !== e.team[id]);
+    if (foe && Fx.abs(Fx.floor(e.x[i]) - x) <= 5 && Fx.abs(Fx.floor(e.y[i]) - y) <= 7) return true;
+  }
+  return false;
+}
+
 function stepDynamite(w: World, id: number): void {
   const e = w.ents;
   // Wedged into a wall it stays, as long as the wall does.
@@ -175,8 +192,13 @@ function stepDynamite(w: World, id: number): void {
     const cy = Fx.floor(e.y[id]);
     if (SOLID[at(w, cx - 1, cy)] === 0 && SOLID[at(w, cx + 1, cy)] === 0) e.flags[id] &= ~EF.CLIMBING;
   }
-  if ((e.flags[id] & EF.CLIMBING) === 0) stepLooseBody(w, id, 2, 3);
+  const dx = e.vx[id];
+  const dy = e.vy[id];
+  const flint = e.item[id] === GEAR.FLINT;
+  if (flint) stepLooseBody(w, id, 1, 1);
+  else if ((e.flags[id] & EF.CLIMBING) === 0) stepLooseBody(w, id, 2, 3);
   e.aux[id]--;
+  if (flint && strikes(w, id, dx, dy)) e.aux[id] = 0;
   if (e.aux[id] > 0) return;
   const x = Fx.floor(e.x[id]);
   const y = Fx.floor(e.y[id]);

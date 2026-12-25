@@ -64,6 +64,16 @@ function base(g: CanvasRenderingContext2D, team: string, wave: number): void {
   // Back wall, dim, planked.
   g.fillStyle = lin(g, 0, 16, 0, F, [[0, '#3b2f27'], [1, '#594636']]);
   g.fillRect(L, 15, R - L, F - 15);
+  // The gable, up to the curve of the roof: no daylight comes in over the wall.
+  g.fillStyle = '#3b2f27';
+  g.beginPath();
+  g.moveTo(L, 16);
+  g.quadraticCurveTo(8, 11.4, 19, 11.2);
+  g.quadraticCurveTo(30, 11.4, R, 16);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#6b4d30';
+  g.fillRect(L, 15.4, R - L, 0.9);
   for (let i = 1; i < 10; i++) {
     g.fillStyle = 'rgba(0,0,0,0.22)';
     g.fillRect(L + i * 3, 15, 0.25, F - 15);
@@ -330,6 +340,23 @@ function noline(g: CanvasRenderingContext2D): void {
   g.moveTo(0.9, 1.2);
   g.lineTo(7.1, 7.8);
   g.stroke();
+}
+
+/** A flint: a knapped, angular lump that has a spark in it. */
+function flint(g: CanvasRenderingContext2D): void {
+  const face = (pts: number[], c: string): void => {
+    g.fillStyle = c;
+    g.beginPath();
+    for (let i = 0; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+    g.closePath();
+    g.fill();
+  };
+  face([1, 3.4, 3, 0.9, 5.8, 0.6, 7.6, 3, 6.9, 6, 4, 7.4, 1.4, 6], '#241d1c');
+  face([1.6, 3.6, 3.3, 1.5, 4.4, 3.5, 3.2, 5.4, 1.9, 5.6], '#8b4a3a');
+  face([3.3, 1.5, 5.6, 1.2, 6.9, 3.1, 4.4, 3.5], '#e39a5a');
+  face([4.4, 3.5, 6.9, 3.1, 6.3, 5.6, 4.9, 6.2], '#b0553a');
+  face([3.2, 5.4, 4.4, 3.5, 4.9, 6.2, 3.9, 6.8, 2, 5.7], '#5c2f29');
+  face([3.7, 1.8, 5.3, 1.6, 5.9, 2.4, 4.5, 2.7], '#ffd9a0');
 }
 
 /** The big charge: a squat hooped barrel with a long fuse. */
@@ -911,6 +938,7 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'battery', w: 14, h: 14, draw: battery });
   specs.push({ name: 'mast', w: 10, h: 31, draw: mast });
   specs.push({ name: 'noline', w: 13, h: 14, draw: (g) => { g.scale(1.55, 1.55); noline(g); } });
+  specs.push({ name: 'flint', w: 8.2, h: 8, draw: flint });
   for (let l = 0; l < 2; l++) specs.push({ name: `keg${l}`, w: 9, h: 13.4, draw: (g) => keg(g, l) });
   for (let f = 0; f < ROTOR_FRAMES; f++) {
     specs.push({ name: `rotor${f}`, w: 24, h: 24, draw: (g) => rotor(g, (f / ROTOR_FRAMES) * ((Math.PI * 2) / 3)) });

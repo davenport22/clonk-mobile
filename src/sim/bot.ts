@@ -395,6 +395,8 @@ export function blastAt(w: World, id: number, x: number, y: number, out: InputFr
   // Up against the seam is as good as at its heart: no shovel gets further.
   if (off <= 17 || (off <= 40 && againstGold(w, cx, cy))) {
     out.sel = TOOL.DYNAMITE;
+    // Facing it, or the charge goes over the shoulder.
+    if (Math.abs(x - cx) > 2) out.dx = x > cx ? 127 : -127;
     if ((e.pbtn[id] & BTN.ACTION) === 0) out.buttons |= BTN.ACTION;
     return true;
   }
@@ -404,8 +406,9 @@ export function blastAt(w: World, id: number, x: number, y: number, out: InputFr
 
 /** Whether a worker stands right at a seam worth a charge. */
 function againstGold(w: World, cx: number, cy: number): boolean {
-  for (let dx = -8; dx <= 8; dx += 4) {
-    for (let dy = -9; dy <= 9; dy += 3) if (at(w, cx + dx, cy + dy) === MAT.GOLD && worthCharge(w, cx + dx, cy + dy)) return true;
+  // Touching it. Two steps short, and half the blast goes into plain earth.
+  for (let dx = -5; dx <= 5; dx += 5) {
+    for (let dy = -8; dy <= 8; dy += 4) if (at(w, cx + dx, cy + dy) === MAT.GOLD && worthCharge(w, cx + dx, cy + dy)) return true;
   }
   return false;
 }

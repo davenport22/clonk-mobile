@@ -38,8 +38,8 @@ import { catapultAt, fling, wound } from './catapult';
 import { clearBore, glide, planBore, type Bore } from './bore';
 import { hurt } from './explode';
 import { aimsLoam, standing, stepLoam } from './loam';
-import { lorryAt, push } from './lorry';
-import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
+import { homeward, lorryAt, push } from './lorry';
+import { GEAR, findFlint, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { loadOf, roomFor, shoulder, unload } from './load';
 import { SKILL, XP, dug, gain, knows, newcomer } from './skill';
 import { powered, placeSite, supply, takeSupply } from './settle';
@@ -146,7 +146,7 @@ function wallNear(w: World, px: number, py: number, facing: number): number {
 /** Standing at a catapult with something for it: then up sets the arc instead of jumping. */
 export function aimsShot(w: World, id: number, inp: InputFrame): boolean {
   if (inp.dx !== 0 && stickDir(inp.dx) !== 0) return false;
-  if (w.ents.carry[id] < 0 && inp.sel !== TOOL.DYNAMITE && inp.sel !== TOOL.KEG) return false;
+  if (w.ents.carry[id] < 0 && inp.sel !== TOOL.DYNAMITE && inp.sel !== TOOL.KEG && inp.sel !== TOOL.FLINT) return false;
   return catapultAt(w, id) >= 0;
 }
 
@@ -374,6 +374,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (sx !== 0 && onGround) {
       let lorry = lorryAt(w, px, py, HW, HH);
       if (lorry < 0 && human) lorry = catapultAt(w, id);
+      // Whoever only passes by does not shove it further from home.
+      if (lorry >= 0 && !human && homeward(w, lorry) === -sx) lorry = -1;
       if (lorry >= 0 && (Fx.floor(e.x[lorry]) - px) * sx > 0) {
         push(w, lorry, sx);
         // By hand it is kept moving just ahead, or one would soon walk through it.
@@ -500,6 +502,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       else if (inp.sel === TOOL.ELEVATOR) placeSite(w, id, EK.ELEVATOR);
       else if (inp.sel === TOOL.DYNAMITE) setCharge(w, id, GEAR.STICK, FUSE_TICKS, sx, sy);
       else if (inp.sel === TOOL.KEG) setCharge(w, id, GEAR.KEG, FUSE_TICKS, sx, sy);
+      else if (inp.sel === TOOL.FLINT) setCharge(w, id, GEAR.FLINT, 0, sx, sy);
       else if (inp.sel === TOOL.PROP) setProp(w, id);
       else if (inp.sel === TOOL.RAIL) layRails(w, id);
       else if (inp.sel === TOOL.LORRY) placeLorry(w, id);
@@ -511,7 +514,8 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
 
   pickup(w, id);
   supply(w, id);
-  deposit(w, id);
+  // The crew brings things home by itself; whoever is steered puts them down.
+  if (!human) deposit(w, id);
   carryFollow(w, id);
   if (e.kind[id] === EK.CLONK) {
     e.pbtn[id] = inp.buttons;
@@ -684,6 +688,7 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
     }
   }
   dug(w, id, cells);
+  findFlint(w, id, material, cells);
   // Undermining a tree brings it down as surely as cutting it.
   fellAround(w, tx, ty);
   spoil(w, tx, ty);
@@ -713,6 +718,7 @@ function digBore(w: World, id: number, b: Bore): void {
   });
   if (m < 0) return;
   dug(w, id, cells);
+  findFlint(w, id, m, cells);
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
   fellAround(w, cx, cy);
@@ -810,17 +816,17 @@ function pickup(w: World, id: number): void {
   }
 }
 
-function deposit(w: World, id: number): void {
+function deposit(w: World, id: number): boolean {
   const e = w.ents;
   // Not what is on its way out to a building site.
   let item = e.carry[id];
   while (item >= 0 && e.aux[item] === 1) item = e.carry[item];
-  if (item < 0) return;
+  if (item < 0) return false;
   const team = e.team[id];
   const flag = w.teamFlag[team];
-  if (flag < 0) return;
+  if (flag < 0) return false;
   // Carried into the hut, as in Clonk: walking past it is not enough.
-  if (!atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return;
+  if (!atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return false;
 
   const kind = e.item[item];
   if (kind === CHUNK_KIND.GOLD) w.gold[team] += 1;
@@ -829,12 +835,18 @@ function deposit(w: World, id: number): void {
   unload(w, id, item);
   despawn(w, item);
   gain(w, id, kind === CHUNK_KIND.GOLD ? XP.GOLD : XP.CHUNK);
+  return true;
 }
 
+/** Lets go of the load: into the store at home, through the air anywhere else. */
 function throwCarried(w: World, id: number, sx: number, sy: number): void {
   const e = w.ents;
   const item = e.carry[id];
   if (item < 0) return;
+  if (byHand(w, id) && deposit(w, id)) {
+    while (deposit(w, id));
+    return;
+  }
   const engine = byHand(w, id) ? catapultAt(w, id) : -1;
   if (engine >= 0 && !wound(w, engine)) return;
   unload(w, id, item);

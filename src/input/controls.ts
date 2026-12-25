@@ -456,7 +456,7 @@ export class Controls {
     if (down && !ev.repeat) {
       if (k.startsWith('arrow')) this.chop = false;
       if (this.scheme === 'keys' && (k === 'd' || k === ' ')) this.strike();
-      if (k >= '1' && k <= '9' && !this.ui.pressNumber(Number(k)) && k <= '6') this.selectTool(RADIAL[Number(k) - 1]);
+      if (k >= '1' && k <= '9' && !this.ui.pressNumber(Number(k)) && k <= '7') this.selectTool(RADIAL[Number(k) - 1]);
       if (k === 'tab') {
         this.tacticalOn = !this.tacticalOn;
         this.onTactical(this.tacticalOn);

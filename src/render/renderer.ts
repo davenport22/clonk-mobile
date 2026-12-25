@@ -9,9 +9,11 @@ import {
   MODE,
 } from "../data/config";
 import { LIQUID, SOLID, MAT, PALETTE } from "../data/materials";
+import { lorryAt } from "../sim/lorry";
 import { catapultAt, shotOf, wound } from "../sim/catapult";
 import { boatUnder } from "../sim/boat";
 import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
+import { Forest, treeAtlas } from "./trees";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF, WN } from "./worker";
 import { ROTOR_FRAMES } from "./objects";
@@ -26,7 +28,7 @@ import { CONSUMERS, costOf, lacks, openSite, powered, raining, wind } from "../s
 /** Shovel stroke: drive in, lever, pull back, lever. */
 import { Camera } from "./camera";
 import { createContext } from "./gl";
-import { Particles } from "./particles";
+import { BIT, Particles } from "./particles";
 import { SpriteBatch } from "./sprites";
 import { PostFx } from "./post";
 import { MAX_LIGHTS, TerrainRenderer, type Light } from "./terrain";
@@ -55,6 +57,8 @@ export interface FrameView {
 const GOLD_RGB = [0xf2, 0xc1, 0x4e];
 const WHITE = [0xf4, 0xf0, 0xe8];
 const SMOKE = [0x9a, 0x92, 0x88];
+const FOAM = [0xd2, 0xe6, 0xf0];
+const SOOT = [0x3c, 0x34, 0x30];
 const FIRE = [0xff, 0xa8, 0x3c];
 const LOAM_GHOST = [255, 226, 150];
 const LOAM_NONE = [255, 110, 90];
@@ -89,6 +93,14 @@ export class Renderer {
   private fallV = new Float32Array(MAX_ENTITIES);
   private landT = new Float32Array(MAX_ENTITIES).fill(-1);
   private landRoll = new Uint8Array(MAX_ENTITIES);
+  private woods: SpriteBatch;
+  private forest = new Forest();
+  private woodAt = [0, 0, -9];
+  private hadLoad = new Int32Array(MAX_ENTITIES).fill(-1);
+  private throwT = new Float32Array(MAX_ENTITIES).fill(-9);
+  private climbT = new Float32Array(MAX_ENTITIES).fill(-9);
+  /** Which way each worker is shown facing, on its way from -1 to 1. */
+  private turned = new Float32Array(MAX_ENTITIES);
   private hasPrev = new Uint8Array(MAX_ENTITIES);
   private surface = new Int32Array(GRID_W);
   private lights: Light[] = [];
@@ -106,6 +118,7 @@ export class Renderer {
     this.gl = createContext(canvas);
     this.terrain = new TerrainRenderer(this.gl);
     this.batch = new SpriteBatch(this.gl, buildAtlas());
+    this.woods = new SpriteBatch(this.gl, treeAtlas());
     this.post = new PostFx(this.gl);
   }
 
@@ -185,23 +198,33 @@ export class Renderer {
         // Dust takes the colour of whatever was dug, so chopping a tree throws
         // splinters and mining coal throws black grit.
         const rgb = PALETTE[a] ?? PALETTE[MAT.EARTH];
-        this.particles.burst(x, y, 8, 38, 0.5, 2.5, rgb, 130);
-        if (a === MAT.WOOD)
-          this.particles.burst(x, y, 4, 26, 0.6, 2, PALETTE[MAT.LEAVES], 90);
+        if (a === MAT.WOOD) {
+          this.woodAt = [x, y, this.time];
+          this.particles.burst(x, y, 7, 42, 0.6, 2.3, [214, 170, 112], 130, BIT.SPLINTER);
+          this.particles.burst(x, y - 16, 4, 16, 1.4, 2.2, [96, 140, 58], 26, BIT.LEAF, 1.5);
+        } else {
+          this.particles.burst(x, y, 9, 40, 0.7, 1.9, rgb, 170);
+          this.particles.burst(x, y, 3, 12, 0.8, 7, rgb.map((v) => v * 0.7 + 60), -3, BIT.PUFF, 2);
+        }
       } else if (type === EV.DEPOSIT) {
-        this.particles.burst(x, y - 12, 16, 48, 1.0, 2.5, GOLD_RGB, -22);
+        this.particles.burst(x, y - 12, 16, 48, 1.0, 2.5, GOLD_RGB, -22, BIT.SPARK);
       } else if (type === EV.RANK || type === EV.LEARN) {
-        this.particles.burst(x, y - 6, 22, 46, 1.0, 2.4, GOLD_RGB, -14);
+        this.particles.burst(x, y - 6, 22, 46, 1.0, 2.4, GOLD_RGB, -14, BIT.SPARK);
       } else if (type === EV.MEAL) {
-        this.particles.burst(x, y, 10, 34, 0.7, 2.4, PALETTE[MAT.WATER], 80);
+        this.particles.burst(x, y, 10, 34, 0.7, 2.4, PALETTE[MAT.WATER], 80, BIT.DROP);
       } else if (type === EV.BUILD) {
-        this.particles.burst(x, y, 14, 42, 0.7, 3, WHITE, 40);
+        this.particles.burst(x, y, 14, 42, 0.7, 3, WHITE, 40, BIT.SPARK);
       } else if (type === EV.SPLASH) {
-        this.particles.burst(x, y, 14, 54, 0.6, 2.5, PALETTE[MAT.WATER], 160);
+        this.particles.burst(x, y, 14, 54, 0.6, 2.5, PALETTE[MAT.WATER], 160, BIT.DROP);
       } else if (type === EV.PICKUP || type === EV.DROP) {
-        this.particles.burst(x, y, 5, 22, 0.35, 2, WHITE, 60);
+        if (type === EV.DROP) {
+          for (let id = 0; id < w.entCount; id++) {
+            if (w.ents.kind[id] === EK.CLONK && Math.abs(Fx.floor(w.ents.x[id]) - x) < 8 && Math.abs(Fx.floor(w.ents.y[id]) - y) < 12) this.throwT[id] = this.time;
+          }
+        }
+        else this.particles.burst(x, y - 3, 4, 26, 0.3, 1.1, WHITE, 60, BIT.SPARK);
       } else if (type === EV.DENY) {
-        this.particles.burst(x, y, 10, 30, 0.5, 3, BLOOD, 0);
+        this.particles.burst(x, y, 10, 30, 0.5, 3, BLOOD, 0, BIT.DROP);
       } else if (type === EV.EXPLODE) {
         this.explosion(x, y, a);
       } else if (type === EV.HURT) {
@@ -214,32 +237,33 @@ export class Renderer {
           2,
           BLOOD,
           90,
+          BIT.DROP,
         );
       } else if (type === EV.DIE) {
-        this.particles.burst(x, y, 22, 60, 0.9, 3, BLOOD, 120);
+        this.particles.burst(x, y, 22, 60, 0.9, 3, BLOOD, 120, BIT.DROP);
         this.particles.burst(x, y, 8, 30, 1.2, 7, SMOKE, -8, 1, 1.4);
       } else if (type === EV.SPAWN) {
-        this.particles.burst(x, y, 16, 40, 0.7, 3, WHITE, -30);
+        this.particles.burst(x, y, 16, 40, 0.7, 3, WHITE, -30, BIT.SPARK);
       } else if (type === EV.FUSE) {
-        this.particles.burst(x, y, 4, 18, 0.3, 2, EMBER, 30);
+        this.particles.burst(x, y, 4, 18, 0.3, 2, EMBER, 30, BIT.SPARK);
       } else if (type === EV.LOAD) {
-        this.particles.burst(x, y - 6, 5, 20, 0.35, 2, WHITE, 70);
+        this.particles.burst(x, y - 6, 5, 20, 0.35, 2, WHITE, 70, BIT.SPARK);
       } else if (type === EV.UNLOAD) {
-        this.particles.burst(x, y - 10, 8, 34, 0.6, 2.5, GOLD_RGB, -14);
+        this.particles.burst(x, y - 10, 8, 34, 0.6, 2.5, GOLD_RGB, -14, BIT.SPARK);
       } else if (type === EV.HIT) {
-        this.particles.burst(x, y, 10, 44, 0.4, 2.5, BLOOD, 70);
-        this.particles.burst(x, y, 4, 20, 0.25, 4, WHITE, 0);
+        this.particles.burst(x, y, 10, 44, 0.4, 2.5, BLOOD, 70, BIT.DROP);
+        this.particles.burst(x, y, 4, 20, 0.25, 4, WHITE, 0, BIT.SPARK);
       } else if (type === EV.PLACE) {
         this.particles.burst(x, y, 12, 30, 0.6, 3, PALETTE[MAT.LOAM], 90);
       } else if (type === EV.ORDER) {
         const tc = TEAM_COLORS_RGB[a] ?? WHITE;
         for (let k = 0; k < 14; k++) {
           const ang = (k / 14) * Math.PI * 2;
-          this.particles.spawn(x, y, Math.cos(ang) * 26, Math.sin(ang) * 26, 0.45, 2.2, tc, 0);
+          this.particles.spawn(x, y, Math.cos(ang) * 26, Math.sin(ang) * 26, 0.45, 2.2, tc, 0, BIT.SPARK);
         }
       } else if (type === EV.WARN) {
         if (a === HAZARD.ROOF) this.particles.burst(x + (Math.random() - 0.5) * 16, y + 1, 5, 12, 1.1, 2, PALETTE[MAT.EARTH], 130);
-        else this.particles.burst(x, y - 4, 6, 30, 0.35, 1.8, BOLT_RGB, -60);
+        else this.particles.burst(x, y - 4, 6, 30, 0.35, 1.8, BOLT_RGB, -60, BIT.SPARK);
       } else if (type === EV.CAVE) {
         this.shake = Math.min(9, this.shake + 5);
         this.particles.burst(x, y, 34, 60, 1.2, 4, PALETTE[MAT.EARTH], 160);
@@ -252,12 +276,14 @@ export class Renderer {
         let bx = x;
         for (let by = y; by > y - 220; by -= 3) {
           bx += (Math.random() - 0.5) * 7;
-          this.particles.spawn(bx, by, 0, 0, 0.35, 3.4, BOLT_RGB, 0);
+          this.particles.spawn(bx, by, 0, 0, 0.35, 3.4, BOLT_RGB, 0, BIT.SPARK);
         }
+      } else if (type === EV.FLINT) {
+        this.particles.burst(x, y, 12, 34, 0.7, 2.6, EMBER, 20, BIT.SPARK);
       } else if (type === EV.TRADE) {
-        this.particles.burst(x, y - 8, 10, 34, 0.8, 2.4, GOLD_RGB, 40);
+        this.particles.burst(x, y - 8, 10, 34, 0.8, 2.4, GOLD_RGB, 40, BIT.SPARK);
       } else if (type === EV.TAKE) {
-        this.particles.burst(x, y - 8, 8, 24, 0.5, 2.2, WHITE, -20);
+        this.particles.burst(x, y - 8, 8, 24, 0.5, 2.2, WHITE, -20, BIT.SPARK);
       } else if (type === EV.STEAM) {
         this.particles.burst(x, y, 6, 24, 1.3, 8, STEAM, -20, 1, 1.4);
       } else if (type === EV.FIZZ) {
@@ -274,26 +300,18 @@ export class Renderer {
     this.flash = 1;
     this.flashX = x;
     this.flashY = y;
-    // Fireball, then debris, then smoke that lingers and rises.
-    this.particles.burst(x, y, 26, 90, 0.45, 12, FIRE, -10, 1, 2.2);
-    this.particles.burst(x, y, 14, 40, 0.3, 16, EMBER, -6, 1, 2.6);
-    this.particles.burst(x, y, 40, 150, 0.9, 3, PALETTE[MAT.EARTH], 210);
-    this.particles.burst(x, y, 22, 55, 2.0, 14, SMOKE, -16, 1, 1.0);
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2;
-      this.particles.spawn(
-        x + Math.cos(a) * radius * 0.6,
-        y + Math.sin(a) * radius * 0.6,
-        Math.cos(a) * 70,
-        Math.sin(a) * 70,
-        0.6,
-        10,
-        FIRE,
-        -20,
-        1,
-        2.0,
-      );
-    }
+    // Smoke at the back, gathering slowly; then the ball of fire, white at its
+    // heart; then crumbs and sparks flying out of it.
+    const k = radius / 18;
+    const n = (v: number): number => Math.round(v * (0.4 + 0.6 * k));
+    this.particles.burst(x, y, n(16), 34 * k, 1.9, 17 * k, SOOT, -14, BIT.PUFF, 1.2);
+    this.particles.burst(x, y, n(12), 52 * k, 2.3, 15 * k, SMOKE, -20, BIT.PUFF, 1.0);
+    this.particles.burst(x, y, n(22), 105 * k, 0.5, 15 * k, [0xe8, 0x5a, 0x1c], -10, BIT.PUFF, 2.6);
+    this.particles.burst(x, y, n(22), 80 * k, 0.4, 14 * k, FIRE, -10, BIT.PUFF, 2.6);
+    this.particles.burst(x, y, n(10), 34 * k, 0.26, 18 * k, [0xff, 0xf4, 0xd0], -6, BIT.PUFF, 2.6);
+    this.particles.spawn(x, y, 0, 0, 0.16, 62 * k, [0xff, 0xf0, 0xc0], 0, BIT.SPARK);
+    this.particles.burst(x, y, n(40), 150, 1.1, 2.6, PALETTE[MAT.EARTH], 210);
+    this.particles.burst(x, y, n(26), 200, 0.55, 2.8, EMBER, 90, BIT.SPARK, 1);
   }
 
   /**
@@ -314,11 +332,17 @@ export class Renderer {
         x: this.flashX,
         y: this.flashY,
         radius: 150,
-        intensity: 2.4 * this.flash,
+        intensity: 2.1 * this.flash * this.flash,
         r: 1.0,
         g: 0.72,
         b: 0.34,
       });
+    }
+
+    const fire = this.terrain.blaze;
+    if (fire.size > 2) {
+      const flicker = 0.88 + 0.08 * Math.sin(this.time * 11) + 0.04 * Math.sin(this.time * 23.7);
+      out.push({ x: fire.x, y: fire.y - 6, radius: Math.min(170, 50 + 7 * Math.sqrt(fire.size)), intensity: Math.min(1.3, 0.35 + 0.06 * Math.sqrt(fire.size)) * flicker, r: 1.0, g: 0.5, b: 0.16 });
     }
 
     const cx = this.camera.x + this.camera.viewW / 2;
@@ -502,14 +526,35 @@ export class Renderer {
     const pick = (first: number, n: number, turn: number): number => first + Math.floor((turn - Math.floor(turn)) * n);
     const t = this.time + id * 0.37;
     if ((flags & EF.IN_WATER) !== 0) return pick(WF.SWIM, WN.SWIM, t * 1.3);
-    if ((flags & EF.DIGGING) !== 0) return pick(WF.DIG, WN.DIG, t * 2.1);
+    const face = e.facing[id] < 0 ? -1 : 1;
+    // A load that has just been thrown: the arm follows it through.
+    const load = e.carry[id];
+    const had = this.hadLoad[id];
+    this.hadLoad[id] = load;
+    if (had >= 0 && load !== had && e.kind[had] === EK.ITEM && (e.flags[had] & EF.THROWN) !== 0) this.throwT[id] = this.time;
+    if (e.flags[id] & EF.CLIMBING) this.climbT[id] = this.time;
+    if ((flags & EF.DIGGING) !== 0) {
+      this.throwT[id] = -9;
+      const [wx, wy, wt] = this.woodAt;
+      if ((this.time - wt < 0.45 && Math.abs(wx - x) < 16 && Math.abs(wy - y) < 14) || this.atTrunk(w, x, y, face)) return pick(WF.CHOP, WN.CHOP, t * 1.9);
+      if (this.foeAhead(w, id, face)) return pick(WF.FIGHT, WN.FIGHT, t * 2.4);
+      return pick(WF.DIG, WN.DIG, t * 2.1);
+    }
+    const thrown = this.time - this.throwT[id];
+    if (thrown < 0.3 && (flags & (EF.CLIMBING | EF.HANGING)) === 0) return WF.THROW + Math.floor((thrown / 0.3) * WN.THROW);
     if ((flags & EF.CLIMBING) !== 0) return pick(WF.CLIMB, WN.CLIMB, y / 9);
     if ((flags & EF.HANGING) !== 0) return pick(WF.HANG, WN.HANG, (x * (e.facing[id] < 0 ? -1 : 1)) / 11);
     if ((flags & EF.IN_LIFT) !== 0) return pick(WF.IDLE, WN.IDLE, t * 0.4);
     if ((flags & EF.GROUNDED) === 0) {
       this.fallV[id] = Math.max(this.fallV[id], e.vy[id] / Fx.ONE);
       this.landT[id] = -1;
+      if (e.vy[id] > Fx.ONE / 3 && this.waterBelow(w, x + (e.vx[id] / Fx.ONE) * 6, y)) return WF.DIVE;
       return e.vy[id] < 0 ? WF.JUMP : WF.FALL;
+    }
+    const over = this.time - this.climbT[id];
+    if (over < 0.28 && (flags & EF.GROUNDED) !== 0) {
+      this.fallV[id] = 0;
+      return WF.PULL + Math.floor((over / 0.28) * WN.PULL);
     }
     if (this.fallV[id] > 0) {
       // Just touched down: a hop needs nothing, a real drop shows.
@@ -528,8 +573,88 @@ export class Renderer {
       this.landT[id] = -1;
     }
     // Aboard it is the boat that moves, not the legs.
-    if (Fx.abs(e.vx[id]) > 8192 && !this.sails(w, id)) return pick(WF.WALK, WN.WALK, (x * (e.facing[id] < 0 ? -1 : 1)) / 13);
+    if (Fx.abs(e.vx[id]) > 8192 && !this.sails(w, id)) {
+      if (this.pushes(w, id, face)) return pick(WF.PUSH, WN.PUSH, (x * face) / 9);
+      return pick(WF.WALK, WN.WALK, (x * face) / 11.5);
+    }
     return pick(WF.IDLE, WN.IDLE, t * 0.4);
+  }
+
+  /** A trunk right in front with nothing solid before it: the axe is out from the first stroke. */
+  private atTrunk(w: World, x: number, y: number, face: number): boolean {
+    for (let r = 0; r < 11; r++) {
+      const m = w.mat[(Math.floor(y) + 3) * GRID_W + Math.floor(x) + face * r];
+      if (m === MAT.WOOD) return true;
+      if (SOLID[m] === 1) return false;
+    }
+    return false;
+  }
+
+  private splashRow = 0;
+  /** Drops and mist where falling water comes down. A quarter of the view is looked through each frame. */
+  private splashes(w: World): void {
+    const x0 = Math.max(4, Math.floor(this.camera.x));
+    const x1 = Math.min(GRID_W - 4, Math.ceil(this.camera.x + this.camera.viewW));
+    const y0 = Math.max(6, Math.floor(this.camera.y));
+    const y1 = Math.min(GRID_H - 3, Math.ceil(this.camera.y + this.camera.viewH));
+    this.splashRow = (this.splashRow + 1) & 3;
+    const open = (m: number): boolean => m === MAT.SKY;
+    let n = 0;
+    for (let y = y0 + this.splashRow; y < y1 && n < 12; y += 4) {
+      const row = y * GRID_W;
+      for (let x = x0; x < x1; x++) {
+        const i = row + x;
+        // A thread of water with air beside it, and an end to it right below.
+        if (w.mat[i] !== MAT.WATER || w.mat[i - 3 * GRID_W] !== MAT.WATER || w.mat[i - 5 * GRID_W] !== MAT.WATER) continue;
+        if (!open(w.mat[i - 3 * GRID_W - 2]) && !open(w.mat[i - 3 * GRID_W + 2])) continue;
+        // Only a thread of it: at the edge of a pool nothing splashes.
+        let wide = 1;
+        for (let q = 1; q < 6 && w.mat[i - 3 * GRID_W + q] === MAT.WATER; q++) wide++;
+        for (let q = 1; q < 6 && w.mat[i - 3 * GRID_W - q] === MAT.WATER; q++) wide++;
+        if (wide > 4) continue;
+        let k = 1;
+        while (k < 5 && w.mat[i + k * GRID_W] === MAT.WATER && (open(w.mat[i + k * GRID_W - 2]) || open(w.mat[i + k * GRID_W + 2]))) k++;
+        const under = w.mat[i + k * GRID_W];
+        if (k >= 5 || open(under) || Math.random() < 0.45) continue;
+        n++;
+        this.particles.spawn(x + 0.5, y + k - 1, (Math.random() - 0.5) * 46, -18 - Math.random() * 30, 0.5, 1.7, FOAM, 150, BIT.DROP);
+        if (Math.random() < 0.4) this.particles.spawn(x + (Math.random() - 0.5) * 6, y + k - 2, (Math.random() - 0.5) * 12, -5, 1.1, 7, FOAM, -2, BIT.PUFF, 1.5);
+      }
+    }
+  }
+
+  /** Somebody of another team within reach, in front. */
+  private foeAhead(w: World, id: number, face: number): boolean {
+    const e = w.ents;
+    for (let i = 0; i < w.entCount; i++) {
+      if (e.kind[i] !== EK.CLONK || e.team[i] === e.team[id]) continue;
+      const dx = Fx.floor(e.x[i] - e.x[id]) * face;
+      if (dx > -4 && dx < 13 && Math.abs(Fx.floor(e.y[i] - e.y[id])) < 9) return true;
+    }
+    return false;
+  }
+
+  /** Leaning on something with wheels that is right ahead. */
+  private pushes(w: World, id: number, face: number): boolean {
+    const px = Fx.floor(w.ents.x[id]);
+    const py = Fx.floor(w.ents.y[id]);
+    let it = lorryAt(w, px, py, 3, 5);
+    if (it < 0) it = catapultAt(w, id);
+    return it >= 0 && (Fx.floor(w.ents.x[it]) - px) * face > 0;
+  }
+
+  private waterBelow(w: World, x: number, y: number): boolean {
+    const cx = Math.floor(x);
+    if (cx < 0 || cx >= GRID_W) return false;
+    for (let k = 5; k < 30; k++) {
+      const yy = Math.floor(y) + k;
+      if (yy < 0 || yy >= GRID_H - 5) return false;
+      const m = w.mat[yy * GRID_W + cx];
+      // Deep enough to go in head first.
+      if (LIQUID[m] === 1) return LIQUID[w.mat[(yy + 5) * GRID_W + cx]] === 1;
+      if (SOLID[m] === 1) return false;
+    }
+    return false;
   }
 
   /** Eases a walker over one-cell steps in the ground instead of popping up them. */
@@ -600,7 +725,7 @@ export class Renderer {
       this.batch.pushWorld(dot, x, y, 9, 9, 150, 40, 14);
       this.batch.pushWorld(dot, x, y, 6.5, 6.5, 255, 120, 30);
       this.batch.pushWorld(dot, x, y, 3.5, 3.5, 255, 232, 150);
-      this.particles.burst(x, y, 2, 14, 0.6, 3, EMBER, 20);
+      this.particles.burst(x, y, 2, 14, 0.6, 3, EMBER, 20, BIT.SPARK);
     }
   }
 
@@ -708,10 +833,11 @@ export class Renderer {
     this.time += dt;
     this.pace(dt);
     this.resize();
-    this.particles.update(dt);
+    this.splashes(w);
+    this.particles.update(dt, (x, y) => x >= 0 && x < GRID_W && y >= 0 && y < GRID_H && SOLID[w.mat[(y | 0) * GRID_W + (x | 0)]] === 1);
     this.rain += ((raining(w) ? 1 : 0) - this.rain) * Math.min(1, dt * 0.8);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 22);
-    if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 2.4);
+    if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 4);
 
     const e = w.ents;
     const lerpPos = (id: number): [number, number] => {
@@ -756,9 +882,14 @@ export class Renderer {
     const camY = this.camera.y + sy;
 
     this.terrain.sync(w);
+    this.terrain.flow(w, camX, camY, this.camera.viewW, this.camera.viewH);
     this.collectLights(w, focusX, focusY);
     this.post.begin(this.canvas.width, this.canvas.height);
     this.terrain.draw(camX, camY, this.camera.viewW, this.camera.viewH, this.time, this.lights, this.rain);
+
+    this.woods.begin();
+    this.forest.draw(w, this.woods, this.particles, this.time, dt, Math.min(1.5, wind(w) / 60), this.rain);
+    this.woods.flush(camX, camY, this.camera.viewW, this.camera.viewH);
 
     this.batch.begin();
 
@@ -850,6 +981,12 @@ export class Renderer {
           if ((e.flags[i] & EF.CARRIED) !== 0) continue;
           this.batch.named(`item${e.item[i]}`, x, y, 1);
         } else if (kind === EK.DYNAMITE) {
+          if (e.item[i] === GEAR.FLINT) {
+            const f = this.batch.atlas.sprites.flint;
+            this.batch.turned(f, x, y, 5, 4.9, this.time * 13 * (e.vx[i] < 0 ? -1 : 1));
+            if (Math.random() < 0.5) this.particles.spawn(x, y, 0, 0, 0.3, 1.8, EMBER, 10, BIT.SPARK);
+            continue;
+          }
           // The fuse blinks faster the closer it is to going off.
           const fuse = e.aux[i];
           const rate = fuse > FUSE_TICKS / 2 ? 6 : fuse > 20 ? 3 : 1;
@@ -865,12 +1002,18 @@ export class Renderer {
               3,
               EMBER,
               10,
+              BIT.SPARK,
             );
           }
         } else if (kind === EK.CLONK) {
           y = this.easeStep(i, y, (e.flags[i] & EF.GROUNDED) !== 0, dt);
           const frame = this.clonkFrame(w, i, x, y);
-          const flip = e.facing[i] < 0 ? -1 : 1;
+          // Round in a few frames instead of a snap from one side to the other.
+          const want = e.facing[i] < 0 ? -1 : 1;
+          const shown = this.turned[i] === 0 ? want : this.turned[i];
+          const turned = want > 0 ? Math.min(1, shown + dt * 17) : Math.max(-1, shown - dt * 17);
+          this.turned[i] = turned === 0 ? want * 0.01 : turned;
+          const flip = Math.abs(turned) < 0.3 ? 0.3 * want : turned;
           // Flash red when badly hurt.
           const hp = e.hp[i];
           let r = 255;

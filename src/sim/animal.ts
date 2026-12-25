@@ -29,9 +29,9 @@ const APART = 28;
 
 const GRAV = Fx.ratio(22, 100);
 const HOP_X = Fx.ratio(11, 10);
-const HOP_Y = Fx.ratio(-19, 10);
+const HOP_Y = Fx.ratio(-13, 10);
 const BOLT_X = Fx.ratio(17, 10);
-const BOLT_Y = Fx.ratio(-24, 10);
+const BOLT_Y = Fx.ratio(-19, 10);
 const SWIM = Fx.ratio(3, 10);
 const DART = Fx.ratio(11, 10);
 const CRAWL = Fx.ratio(22, 100);
@@ -189,7 +189,7 @@ function stepHare(w: World, id: number): void {
       e.vy[id] = HOP_Y;
     }
     // Two or three hops, then a good look round.
-    e.timer[id] = (r & 48) === 0 ? 90 + (r >>> 8) % 120 : 6 + (r >>> 8) % 10;
+    e.timer[id] = (r & 16) === 0 ? 110 + (r >>> 8) % 150 : 8 + (r >>> 8) % 10;
   }
   if (e.vy[id] < 0) fall(w, id, 2, 2);
 }

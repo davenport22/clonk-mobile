@@ -21,9 +21,10 @@ export const GEAR = {
   KEG: 4,
   PROP: 5,
   RAIL: 6,
+  FLINT: 7,
 } as const;
-export const GEAR_COUNT = 7;
-export const GEAR_NAMES = ['', 'Axe', 'Hammer', 'Charge', 'Keg', 'Prop', 'Rails'];
+export const GEAR_COUNT = 8;
+export const GEAR_NAMES = ['', 'Axe', 'Hammer', 'Charge', 'Keg', 'Prop', 'Rails', 'Flint'];
 export const PACK = 4;
 
 export interface Recipe {
@@ -41,10 +42,11 @@ export const RECIPES: Record<number, Recipe> = {
   [GEAR.KEG]: { cost: [{ kind: CHUNK_KIND.BRIM, n: 2 }, { kind: CHUNK_KIND.COAL, n: 1 }, { kind: CHUNK_KIND.WOOD, n: 1 }], n: 1, powder: true },
   [GEAR.PROP]: { cost: [{ kind: CHUNK_KIND.WOOD, n: 1 }], n: 2, powder: false },
   [GEAR.RAIL]: { cost: [{ kind: CHUNK_KIND.METAL, n: 1 }, { kind: CHUNK_KIND.WOOD, n: 1 }], n: 2, powder: false },
+  [GEAR.FLINT]: { cost: [{ kind: CHUNK_KIND.BRIM, n: 1 }, { kind: CHUNK_KIND.COAL, n: 1 }], n: 3, powder: false },
 };
 
 /** Blast radius of each kind of charge, in cells. */
-export const YIELD_RADIUS: Record<number, number> = { [GEAR.STICK]: 18, [GEAR.KEG]: 28 };
+export const YIELD_RADIUS: Record<number, number> = { [GEAR.STICK]: 18, [GEAR.KEG]: 28, [GEAR.FLINT]: 11 };
 
 export function hasGear(w: World, id: number, g: number): boolean {
   for (let k = 0; k < PACK; k++) if (w.pack[id * PACK + k] === g) return true;
@@ -140,6 +142,20 @@ export function stepBench(w: World, team: number, fast: boolean): void {
   }
 }
 
+/** A flint that never strikes anything, sunk in a deep lake say, is spent after this. */
+const FLINT_LIFE = 600;
+
+/** Cells of ground dug by hand for each flint found in it, on average. */
+const FLINT_IN_ROCK = 700;
+const FLINT_IN_EARTH = 2200;
+
+/** Whoever digs by hand now and then turns up a flint, if there is room in the pack. */
+export function findFlint(w: World, id: number, material: number, cells: number): void {
+  const per = material === MAT.ROCK ? FLINT_IN_ROCK : material === MAT.EARTH ? FLINT_IN_EARTH : 0;
+  if (per === 0 || cells <= 0 || !byHand(w, id) || w.rng.int(per) >= cells) return;
+  if (giveGear(w, id, GEAR.FLINT)) pushEvent(w, EV.FLINT, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]), GEAR.FLINT, w.ents.player[id]);
+}
+
 // --- using it ------------------------------------------------------------------
 
 /** Lights a charge out of the pack and lets it drop in front of the worker. */
@@ -159,6 +175,18 @@ export function setCharge(w: World, id: number, g: number, fuse: number, sx = 0,
   e.vx[d] = e.facing[id] * Fx.ratio(6, 10);
   e.vy[d] = -Fx.ratio(4, 10);
   e.aux[d] = g === GEAR.KEG ? fuse + 60 : fuse;
+  if (g === GEAR.FLINT) {
+    // Thrown, not laid: it has no fuse and goes off on whatever it strikes.
+    const dir = sx !== 0 ? sx : e.facing[id];
+    e.x[d] = e.x[id];
+    e.y[d] = e.y[id] - Fx.of(1);
+    e.vx[d] = dir * Fx.ratio(42, 10);
+    e.vy[d] = sy > 0 ? Fx.ratio(15, 10) : sy < 0 ? -Fx.ratio(38, 10) : -Fx.ratio(21, 10);
+    e.aux[d] = FLINT_LIFE;
+    if (engine >= 0) fling(w, engine, d, dir, sy);
+    pushEvent(w, EV.DROP, Fx.floor(e.x[d]), Fx.floor(e.y[d]), CHUNK_KIND.COAL, e.team[id]);
+    return true;
+  }
   // Set from a wall or a ladder it is wedged into the rock, not dropped down
   // the shaft to go off where it does nobody any good.
   if ((e.flags[id] & EF.GROUNDED) === 0) {

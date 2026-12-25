@@ -176,6 +176,8 @@ describe('fighting', () => {
     const me = world.playerEnt[0];
     const foe = world.playerEnt[1];
     const e = world.ents;
+    // Away from the base, where letting go means putting it in the store.
+    e.x[me] += Fx.of(60);
     e.x[foe] = e.x[me] + Fx.of(10);
     e.y[foe] = e.y[me];
     const rock = spawnChunk(world, Fx.floor(e.x[me]), Fx.floor(e.y[me]), CHUNK_KIND.ORE);

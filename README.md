@@ -185,13 +185,13 @@ So this build walks both roads. Every sprite is drawn procedurally in
 `src/render/atlas.ts` and every sound is synthesised in `src/audio/audio.ts` - original
 work in the Clonk visual idiom, no files.
 
-The **landscape materials are the exception**, and the reason is that procedural noise
-loses to a drawn texture and keeps losing. Earth has a grain nobody writes as a function;
-several attempts produced either television static or a visible lattice, and both are
-worse than flat brown. So `public/materials.jpg` carries OpenClonk's own material
-textures - earth, rock, coal, ore, gold, sand, granite and tunnel - under **CC-BY 3.0**,
-credited in `ASSETS.csv` and below. The set deliberately omits OpenClonk's `snow` and
-`lava`, which its own `authors.txt` credits to RedWolf Design.
+The **landscape materials** are pictures too, because a function written by hand loses to
+a real surface and keeps losing. They are this project's own: `scripts/ground.py` renders
+earth, rock, coal, ore, gold, sand, granite and the back wall from height fields into
+`public/ground.webp`, and `scripts/backdrop.py` does the same for the mountains, wooded
+hills and clouds in `public/backdrop.webp`. Trees are painted at start-up by
+`src/render/trees.ts`. The OpenClonk textures in `public/materials.jpg` that came before
+are no longer drawn; the file is still in the repository and stays credited below.
 
 They are not used as colours. The Clonk Rage engine source (released by RedWolf Design
 under ISC) shows how Clonk actually draws its ground: the texture is a *pattern* that
@@ -381,6 +381,12 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   destroys a foundry outright. It costs coal and wood, both available before anything is
   built, because PRD 5.3 puts interference at the centre of the game rather than at the
   end of a tech tree.
+- **Flints.** Lumps that go off on whatever they strike: floor, wall, rival or animal.
+  Three for a brimstone and a coal, no powder house needed, and now and then one turns up
+  while digging. Thrown by hand on key 7, or further from a catapult.
+- **Goods go in by hand.** What a player carries stays in their hands on the way past the
+  base. It is put down there with `Q`, or a tap on Dig on the phone. Crew members left to
+  work still unload on their own.
 - **Stakes.** A clonk has health and lungs. It drowns if held under, takes damage landing
   from a height (which is why an elevator is worth its metal), and dies to a blast at
   close range - dropping whatever it was hauling right where it fell. Death is a
@@ -483,8 +489,8 @@ exactly. Clearing the browser's site data removes it.
 > Inspired by the Clonk series by RedWolf Design. Not affiliated with or endorsed by
 > RedWolf Design.
 
-The landscape material textures in `public/materials.jpg` are from **OpenClonk**, used
-under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/):
+The landscape material textures in `public/materials.jpg` (kept, no longer drawn) are
+from **OpenClonk**, used under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/):
 
 | Texture | Author |
 |---|---|

@@ -2,6 +2,7 @@ import * as Fx from '../fx/fx';
 import { CREW_MAX, GRID_W } from '../data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
 import { GEAR, GEAR_COUNT } from './gear';
+import { uproot } from './gen';
 import { at, setCell } from './grid';
 import { countOf } from './settle';
 import { EK, addStock, spawn, type World } from './world';
@@ -39,6 +40,12 @@ function baseOf(w: World): [number, number] {
 
 function stockUp(w: World, list: Array<[number, number]>): void {
   for (const [k, n] of list) addStock(w, 0, k, n);
+}
+
+/** Up and down by a quarter of the period, about nought. */
+function zigzag(v: number, period: number): number {
+  const at0 = v % period;
+  return (at0 < period - at0 ? at0 : period - at0) - (period >> 2);
 }
 
 /** A block of gold in rock, for scenarios that put it somewhere particular. */
@@ -79,7 +86,16 @@ export const SCENARIOS: Scenario[] = [
       const x0 = bx + (bx < GRID_W >> 1 ? 70 : -70);
       lode(w, x0, by + 74, 24, 9);
       for (let y = by + 34; y < by + 64; y++) {
-        for (let x = x0 - 34; x <= x0 + 34; x++) if (at(w, x, y) !== MAT.STRUCT) setCell(w, x, y, MAT.WATER);
+        for (let x = x0 - 34; x <= x0 + 34; x++) {
+          if (at(w, x, y) === MAT.STRUCT) continue;
+          setCell(w, x, y, MAT.EARTH);
+          // A hollow with bays and shoulders, flat only where the water stands.
+          const dx = x - x0 + zigzag(y, 14) + zigzag(y + 2, 5);
+          const dy = y - (by + 49) + zigzag(x, 23) + zigzag(x + 4, 9);
+          const u = Fx.idiv(dx * dx * 100, 33 * 33);
+          const v = Fx.idiv(dy * dy * 100, 15 * 15);
+          if (u * u + v * v < 10000) setCell(w, x, y, MAT.WATER);
+        }
       }
       // A clay seal keeps the lake where it is until someone opens it.
       for (let y = by + 30; y < by + 69; y++) {
@@ -109,6 +125,8 @@ export const SCENARIOS: Scenario[] = [
       const far = bx + dir * 250;
       for (let k = 16; k <= 250; k++) {
         const x = bx + dir * k;
+        // No tree is left hanging over the cutting.
+        for (let yy = y - 19; yy < y; yy++) if (at(w, x, yy) === MAT.WOOD) uproot(w, x, yy + 1);
         for (let yy = y - 18; yy < y; yy++) setCell(w, x, yy, MAT.SKY);
         for (let yy = y; yy < y + 4; yy++) if (SOLID[at(w, x, yy)] === 0) setCell(w, x, yy, MAT.ROCK);
         if (k % 26 === 0 && SOLID[at(w, x, y - 19)] === 1) for (let yy = y - 18; yy < y; yy++) setCell(w, x, yy, MAT.PROP);
