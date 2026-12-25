@@ -1,3 +1,5 @@
+import { loadOf, roomFor, shoulder, unload } from './load';
+import { XP, gain } from './skill';
 import * as Fx from '../fx/fx';
 import {
   BATTERY_CHARGE, BATTERY_H, BATTERY_W, CLONK_H, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAB_H, LAB_W, LAND_LEVEL,
@@ -11,7 +13,7 @@ import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, MAST_COST, PUMP_CO
 import { GEAR, hasGear, stepBench } from './gear';
 import { at, setCell } from './grid';
 import { hash2 } from './rng';
-import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type World } from './world';
+import { EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type World } from './world';
 
 /**
  * Settling: construction sites, trade, power, weather and the forest.
@@ -198,26 +200,24 @@ function atSite(w: World, site: number, id: number): boolean {
 /** A worker carrying something a site lacks adds it by walking up to it. */
 export function supply(w: World, id: number): void {
   const e = w.ents;
-  const item = e.carry[id];
+  let item = e.carry[id];
   if (item < 0) return;
   const site = openSite(w, e.team[id]);
-  if (site < 0) {
-    // Nothing left to build: an outbound load is an ordinary one again.
+  while (item >= 0 && (site < 0 || lacks(w, site, e.item[item]) === 0)) {
+    // Nothing left to build with it: an outbound load is an ordinary one again.
     e.aux[item] = 0;
-    return;
+    item = e.carry[item];
   }
+  if (item < 0 || !atSite(w, site, id)) return;
   const kind = e.item[item];
-  if (lacks(w, site, kind) === 0) {
-    e.aux[item] = 0;
-    return;
-  }
-  if (!atSite(w, site, id)) return;
   w.lorryStore[site * CHUNK_KIND_COUNT + kind]++;
+  unload(w, id, item);
   despawn(w, item);
-  e.carry[id] = -1;
+  gain(w, id, XP.SUPPLY);
   pushEvent(w, EV.LOAD, e.ordX[site], e.ordY[site], kind, e.team[id]);
   for (const c of costOf(e.aux2[site])) if (lacks(w, site, c.kind) > 0) return;
   finish(w, site);
+  gain(w, id, XP.BUILT);
 }
 
 /** The first kind a site lacks that the base has in stock, or -1. */
@@ -227,7 +227,8 @@ export function drawable(w: World, team: number, site: number): number {
     let need = lacks(w, site, c.kind);
     for (let i = 0; i < w.entCount; i++) {
       // Already on someone's shoulder, on its way.
-      if (e.kind[i] === EK.CLONK && e.team[i] === team && e.carry[i] >= 0 && e.item[e.carry[i]] === c.kind) need--;
+      if (e.kind[i] !== EK.CLONK || e.team[i] !== team) continue;
+      for (let item = e.carry[i]; item >= 0; item = e.carry[item]) if (e.item[item] === c.kind) need--;
     }
     if (need > 0 && teamStock(w, team, c.kind) > 0) return c.kind;
   }
@@ -238,7 +239,7 @@ export function drawable(w: World, team: number, site: number): number {
 export function takeSupply(w: World, id: number): boolean {
   const e = w.ents;
   const team = e.team[id];
-  if (e.carry[id] >= 0 || !atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return false;
+  if (loadOf(w, id) >= roomFor(w, id) || !atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return false;
   const site = openSite(w, team);
   if (site < 0) return false;
   const kind = drawable(w, team, site);
@@ -251,8 +252,7 @@ export function takeSupply(w: World, id: number): boolean {
   e.y[item] = e.y[id];
   // Marked outbound, or the base would take it straight back.
   e.aux[item] = 1;
-  e.flags[item] |= EF.CARRIED;
-  e.carry[id] = item;
+  shoulder(w, id, item);
   pushEvent(w, EV.PICKUP, Fx.floor(e.x[id]), Fx.floor(e.y[id]), kind, team);
   return true;
 }

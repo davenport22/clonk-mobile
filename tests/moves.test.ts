@@ -5,6 +5,7 @@ import { MAT } from '../src/data/materials';
 import { addWorker } from '../src/sim/crew';
 import { setCell } from '../src/sim/grid';
 import { BTN, makeInput, type InputFrame } from '../src/sim/input';
+import { RANK_XP, SKILL, gain, learn } from '../src/sim/skill';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { EF, type World } from '../src/sim/world';
 
@@ -16,6 +17,8 @@ function hall(ceil: (x: number) => number = () => 239, x = 400, y = 294): { w: W
   w.ents.x[id] = Fx.of(x);
   w.ents.y[id] = Fx.of(y);
   w.ents.facing[id] = 1;
+  gain(w, id, RANK_XP[1]);
+  learn(w, id, SKILL.HANG);
   return { w, id };
 }
 const tick = (w: World, n: number, o: Partial<InputFrame> = {}): void => {

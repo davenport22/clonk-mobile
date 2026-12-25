@@ -9,6 +9,7 @@ import { navigate } from './nav';
 import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
 import { equip, make, stow } from './gear';
 import { useHose } from './hose';
+import { learn } from './skill';
 import { placeLorry } from './build';
 import { EF, EK, EV, pushEvent, spawn, type World } from './world';
 
@@ -69,6 +70,8 @@ export const CMD = {
   SWITCH: 15,
   /** Take, lay or hang up a pump's hose, whichever fits where the steered worker stands. */
   HOSE: 16,
+  /** The steered worker learns skill cx, if it has earned one (skill.ts). */
+  LEARN: 17,
 };
 
 /** Fills out with the player's workers, lowest entity id first, and returns how many. */
@@ -154,6 +157,10 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
   }
   if (f.cmd === CMD.HOSE) {
     if (lead >= 0) useHose(w, lead);
+    return;
+  }
+  if (f.cmd === CMD.LEARN) {
+    learn(w, lead, f.cx);
     return;
   }
   if (f.cmd === CMD.HIRE) {

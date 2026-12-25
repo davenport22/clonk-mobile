@@ -33,6 +33,8 @@ import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
 import { HOSE_ACT, hoseOffer } from '../sim/hose';
 import { gridOf, onLine, wired } from '../sim/wires';
 import { BTN, TOOL } from '../sim/input';
+import { loadOf } from '../sim/load';
+import { RANK_NAMES, RANK_XP, SKILL_COUNT, knows, nameOf, rankOf, toLearn, xpOf } from '../sim/skill';
 import { treeInFront } from '../sim/tree';
 import { HAZARD } from '../sim/hazard';
 import { SCENARIOS, goalsMet } from '../sim/scenario';
@@ -41,7 +43,7 @@ import {
 } from '../sim/settle';
 import { EF, EK, EV, atHome, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
-import type { GameOverlay, PanelState } from '../ui/gameui';
+import { SKILL_NAMES, type GameOverlay, type PanelState } from '../ui/gameui';
 import { ICONS } from '../ui/icons';
 import { Guide, firstStepsDone, markFirstSteps, type Look } from './guide';
 import { predictLocal, type Predicted } from './predict';
@@ -100,6 +102,7 @@ function denyReason(code: number): string {
   if (code === 1) return 'No room here';
   if (code === 2) return 'Needs solid ground';
   if (code === 7) return 'The hose reaches no further';
+  if (code === 9) return 'Too high for somebody who cannot climb. Dig a slant up, build a ladder, or learn climbing';
   if (code === 8) return 'A ladder takes wood: 1 for every stretch. Chop a tree';
   return 'Shaft is blocked';
 }
@@ -196,7 +199,7 @@ export class Game {
     this.overlay.onTake = (k) => this.controls.issue(CMD.TAKE, k);
     this.overlay.onCall = () => this.controls.issue(CMD.FOLLOW);
     const panelCmd: Record<string, number> = {
-      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK,
+      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK, learn: CMD.LEARN,
     };
     this.overlay.onPanel = (act, k, n) => this.controls.issue(panelCmd[act], k, n);
     this.overlay.onHose = () => this.controls.issue(CMD.HOSE);
@@ -639,6 +642,22 @@ export class Game {
         if (ev[i + 3] === HAZARD.BOMB) this.overlay.hint('The mountain spits. Watch the sky.', 2500);
       } else if (type === EV.CAVE || type === EV.BOLT) {
         this.sfx.explode();
+      } else if (type === EV.RANK) {
+        if (ev[i + 4] === this.opts.you) {
+          const me = this.world.playerEnt[this.opts.you];
+          const mine = me >= 0 && rankOf(this.world, me) === ev[i + 3] && Math.abs(Fx.floor(this.world.ents.x[me]) - ev[i + 1]) < 12;
+          this.sfx.goal();
+          this.overlay.cheer(
+            mine
+              ? `${nameOf(this.world, me)} is a ${RANK_NAMES[ev[i + 3]].toLowerCase()} now. ${this.controls.desktop ? 'Press K' : 'Tap the portrait'} to pick a skill`
+              : `One of your crew is a ${RANK_NAMES[ev[i + 3]].toLowerCase()} now. Take over and pick a skill`,
+          );
+        }
+      } else if (type === EV.LEARN) {
+        if (ev[i + 4] === this.opts.you) {
+          this.sfx.build();
+          this.overlay.cheer(`Learned: ${SKILL_NAMES[ev[i + 3]]}`);
+        }
       } else if (type === EV.TRADE) {
         this.sfx.deposit();
       } else if (type === EV.PLACE) {
@@ -654,7 +673,7 @@ export class Game {
         }
       } else if (type === EV.DENY) {
         this.sfx.deny();
-        this.overlay.hint(denyReason(ev[i + 3]), 1800);
+        this.overlay.hint(denyReason(ev[i + 3]), ev[i + 3] === 9 ? 4200 : 1800);
       }
     }
     this.sfx.here();
@@ -701,6 +720,23 @@ export class Game {
         ok: k === EK.LORRY ? canAfford(w, team, LORRY_COST) : hammer && !busy,
       })),
       buildNote: !hammer ? 'You need a hammer in your pack.' : busy ? 'Finish the site you have first.' : 'It goes where you stand. Then carry the material there.',
+      worker: this.workerState(me),
+    };
+  }
+
+  private workerState(id: number): PanelState['worker'] {
+    const w = this.world;
+    if (id < 0) return null;
+    const rank = rankOf(w, id);
+    return {
+      name: nameOf(w, id),
+      rank: RANK_NAMES[rank],
+      team: w.ents.team[id],
+      xp: xpOf(w, id),
+      from: RANK_XP[rank],
+      next: RANK_XP[rank + 1] ?? 0,
+      points: toLearn(w, id),
+      known: Array.from({ length: SKILL_COUNT }, (_, k) => knows(w, id, k)),
     };
   }
 
@@ -791,6 +827,9 @@ export class Game {
         id >= 0 ? Fx.idiv(w.ents.breath[id] * 100, MAX_BREATH) : 100,
         carry,
         id < 0,
+        id >= 0 ? loadOf(w, id) : 0,
+        id >= 0 ? rankOf(w, id) : 0,
+        id >= 0 ? toLearn(w, id) : 0,
       );
       const packs = (g: number): number => pack.filter((p) => p === g).length;
       this.overlay.setToolCounts([

@@ -1,3 +1,4 @@
+import { XP, gain } from './skill';
 import * as Fx from '../fx/fx';
 import { TREE_CHOP, TREE_FALL_TICKS, TREE_HEIGHT, TREE_REACH } from '../data/config';
 import { CHUNK_KIND, SOLID } from '../data/materials';
@@ -96,7 +97,7 @@ export function treeInFront(w: World, cx: number, feetY: number, dir: number, ai
  * otherwise. A steep downward aim never chops: someone digging straight down
  * beside a tree means to dig.
  */
-export function chopTree(w: World, cx: number, feetY: number, dir: number, aimY: number): boolean {
+export function chopTree(w: World, id: number, cx: number, feetY: number, dir: number, aimY: number): boolean {
   const e = w.ents;
   const best = treeInFront(w, cx, feetY, dir, aimY);
   if (best < 0) return false;
@@ -106,7 +107,10 @@ export function chopTree(w: World, cx: number, feetY: number, dir: number, aimY:
     pushEvent(w, EV.CHOP, Fx.floor(e.x[best]), Fx.floor(e.y[best]) - 5, 0, 255);
   }
   // Away from the axe, as a tree cut from one side does.
-  if (e.hp[best] <= 0) fall(w, best, dir);
+  if (e.hp[best] <= 0) {
+    fall(w, best, dir);
+    gain(w, id, XP.TREE);
+  }
   return true;
 }
 

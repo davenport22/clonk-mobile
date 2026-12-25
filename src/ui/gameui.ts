@@ -42,6 +42,7 @@ const CREW_KEYS: Array<[string, string]> = [
   ['Take or lay a pump\'s hose', K('N')],
   ['Crew: call, work, stop', K('C', 'G', 'V')],
   ['Hire, next worker', K('H', 'X')],
+  ['Rank and skills', K('K')],
   ['Zoom, overview', K('+', '−', 'Tab')],
   ['Send crew to a spot', K('T')],
   ['Fullscreen, pause', K('F', 'Esc')],
@@ -50,7 +51,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
   keys: [
     ['Walk', K('←', '→')],
     ['Jump, climb; climb down', K('↑', '↓')],
-    ['Hang from a ceiling; let go', K('↑', '↓')],
+    ['Hang from a ceiling, once learned; let go', K('↑', '↓')],
     ['Dig', `hold ${K('D')}, steer with ${K('←', '↑', '↓', '→')}, two for a slant`],
     ['Fell a tree', `double tap ${K('D')} beside it`],
     ['Use the tool in hand', K('Space')],
@@ -60,7 +61,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
   mouse: [
     ['Walk', K('A', 'D')],
     ['Jump, climb; climb down', K('W', 'S')],
-    ['Hang from a ceiling; let go', K('W', 'S')],
+    ['Hang from a ceiling, once learned; let go', K('W', 'S')],
     ['Dig, use', 'hold left click'],
     ['Fell a tree', 'double click beside it'],
     ['Loam bridge', 'hold left click, aim, let go'],
@@ -69,7 +70,8 @@ const HELP: Record<Help, Array<[string, string]>> = {
   touch: [
     ['Walk', 'left thumb, anywhere on the left'],
     ['Jump, climb', 'push the thumb up'],
-    ['Hang from a ceiling', 'push up under it, down lets go'],
+    ['Hang from a ceiling', 'once learned: push up under it, down lets go'],
+    ['Rank and skills', 'tap the portrait'],
     ['Dig', 'hold Dig, lean where to go'],
     ['Fell a tree', 'double tap Dig beside it'],
     ['Throw what you carry', 'tap Dig in the open'],
@@ -97,7 +99,20 @@ export interface PanelState {
   wind: number;
   buildings: Array<{ kind: number; name: string; cost: string; ok: boolean }>;
   buildNote: string;
+  worker: { name: string; rank: string; team: number; xp: number; from: number; next: number; points: number; known: boolean[] } | null;
 }
+
+/** By number, as skill.ts has them. */
+const SKILLS: Array<{ icon: string; name: string; what: string }> = [
+  { icon: ICONS.climb, name: 'Climbing', what: 'Up walls of any height, not just twice your own' },
+  { icon: ICONS.hang, name: 'Hanging', what: 'Along ceilings, hand over hand' },
+  { icon: ICONS.back, name: 'Strong back', what: 'Carries three chunks instead of one' },
+  { icon: ICONS.shovel, name: 'Quick shovel', what: 'Digs a quarter faster' },
+  { icon: ICONS.run, name: 'Runner', what: 'Runs faster and jumps further for it' },
+  { icon: ICONS.tough, name: 'Thick skin', what: 'Falls, fire and blows hurt half as much' },
+  { icon: ICONS.lungs, name: 'Deep breath', what: 'Stays under water twice as long' },
+];
+export const SKILL_NAMES = SKILLS.map((s) => s.name);
 
 /** Builds and updates the in-game overlay. Plain DOM: nothing React-shaped
  *  belongs anywhere near the game loop (PRD 6.2). */
@@ -146,7 +161,7 @@ export class GameOverlay {
   onWork: () => void = () => {};
   /** Something was pressed in the base or build panel: what, which, how many. */
   onPanel: (act: string, k: number, n: number) => void = () => {};
-  private panel: 'base' | 'build' = 'base';
+  private panel: 'base' | 'build' | 'skills' = 'base';
   private tab = 0;
   private packEl: HTMLElement;
   private packSig = '';
@@ -187,7 +202,7 @@ export class GameOverlay {
       </div>
       <div id="way" aria-hidden="true">${ICONS.way}</div>
       <div id="vitals" class="plaque">
-        <div id="portrait"></div>
+        <div id="portrait" role="button" aria-label="Rank and skills"></div>
         <div id="bars">
           <div class="bar energy"><i id="energyFill"></i></div>
           <div class="bar breath" id="breathBar"><i id="breathFill"></i></div>
@@ -269,6 +284,7 @@ export class GameOverlay {
     this.market = root.querySelector('#market')!;
     this.packEl = root.querySelector('#pack')!;
     tap(root.querySelector('#trade')!, () => this.togglePanel('base'));
+    tap(this.portrait, () => this.togglePanel('skills'));
     tap(root.querySelector('#buildBtn')!, () => this.togglePanel('build'));
     this.market.addEventListener('pointerdown', (ev) => {
       ev.preventDefault();
@@ -333,18 +349,19 @@ export class GameOverlay {
   }
 
   /** Portrait, energy, breath, and the one thing in hand. */
-  setVitals(team: number, hpPercent: number, breathPercent: number, carrying: number, dead: boolean): void {
-    const sig = [team, hpPercent, breathPercent, carrying, dead].join();
+  setVitals(team: number, hpPercent: number, breathPercent: number, carrying: number, dead: boolean, load: number, rank: number, points: number): void {
+    const sig = [team, hpPercent, breathPercent, `${carrying}x${load}`, dead, rank, points].join();
     if (sig === this.vitalSig) return;
-    const [oldTeam, , , oldCarry] = this.vitalSig.split(',');
+    const [oldTeam, , , oldCarry, , oldRank] = this.vitalSig.split(',');
     this.vitalSig = sig;
-    if (oldTeam !== String(team)) this.portrait.innerHTML = sprite(`worker${team}_0`);
+    if (oldTeam !== String(team) || oldRank !== String(rank)) this.portrait.innerHTML = `${sprite(`worker${team}_0`)}<b class="rank">${rank}</b>`;
+    this.portrait.classList.toggle('ripe', points > 0);
     this.portrait.classList.toggle('dead', dead);
     this.energyFill.style.transform = `scaleX(${Math.max(0, Math.min(100, hpPercent)) / 100})`;
     this.energyFill.style.background = hpPercent > 55 ? '#6cc04a' : hpPercent > 25 ? '#ffc845' : '#dd4f42';
     this.breathBar.classList.toggle('hidden', breathPercent >= 99);
     this.breathFill.style.transform = `scaleX(${Math.max(0, Math.min(100, breathPercent)) / 100})`;
-    if (oldCarry !== String(carrying)) this.slotEl.innerHTML = carrying >= 0 ? chunkIcon(carrying) : '';
+    if (oldCarry !== `${carrying}x${load}`) this.slotEl.innerHTML = carrying >= 0 ? `${chunkIcon(carrying)}${load > 1 ? `<b>${load}</b>` : ''}` : '';
   }
 
   /** Marks the tool in use, in the bar and on the action button. */
@@ -406,7 +423,7 @@ export class GameOverlay {
     this.root.querySelector('#crew')!.classList.toggle('alone', members.length < 2);
   }
 
-  togglePanel(which: 'base' | 'build'): void {
+  togglePanel(which: 'base' | 'build' | 'skills'): void {
     const open = this.panelOpen && this.panel === which;
     this.panel = which;
     this.market.classList.toggle('show', !open);
@@ -461,7 +478,7 @@ export class GameOverlay {
   private paintCur(): HTMLElement | null {
     const all = this.choices();
     // Open on the first thing to choose, not on Close.
-    let at = this.cur === '' ? all.findIndex((b) => b.dataset.act === 'mark' || b.classList.contains('on')) : all.findIndex((b) => GameOverlay.ident(b) === this.cur);
+    let at = this.cur === '' ? all.findIndex((b) => b.dataset.act === 'mark' || b.dataset.act === 'learn' || b.classList.contains('on')) : all.findIndex((b) => GameOverlay.ident(b) === this.cur);
     if (at < 0) at = Math.min(this.curAt, all.length - 1);
     all.forEach((b, i) => b.classList.toggle('cur', i === at));
     if (at < 0) return null;
@@ -508,8 +525,8 @@ export class GameOverlay {
   /** The number keys pick from an open build window. True when that used the key. */
   pressNumber(n: number): boolean {
     if (!this.panelOpen) return false;
-    const rows = this.market.querySelectorAll<HTMLElement>(this.panel === 'build' ? '[data-act=mark]' : '[data-act=tab]');
-    const b = rows[n - 1];
+    const rows = this.market.querySelectorAll<HTMLElement>(this.panel === 'build' ? '[data-act=mark]' : this.panel === 'skills' ? '[data-act=learn]' : '[data-act=tab]');
+    const b = this.panel === 'skills' ? [...rows].find((r) => Number(r.dataset.k) === n - 1) : rows[n - 1];
     if (b && !b.classList.contains('no')) this.press(b.dataset.act!, Number(b.dataset.k), Number(b.dataset.n ?? 0));
     return true;
   }
@@ -564,6 +581,25 @@ export class GameOverlay {
         p.buildings
           .map((b, i) => `<div class="mr b">${sprite(BUILDING_ICON[b.kind])}<span>${b.name}<small>${b.cost}</small></span>${btn('mark', b.kind, `Mark out<kbd>${i + 1}</kbd>`, b.ok)}</div>`)
           .join('');
+      this.paintCur();
+      return;
+    }
+    if (this.panel === 'skills') {
+      const m = p.worker;
+      const top = m !== null && m.next === 0;
+      const part = !m ? 0 : top ? 100 : Math.floor(((m.xp - m.from) * 100) / (m.next - m.from));
+      this.market.innerHTML =
+        `<div class="mh"><b>${m ? `${m.name}, ${m.rank}` : 'Nobody here'}</b><span></span>${close}</div>` +
+        (m
+          ? `<div class="xp" role="img" aria-label="${top ? 'Highest rank' : `${m.xp} of ${m.next} experience`}"><i style="width:${part}%"></i></div>` +
+            `<div class="note">${m.points > 0 ? `<b>Pick ${m.points === 1 ? 'a skill' : `${m.points} skills`}.</b> ` : ''}${top ? 'There is no higher rank.' : `${m.next - m.xp} more experience to the next rank and skill. Dig, fell, build and bring goods home.`}</div>` +
+            SKILLS.map(
+              (s, k) =>
+                `<div class="mr b">${s.icon}<span>${s.name}<small>${s.what}</small></span>` +
+                (m.known[k] ? '<b class="known">Learned</b>' : `<div class="mb${m.points > 0 ? '' : ' no'}" data-act="learn" data-k="${k}" role="button">Learn${m.points > 0 ? `<kbd>${k + 1}</kbd>` : ''}</div>`) +
+                '</div>',
+            ).join('')
+          : '');
       this.paintCur();
       return;
     }

@@ -78,9 +78,9 @@ const SAY: Array<Record<Hands, string>> = [
     mouse: 'Set the charge: 3, then click',
   },
   {
-    touch: 'Bring the gold home. Push up at a wall to climb',
-    keys: 'Bring the gold home. Hold up at a wall to climb',
-    mouse: 'Bring the gold home. Hold W at a wall to climb',
+    touch: 'Bring the gold home. Wall too high? Hold Dig and lean up to one side',
+    keys: 'Bring the gold home. Wall too high? Dig a slant: D, up and a side arrow',
+    mouse: 'Bring the gold home. Wall too high? Dig a slant up to one side',
   },
 ];
 

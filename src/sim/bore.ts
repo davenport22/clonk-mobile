@@ -15,6 +15,7 @@ import { DIGGABLE, DIG_COST, MAT, SOLID } from '../data/materials';
 import { HH, HW } from './clonk';
 import { GEAR, hasGear } from './gear';
 import { at, setCell } from './grid';
+import { SKILL, knows } from './skill';
 import { boxSolid, moveX, stepDown } from './physics';
 import { EF, type World } from './world';
 
@@ -91,7 +92,7 @@ export function planBore(w: World, id: number, dx: number, dy: number, held: boo
   if (wood && dy === 0 && hasGear(w, id, GEAR.AXE)) return null;
   if (!held && !braced(w, id, px, py, dx, dy)) return null;
   // Rock goes at half the speed of earth.
-  const slow = (v: number): number => Fx.idiv(v * 4 * cells, 2 * cells + work);
+  const slow = (v: number): number => Fx.idiv((knows(w, id, SKILL.DIG) ? v + (v >> 2) : v) * 4 * cells, 2 * cells + work);
   if (dx === 0) bore.vx = 0;
   else bore.vx = dx * slow(PACE);
   if (dy === 0) bore.vy = 0;

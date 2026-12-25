@@ -1,3 +1,5 @@
+import { unload } from './load';
+import { SKILL, knows } from './skill';
 import * as Fx from '../fx/fx';
 import {
   BLAST_HURT_RADIUS,
@@ -185,17 +187,16 @@ export function wreck(w: World, id: number): void {
 export function hurt(w: World, id: number, amount: number, byTeam: number): void {
   const e = w.ents;
   if (e.kind[id] !== EK.CLONK || amount <= 0) return;
+  if (knows(w, id, SKILL.TOUGH)) amount = (amount + 1) >> 1;
   e.hp[id] -= amount;
   pushEvent(w, EV.HURT, Fx.floor(e.x[id]), Fx.floor(e.y[id]), amount, e.team[id]);
   if (e.hp[id] > 0) return;
 
   // Death: whatever it was carrying is dropped where it fell, which is half the
   // reason blowing up a hauler is worth doing.
-  const carried = e.carry[id];
-  if (carried >= 0) {
-    e.flags[carried] &= ~4;
-    e.vy[carried] = -Fx.of(1);
-    e.carry[id] = -1;
+  for (let item = e.carry[id]; item >= 0; item = e.carry[id]) {
+    unload(w, id, item);
+    e.vy[item] = -Fx.of(1);
   }
   // Credit the kill, unless the world did it (drowning, a long fall) or the
   // clonk managed it to itself.
