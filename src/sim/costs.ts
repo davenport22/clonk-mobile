@@ -31,6 +31,7 @@ export const BATTERY_COST: Cost[] = [
   { kind: CHUNK_KIND.METAL, n: 1 },
   { kind: CHUNK_KIND.BRIM, n: 1 },
 ];
+export const MAST_COST: Cost[] = [{ kind: CHUNK_KIND.WOOD, n: 2 }];
 export const DYNAMITE_COST: Cost[] = [
   { kind: CHUNK_KIND.COAL, n: 1 },
   { kind: CHUNK_KIND.WOOD, n: 1 },

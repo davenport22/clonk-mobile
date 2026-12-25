@@ -6,6 +6,7 @@ import {
   GRID_H,
   GRID_W,
   MAX_ENTITIES,
+  MODE,
 } from "../data/config";
 import { LIQUID, MAT, PALETTE } from "../data/materials";
 import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
@@ -15,9 +16,10 @@ import { ROTOR_FRAMES } from "./objects";
 import { GEAR } from "../sim/gear";
 import { hasLoam, loamCells } from "../sim/loam";
 import { SPECIES } from "../sim/animal";
+import { gridOf, onLine, spans, wired } from "../sim/wires";
 import { HOSE, hoseEnd, hoseHeldEnd, hoseHolder } from "../sim/hose";
 import { BOMB_WARN, HAZARD } from "../sim/hazard";
-import { costOf, lacks, powered, raining, wind } from "../sim/settle";
+import { CONSUMERS, costOf, lacks, openSite, powered, raining, wind } from "../sim/settle";
 
 /** Shovel stroke: drive in, lever, pull back, lever. */
 import { Camera } from "./camera";
@@ -58,7 +60,9 @@ const HOSE_OUT = [0xe0, 0x7a, 0x3a];
 const EMBER = [0xff, 0xe4, 0x8a];
 const BOLT_RGB = [0xe6, 0xf0, 0xff];
 /** Buildings that are one sprite standing on its floor. */
-const PLAIN: Record<number, string> = { [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery" };
+const PLAIN: Record<number, string> = { [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery", [EK.MAST]: "mast" };
+/** Where a line is fixed to a machine, up from its middle. */
+const HOOK: Record<number, number> = { [EK.FOUNDRY]: 14, [EK.LAB]: 9, [EK.ELEVATOR]: 1, [EK.PUMP]: 8, [EK.BATTERY]: 6, [EK.TURBINE]: 12, [EK.MAST]: 12 };
 const STEAM = [0xe8, 0xec, 0xf0];
 const ACID_FUME = [0xb6, 0xe8, 0x6a];
 const BLOOD = [0xc8, 0x3c, 0x34];
@@ -421,8 +425,8 @@ export class Renderer {
     else if (plain) this.batch.named(plain, x, y - 1, 1, 255, 255, 255, a);
     else if (kind === EK.TURBINE) this.batch.named("turbine", x, y - 1, 1, 255, 255, 255, a);
     else this.batch.named("lift", x, y + 10, 1, 255, 255, 255, a);
-    const tall = kind === EK.TURBINE ? 17 : kind === EK.ELEVATOR ? 0 : 10;
-    this.batch.named(kind === EK.LAB ? "scaffold4" : plain ? "scaffold5" : `scaffold${kind}`, x, y + (kind === EK.ELEVATOR ? 2 : 0), 1);
+    const tall = kind === EK.TURBINE || kind === EK.MAST ? 17 : kind === EK.ELEVATOR ? 0 : 10;
+    this.batch.named(kind === EK.LAB ? "scaffold4" : kind === EK.MAST ? "scaffold10" : plain ? "scaffold5" : `scaffold${kind}`, x, y + (kind === EK.ELEVATOR ? 2 : 0), 1);
     missing.forEach((k, n) => {
       this.batch.named(`item${k}`, x + (n - (missing.length - 1) / 2) * 8, y - tall - 9 + Math.sin(this.time * 3 + n) * 0.7, 1);
     });
@@ -583,6 +587,50 @@ export class Renderer {
   }
 
   /** A pump's two hoses, hanging slack from it, with a pulse running along while something flows. */
+  /** The power lines, sagging from hook to hook, and a sign over whatever hangs on none. */
+  private drawLines(w: World): void {
+    if (w.mode !== MODE.SETTLE) return;
+    const e = w.ents;
+    const dot = this.batch.atlas.sprites.particle;
+    const line = (a: number, ka: number, b: number, kb: number, alpha: number): void => {
+      const ax = Fx.floor(e.x[a]) + 0.5;
+      const ay = Fx.floor(e.y[a]) - (HOOK[ka] ?? 8);
+      const bx = Fx.floor(e.x[b]) + 0.5;
+      const by = Fx.floor(e.y[b]) - (HOOK[kb] ?? 8);
+      const len = Math.hypot(bx - ax, by - ay);
+      const sag = 2 + len * 0.07 + Math.sin(this.time * 1.1 + ax) * 0.5;
+      const n = Math.max(2, Math.ceil(len / 0.8));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        this.batch.pushWorld(dot, ax + (bx - ax) * t, ay + (by - ay) * t + sag * 4 * t * (1 - t), 1.5, 1.5, 38, 30, 34, alpha);
+      }
+    };
+    for (let team = 0; team < w.teamCount; team++) {
+      const g = gridOf(w, team);
+      for (let k = 0; k < g.lines.length; k += 2) line(g.lines[k], e.kind[g.lines[k]], g.lines[k + 1], e.kind[g.lines[k + 1]], 255);
+      const source = g.nodes.some((i) => e.kind[i] === EK.TURBINE || e.kind[i] === EK.BATTERY);
+      if (source) {
+        for (const i of g.nodes) {
+          if (!CONSUMERS.includes(e.kind[i]) || onLine(w, g, i)) continue;
+          this.batch.named("noline", Fx.floor(e.x[i]), Fx.floor(e.y[i]) - (HOOK[e.kind[i]] ?? 8) - 11 + Math.sin(this.time * 3) * 0.7, 1);
+        }
+      }
+      // A building going up shows the line it will get.
+      const site = openSite(w, team);
+      if (site < 0 || !wired(e.aux2[site])) continue;
+      let best = -1;
+      let near = 0;
+      for (const i of g.nodes) {
+        const d = spans(w, i, e.aux2[site], Fx.floor(e.x[site]), Fx.floor(e.y[site]));
+        if (d >= 0 && (best < 0 || d < near)) {
+          best = i;
+          near = d;
+        }
+      }
+      if (best >= 0) line(best, e.kind[best], site, e.aux2[site], 90);
+    }
+  }
+
   private drawHoses(w: World, pump: number, where: (id: number) => [number, number], view: FrameView): void {
     const [px, py] = where(pump);
     const dot = this.batch.atlas.sprites.particle;
@@ -811,6 +859,7 @@ export class Renderer {
     }
 
 
+    this.drawLines(w);
     for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.PUMP) this.drawHoses(w, i, lerpPos, view);
     this.drawLoam(w, view);
     this.particles.draw(this.batch);
