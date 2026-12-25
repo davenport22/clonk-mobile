@@ -511,7 +511,8 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
 
   pickup(w, id);
   supply(w, id);
-  deposit(w, id);
+  // The crew brings things home by itself; whoever is steered puts them down.
+  if (!human) deposit(w, id);
   carryFollow(w, id);
   if (e.kind[id] === EK.CLONK) {
     e.pbtn[id] = inp.buttons;
@@ -810,17 +811,17 @@ function pickup(w: World, id: number): void {
   }
 }
 
-function deposit(w: World, id: number): void {
+function deposit(w: World, id: number): boolean {
   const e = w.ents;
   // Not what is on its way out to a building site.
   let item = e.carry[id];
   while (item >= 0 && e.aux[item] === 1) item = e.carry[item];
-  if (item < 0) return;
+  if (item < 0) return false;
   const team = e.team[id];
   const flag = w.teamFlag[team];
-  if (flag < 0) return;
+  if (flag < 0) return false;
   // Carried into the hut, as in Clonk: walking past it is not enough.
-  if (!atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return;
+  if (!atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return false;
 
   const kind = e.item[item];
   if (kind === CHUNK_KIND.GOLD) w.gold[team] += 1;
@@ -829,12 +830,18 @@ function deposit(w: World, id: number): void {
   unload(w, id, item);
   despawn(w, item);
   gain(w, id, kind === CHUNK_KIND.GOLD ? XP.GOLD : XP.CHUNK);
+  return true;
 }
 
+/** Lets go of the load: into the store at home, through the air anywhere else. */
 function throwCarried(w: World, id: number, sx: number, sy: number): void {
   const e = w.ents;
   const item = e.carry[id];
   if (item < 0) return;
+  if (byHand(w, id) && deposit(w, id)) {
+    while (deposit(w, id));
+    return;
+  }
   const engine = byHand(w, id) ? catapultAt(w, id) : -1;
   if (engine >= 0 && !wound(w, engine)) return;
   unload(w, id, item);

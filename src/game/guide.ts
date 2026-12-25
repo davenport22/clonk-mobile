@@ -58,9 +58,9 @@ const SAY: Array<Record<Hands, string>> = [
     mouse: 'Fell it: face the trunk and double click',
   },
   {
-    touch: 'Walk over a log to pick it up, then carry it home',
-    keys: 'Walk over a log to pick it up, then carry it home',
-    mouse: 'Walk over a log to pick it up, then carry it home',
+    touch: 'Walk over a log to pick it up. In the base, tap Dig to put it down',
+    keys: 'Walk over a log to pick it up. In the base, press Q to put it down',
+    mouse: 'Walk over a log to pick it up. In the base, press Q to put it down',
   },
   {
     touch: 'Gold needs a charge. At home, open Base and take one along',
@@ -85,9 +85,9 @@ const SAY: Array<Record<Hands, string>> = [
 ];
 
 const FULL: Record<Hands, string> = {
-  touch: 'Your hands are full. Carry that home first',
-  keys: 'Your hands are full. Q throws it away',
-  mouse: 'Your hands are full. Q throws it away',
+  touch: 'Your hands are full. Tap Dig in the base to put it down',
+  keys: 'Your hands are full. Q puts it down in the base, or throws it away',
+  mouse: 'Your hands are full. Q puts it down in the base, or throws it away',
 };
 
 const LIT: Record<Hands, string> = {

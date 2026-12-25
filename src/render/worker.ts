@@ -20,9 +20,9 @@ export const WS = 6;
 export const WCELL = 128;
 
 /** Worker animation: the first frame of each cycle, and how many it has. */
-export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34, HANG: 40, LAND: 46, ROLL: 50 };
-export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6, HANG: 6, LAND: 4, ROLL: 8 };
-export const WORKER_FRAMES = 58;
+export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34, HANG: 40, LAND: 46, ROLL: 50, CHOP: 58, THROW: 66, PUSH: 71, FIGHT: 81, PULL: 87, DIVE: 92 };
+export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6, HANG: 6, LAND: 4, ROLL: 8, CHOP: 8, THROW: 5, PUSH: 10, FIGHT: 6, PULL: 5 };
+export const WORKER_FRAMES = 93;
 
 /** Half the collision box height, world px: the feet sit this far below centre. */
 const HALF_H = 5.5;
@@ -54,7 +54,7 @@ interface Pose {
   elB: number;
   /** Head tilt, radians. */
   head: number;
-  tool?: 'shovel';
+  tool?: 'shovel' | 'axe';
   /** Shovel angle below horizontal, radians, gripped at the front hand. */
   ta?: number;
   /** Body rotated towards horizontal for swimming, radians. */
@@ -153,6 +153,53 @@ for (let f = 0; f < WN.LAND; f++) POSES[WF.LAND + f] = mix(squat, POSES[WF.IDLE]
 // Rolling off a fall: tucked up, once head over heels.
 const tuck: Pose = { bob: 1.7, lean: 46 * D, hipF: 118 * D, kneeF: -30 * D, hipB: 104 * D, kneeB: -44 * D, shF: 62 * D, elF: 104 * D, shB: 48 * D, elB: 96 * D, head: 26 * D, wind: 0.6 };
 for (let f = 0; f < WN.ROLL; f++) POSES[WF.ROLL + f] = { ...tuck, pivot: 5.4, roll: ((f + 0.5) / WN.ROLL) * TAU };
+
+/** Fills n frames that ease once from the first key pose to the last. */
+function once(first: number, n: number, keys: Pose[]): void {
+  for (let f = 0; f < n; f++) {
+    const t = (f / (n - 1)) * (keys.length - 1);
+    const k = Math.min(keys.length - 2, Math.floor(t));
+    POSES[first + f] = mix(keys[k], keys[k + 1], t - k);
+  }
+}
+
+// Felling: the axe back over the shoulder, round into the trunk, and a tug to free it.
+const heave: Pose = { bob: -0.1, lean: -16 * D, hipF: 24 * D, kneeF: 4 * D, hipB: -22 * D, kneeB: -14 * D, shF: 168 * D, elF: 214 * D, shB: 150 * D, elB: 206 * D, head: 8 * D, tool: 'axe', ta: -128 * D, wind: 0.1 };
+const bite: Pose = { bob: 0.7, lean: 24 * D, hipF: 42 * D, kneeF: -8 * D, hipB: -24 * D, kneeB: -34 * D, shF: 70 * D, elF: 84 * D, shB: 52 * D, elB: 82 * D, head: 2 * D, tool: 'axe', ta: 8 * D, wind: 1 };
+const free: Pose = { ...bite, bob: 0.5, lean: 14 * D, shF: 62 * D, elF: 100 * D, shB: 44 * D, elB: 98 * D, ta: -6 * D, wind: 0.5 };
+cycle(WF.CHOP, WN.CHOP, [[0, heave], [0.3, bite], [0.55, free]]);
+
+// Throwing: arm cocked behind the head, over the top, and through.
+const cock: Pose = { bob: 0.3, lean: -18 * D, hipF: 34 * D, kneeF: 6 * D, hipB: -16 * D, kneeB: -30 * D, shF: 222 * D, elF: 168 * D, shB: 60 * D, elB: 88 * D, head: 10 * D, wind: 0 };
+const loose: Pose = { bob: 0.4, lean: 20 * D, hipF: 40 * D, kneeF: -10 * D, hipB: -30 * D, kneeB: -46 * D, shF: 112 * D, elF: 104 * D, shB: -50 * D, elB: -20 * D, head: -4 * D, wind: 1.2 };
+const through: Pose = { ...loose, bob: 0.7, lean: 30 * D, shF: 34 * D, elF: 16 * D, wind: 0.8 };
+once(WF.THROW, WN.THROW, [cock, loose, through]);
+
+// Pushing: weight forward, both arms out against it, short driving steps.
+for (let f = 0; f < WN.PUSH; f++) {
+  const t = f / WN.PUSH;
+  const a = Math.sin(t * TAU);
+  const knee = (p: number): number => -Math.max(0, Math.cos(p * TAU)) * 54 * D;
+  POSES[WF.PUSH + f] = {
+    bob: 1 - Math.abs(Math.cos(t * TAU)) * 0.35, lean: 34 * D,
+    hipF: a * 32 * D + 2 * D, kneeF: a * 32 * D - 12 * D + knee(t), hipB: -a * 32 * D + 2 * D, kneeB: -a * 32 * D - 12 * D + knee(t + 0.5),
+    shF: 82 * D, elF: 92 * D, shB: 74 * D, elB: 90 * D, head: -20 * D, wind: 0.3,
+  };
+}
+
+// Fighting: guard up, a jab from each side.
+const guard: Pose = { bob: 0.5, lean: 10 * D, hipF: 30 * D, kneeF: -12 * D, hipB: -20 * D, kneeB: -34 * D, shF: 46 * D, elF: 138 * D, shB: 30 * D, elB: 128 * D, head: 2 * D, wind: 0.3 };
+const jabF: Pose = { ...guard, lean: 24 * D, shF: 90 * D, elF: 92 * D, shB: 4 * D, elB: 118 * D, wind: 0.9 };
+const jabB: Pose = { ...guard, lean: 26 * D, shF: 20 * D, elF: 130 * D, shB: 88 * D, elB: 92 * D, wind: 0.9 };
+cycle(WF.FIGHT, WN.FIGHT, [[0, guard], [0.17, jabF], [0.5, guard], [0.67, jabB]]);
+
+// Over a ledge: hands down on the edge, a knee up on it, then upright.
+const ledge: Pose = { bob: 3.2, lean: 52 * D, hipF: 112 * D, kneeF: -10 * D, hipB: -6 * D, kneeB: -30 * D, shF: 16 * D, elF: 8 * D, shB: -4 * D, elB: 6 * D, head: -26 * D, wind: 0.2 };
+const kneel: Pose = { bob: 2, lean: 28 * D, hipF: 92 * D, kneeF: 4 * D, hipB: 2 * D, kneeB: -80 * D, shF: 26 * D, elF: 60 * D, shB: -14 * D, elB: 10 * D, head: -10 * D, wind: 0.4 };
+once(WF.PULL, WN.PULL, [ledge, kneel, POSES[WF.IDLE]]);
+
+// Head first into the water, hands together ahead.
+POSES[WF.DIVE] = { bob: 0, lean: 6 * D, hipF: -6 * D, kneeF: -12 * D, hipB: -14 * D, kneeB: -26 * D, shF: 172 * D, elF: 178 * D, shB: 166 * D, elB: 176 * D, head: -8 * D, roll: 128 * D, pivot: 5.4, wind: 1.4 };
 
 // --- palette ----------------------------------------------------------------
 
@@ -416,17 +463,37 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
 
   // Front leg and arm, and the shovel held in both hands.
   leg(pose.hipF, pose.kneeF, true);
-  if (pose.tool === 'shovel') {
+  if (pose.tool) {
     // Shaft through both hands, blade beyond the front one.
     const fh = along(along([sh[0] + 0.25, sh[1] + 0.35], pose.shF, UPPER_ARM), pose.elF, FOREARM);
     const ux = Math.cos(pose.ta ?? 0.5);
     const uy = Math.sin(pose.ta ?? 0.5);
-    const tail: V = [fh[0] - ux * 3.4, fh[1] - uy * 3.4];
-    const neckS: V = [fh[0] + ux * 1.8, fh[1] + uy * 1.8];
-    capsule(g, tail, neckS, 0.42, '#a87a46', '#6a4626');
+    const tail: V = [fh[0] - ux * 3.6, fh[1] - uy * 3.6];
+    const neckS: V = [fh[0] + ux * 2.9, fh[1] + uy * 2.9];
+    capsule(g, tail, neckS, 0.55, '#a87a46', '#6a4626');
     g.save();
     g.translate(neckS[0], neckS[1]);
     g.rotate(Math.atan2(uy, ux));
+    if (pose.tool === 'axe') {
+      const ag = g.createLinearGradient(0, -0.6, 0, 2.4);
+      ag.addColorStop(0, '#6f7885');
+      ag.addColorStop(0.6, '#b9c1cb');
+      ag.addColorStop(1, '#f2f5f8');
+      g.fillStyle = ag;
+      g.beginPath();
+      g.moveTo(-0.6, -0.7);
+      g.lineTo(0.75, -0.7);
+      g.lineTo(0.8, 0.5);
+      g.quadraticCurveTo(1.1, 1.6, 1.6, 2.1);
+      g.quadraticCurveTo(0.1, 2.8, -1.4, 2.1);
+      g.quadraticCurveTo(-0.7, 1.4, -0.65, 0.5);
+      g.closePath();
+      g.fill();
+      g.restore();
+      arm(pose.shF, pose.elF, true);
+      g.restore();
+      return;
+    }
     const bg = g.createLinearGradient(0, -0.8, 0, 0.8);
     bg.addColorStop(0, '#dfe4ea');
     bg.addColorStop(1, '#7d8794');

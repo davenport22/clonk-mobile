@@ -9,9 +9,11 @@ import {
   MODE,
 } from "../data/config";
 import { LIQUID, SOLID, MAT, PALETTE } from "../data/materials";
+import { lorryAt } from "../sim/lorry";
 import { catapultAt, shotOf, wound } from "../sim/catapult";
 import { boatUnder } from "../sim/boat";
 import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
+import { Forest, treeAtlas } from "./trees";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF, WN } from "./worker";
 import { ROTOR_FRAMES } from "./objects";
@@ -89,6 +91,14 @@ export class Renderer {
   private fallV = new Float32Array(MAX_ENTITIES);
   private landT = new Float32Array(MAX_ENTITIES).fill(-1);
   private landRoll = new Uint8Array(MAX_ENTITIES);
+  private woods: SpriteBatch;
+  private forest = new Forest();
+  private woodAt = [0, 0, -9];
+  private hadLoad = new Int32Array(MAX_ENTITIES).fill(-1);
+  private throwT = new Float32Array(MAX_ENTITIES).fill(-9);
+  private climbT = new Float32Array(MAX_ENTITIES).fill(-9);
+  /** Which way each worker is shown facing, on its way from -1 to 1. */
+  private turned = new Float32Array(MAX_ENTITIES);
   private hasPrev = new Uint8Array(MAX_ENTITIES);
   private surface = new Int32Array(GRID_W);
   private lights: Light[] = [];
@@ -106,6 +116,7 @@ export class Renderer {
     this.gl = createContext(canvas);
     this.terrain = new TerrainRenderer(this.gl);
     this.batch = new SpriteBatch(this.gl, buildAtlas());
+    this.woods = new SpriteBatch(this.gl, treeAtlas());
     this.post = new PostFx(this.gl);
   }
 
@@ -186,6 +197,7 @@ export class Renderer {
         // splinters and mining coal throws black grit.
         const rgb = PALETTE[a] ?? PALETTE[MAT.EARTH];
         this.particles.burst(x, y, 8, 38, 0.5, 2.5, rgb, 130);
+        if (a === MAT.WOOD) this.woodAt = [x, y, this.time];
         if (a === MAT.WOOD)
           this.particles.burst(x, y, 4, 26, 0.6, 2, PALETTE[MAT.LEAVES], 90);
       } else if (type === EV.DEPOSIT) {
@@ -502,14 +514,35 @@ export class Renderer {
     const pick = (first: number, n: number, turn: number): number => first + Math.floor((turn - Math.floor(turn)) * n);
     const t = this.time + id * 0.37;
     if ((flags & EF.IN_WATER) !== 0) return pick(WF.SWIM, WN.SWIM, t * 1.3);
-    if ((flags & EF.DIGGING) !== 0) return pick(WF.DIG, WN.DIG, t * 2.1);
+    const face = e.facing[id] < 0 ? -1 : 1;
+    // A load that has just been thrown: the arm follows it through.
+    const load = e.carry[id];
+    const had = this.hadLoad[id];
+    this.hadLoad[id] = load;
+    if (had >= 0 && load !== had && e.kind[had] === EK.ITEM && (e.flags[had] & EF.THROWN) !== 0) this.throwT[id] = this.time;
+    if (e.flags[id] & EF.CLIMBING) this.climbT[id] = this.time;
+    if ((flags & EF.DIGGING) !== 0) {
+      this.throwT[id] = -9;
+      const [wx, wy, wt] = this.woodAt;
+      if (this.time - wt < 0.45 && Math.abs(wx - x) < 16 && Math.abs(wy - y) < 14) return pick(WF.CHOP, WN.CHOP, t * 1.9);
+      if (this.foeAhead(w, id, face)) return pick(WF.FIGHT, WN.FIGHT, t * 2.4);
+      return pick(WF.DIG, WN.DIG, t * 2.1);
+    }
+    const thrown = this.time - this.throwT[id];
+    if (thrown < 0.3 && (flags & (EF.CLIMBING | EF.HANGING)) === 0) return WF.THROW + Math.floor((thrown / 0.3) * WN.THROW);
     if ((flags & EF.CLIMBING) !== 0) return pick(WF.CLIMB, WN.CLIMB, y / 9);
     if ((flags & EF.HANGING) !== 0) return pick(WF.HANG, WN.HANG, (x * (e.facing[id] < 0 ? -1 : 1)) / 11);
     if ((flags & EF.IN_LIFT) !== 0) return pick(WF.IDLE, WN.IDLE, t * 0.4);
     if ((flags & EF.GROUNDED) === 0) {
       this.fallV[id] = Math.max(this.fallV[id], e.vy[id] / Fx.ONE);
       this.landT[id] = -1;
+      if (e.vy[id] > Fx.ONE / 3 && this.waterBelow(w, x + (e.vx[id] / Fx.ONE) * 6, y)) return WF.DIVE;
       return e.vy[id] < 0 ? WF.JUMP : WF.FALL;
+    }
+    const over = this.time - this.climbT[id];
+    if (over < 0.28 && (flags & EF.GROUNDED) !== 0) {
+      this.fallV[id] = 0;
+      return WF.PULL + Math.floor((over / 0.28) * WN.PULL);
     }
     if (this.fallV[id] > 0) {
       // Just touched down: a hop needs nothing, a real drop shows.
@@ -528,8 +561,44 @@ export class Renderer {
       this.landT[id] = -1;
     }
     // Aboard it is the boat that moves, not the legs.
-    if (Fx.abs(e.vx[id]) > 8192 && !this.sails(w, id)) return pick(WF.WALK, WN.WALK, (x * (e.facing[id] < 0 ? -1 : 1)) / 13);
+    if (Fx.abs(e.vx[id]) > 8192 && !this.sails(w, id)) {
+      if (this.pushes(w, id, face)) return pick(WF.PUSH, WN.PUSH, (x * face) / 9);
+      return pick(WF.WALK, WN.WALK, (x * face) / 11.5);
+    }
     return pick(WF.IDLE, WN.IDLE, t * 0.4);
+  }
+
+  private foeAhead(w: World, id: number, face: number): boolean {
+    const e = w.ents;
+    for (let i = 0; i < w.entCount; i++) {
+      if (e.kind[i] !== EK.CLONK || e.team[i] === e.team[id]) continue;
+      const dx = Fx.floor(e.x[i] - e.x[id]) * face;
+      if (dx > -4 && dx < 13 && Math.abs(Fx.floor(e.y[i] - e.y[id])) < 9) return true;
+    }
+    return false;
+  }
+
+  /** Leaning on something with wheels that is right ahead. */
+  private pushes(w: World, id: number, face: number): boolean {
+    const px = Fx.floor(w.ents.x[id]);
+    const py = Fx.floor(w.ents.y[id]);
+    let it = lorryAt(w, px, py, 3, 5);
+    if (it < 0) it = catapultAt(w, id);
+    return it >= 0 && (Fx.floor(w.ents.x[it]) - px) * face > 0;
+  }
+
+  private waterBelow(w: World, x: number, y: number): boolean {
+    const cx = Math.floor(x);
+    if (cx < 0 || cx >= GRID_W) return false;
+    for (let k = 5; k < 30; k++) {
+      const yy = Math.floor(y) + k;
+      if (yy < 0 || yy >= GRID_H - 5) return false;
+      const m = w.mat[yy * GRID_W + cx];
+      // Deep enough to go in head first.
+      if (LIQUID[m] === 1) return LIQUID[w.mat[(yy + 5) * GRID_W + cx]] === 1;
+      if (SOLID[m] === 1) return false;
+    }
+    return false;
   }
 
   /** Eases a walker over one-cell steps in the ground instead of popping up them. */
@@ -760,6 +829,10 @@ export class Renderer {
     this.post.begin(this.canvas.width, this.canvas.height);
     this.terrain.draw(camX, camY, this.camera.viewW, this.camera.viewH, this.time, this.lights, this.rain);
 
+    this.woods.begin();
+    this.forest.draw(w, this.woods, this.particles, this.time, dt, Math.min(1.5, wind(w) / 60), this.rain);
+    this.woods.flush(camX, camY, this.camera.viewW, this.camera.viewH);
+
     this.batch.begin();
 
     const wave = ((this.time * 4) | 0) & 1;
@@ -870,7 +943,12 @@ export class Renderer {
         } else if (kind === EK.CLONK) {
           y = this.easeStep(i, y, (e.flags[i] & EF.GROUNDED) !== 0, dt);
           const frame = this.clonkFrame(w, i, x, y);
-          const flip = e.facing[i] < 0 ? -1 : 1;
+          // Round in a few frames instead of a snap from one side to the other.
+          const want = e.facing[i] < 0 ? -1 : 1;
+          const shown = this.turned[i] === 0 ? want : this.turned[i];
+          const turned = want > 0 ? Math.min(1, shown + dt * 17) : Math.max(-1, shown - dt * 17);
+          this.turned[i] = turned === 0 ? want * 0.01 : turned;
+          const flip = Math.abs(turned) < 0.3 ? 0.3 * want : turned;
           // Flash red when badly hurt.
           const hp = e.hp[i];
           let r = 255;

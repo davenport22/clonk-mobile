@@ -28,6 +28,7 @@ export const TEAM_COLORS_RGB: readonly number[][] = [
 /** Atlas pixels per world pixel. */
 export const S = 3;
 export const ATLAS_SIZE = 2048;
+const ATLAS_H = 3072;
 const CELL = 96;
 const COLS = ATLAS_SIZE / CELL;
 
@@ -143,10 +144,10 @@ export function spriteUrl(name: string): string {
 function drawAtlas(): Atlas {
   const canvas = document.createElement('canvas');
   canvas.width = ATLAS_SIZE;
-  canvas.height = ATLAS_SIZE;
+  canvas.height = ATLAS_H;
   const g = canvas.getContext('2d')!;
   g.imageSmoothingEnabled = false;
-  g.clearRect(0, 0, ATLAS_SIZE, ATLAS_SIZE);
+  g.clearRect(0, 0, ATLAS_SIZE, ATLAS_H);
 
   const sprites: Record<string, Rect> = {};
   let cell = 0;
@@ -196,7 +197,7 @@ function drawAtlas(): Atlas {
 }
 
 /** Top of the buildings-and-objects band, below the workers. */
-const OBJECT_Y = 1376;
+const OBJECT_Y = 2300;
 
 /** Top of the worker band in the atlas. */
 const WORKER_Y = 96;

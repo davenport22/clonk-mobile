@@ -479,6 +479,9 @@ export function plugChunks(w: World, cx: number, cy: number, seed: number): void
   }
 }
 
+/** Size and place of each lump, in hundredths of the vein's size. */
+const STRING = [46, -74, 30, 84, 0, 0, 44, 76, -28];
+
 /**
  * One zoom chunk of a material drawn straight into the landscape, for the
  * veins every spawn is promised. Returns the pixels that landed in solid
@@ -492,6 +495,15 @@ export function plugChunks(w: World, cx: number, cy: number, seed: number): void
  * chunk of six lands near the eighty cells the old round blob held.
  */
 export function veinChunks(w: World, cx: number, cy: number, m: number, seed: number, size: number): number {
-  const h = size >> 1;
-  return drawChunk(w.mat, cx - h, cy - h, size, m, SMOOTH, seed, VEIN);
+  // One lump and a smaller one trailing off to either side on a slant: about
+  // as many cells as a single one, shaped like something that grew there.
+  const fall = (seed & 1) === 0 ? 1 : -1;
+  let n = 0;
+  for (let k = 0; k < 3; k++) {
+    const s = Fx.idiv(size * STRING[k * 3], 100);
+    const x = cx + Fx.idiv(size * STRING[k * 3 + 1], 100);
+    const y = cy + fall * Fx.idiv(size * STRING[k * 3 + 2], 100);
+    n += drawChunk(w.mat, x - (s >> 1), y - (s >> 1), s, m, SMOOTH, seed + k * 7, VEIN);
+  }
+  return n;
 }

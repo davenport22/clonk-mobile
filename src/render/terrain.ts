@@ -103,11 +103,13 @@ float fbm(vec2 p) {
 
 uint matAt(ivec2 c) {
   if (c.x < 0 || c.y < 0 || c.x >= int(uGrid.x) || c.y >= int(uGrid.y)) return 8u;
-  return texelFetch(uMat, c, 0).r;
+  uint m = texelFetch(uMat, c, 0).r;
+  // Trees are painted over this (trees.ts): where they stand there is air.
+  return m == 11u || m == 12u ? 0u : m;
 }
 
 /** Passable to a clonk. Used by the shading that asks "is there open space". */
-bool isAir(uint m) { return m == 0u || m == 7u || m == 12u || (m >= 14u && m <= 16u) || (m >= 19u && m != 21u); }
+bool isAir(uint m) { return m == 0u || m == 7u || (m >= 14u && m <= 16u) || (m >= 19u && m != 21u); }
 bool isLiquidM(uint m) { return m == 7u || (m >= 14u && m <= 16u); }
 /**
  * Empty space, as far as the eye is concerned. Only sky. Water and leaves are
@@ -145,16 +147,17 @@ const float TUNNEL_LAYER = 7.0;
  * grain.
  */
 vec3 texAt(vec2 w, float layer) {
-  return texture(uTex, vec3(w * uTexScale, layer)).rgb;
+  vec2 uv = w * uTexScale;
+  vec3 a = texture(uTex, vec3(uv, layer)).rgb;
+  // The same square every 128 cells would show, so patches of it come from
+  // elsewhere on the sheet.
+  float k = smoothstep(0.44, 0.56, vnoise(w * 0.021 + layer * 7.0));
+  if (k <= 0.0) return a;
+  return mix(a, texture(uTex, vec3(uv + vec2(0.37, 0.61), layer)).rgb, k);
 }
 
 vec3 modulate(vec3 base, vec3 pattern) {
-  // The bitmaps carry strong cracks and blotches that read as cartoon at
-  // close zoom. Pulling the pattern towards mid-grey keeps the grain and drops
-  // the doodles; a fine per-subpixel hash adds the grit real soil has.
-  vec3 pat = mix(vec3(0.5), pattern, 0.62);
-  float grit = hash1(ivec2(floor(vWorld * 3.0))) - 0.5;
-  return clamp(base * pat * 2.0 * (1.0 + grit * 0.07), 0.0, 1.0);
+  return clamp(base * pattern * 2.0, 0.0, 1.0);
 }
 
 /** Clonk's Tunnel material has no cell of its own here, so its colour lives in the shader. */
@@ -162,82 +165,21 @@ const vec3 TUNNEL_COL = vec3(0.30, 0.23, 0.17);
 
 // --- surface shape ---------------------------------------------------------
 
-float solidF(ivec2 c) { uint m = matAt(c); return isVoid(m) || m == 12u ? 0.0 : 1.0; }
-
-/** How much foliage surrounds a point, blurred well past the cell grid. */
-float leafCover(vec2 w) {
-  vec2 p = w - 0.5;
-  ivec2 b = ivec2(floor(p));
-  float sum = 0.0;
-  float tot = 0.0;
-  for (int y = -1; y <= 2; y++) for (int x = -1; x <= 2; x++) {
-    vec2 d = vec2(float(x), float(y)) - fract(p);
-    float k = max(0.0, 1.0 - dot(d, d) / 5.0);
-    k *= k;
-    tot += k;
-    if (matAt(b + ivec2(x, y)) == 12u) sum += k;
-  }
-  return sum / tot;
-}
-
-/**
- * A crown as round puffs of leaves: the nearest of a jittered field of balls,
- * each lit from the upper right like the sun in the sky. rgb is the colour, w
- * the coverage, so crowns have scalloped outlines rather than cell edges.
- */
-vec4 foliage(vec2 w) {
-  vec2 sway = vec2(sin(uTime * 1.1 + w.x * 0.04) * 0.5, 0.0);
-  vec2 q = (w + sway) / 4.6;
-  vec2 g = floor(q);
-  float best = 9.0;
-  vec3 blend = vec3(0.0);
-  float mass = 0.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    ivec2 id = ivec2(g) + ivec2(x, y);
-    vec2 o = vec2(hash1(id), hash1(id + ivec2(57, 113)));
-    vec2 d = g + vec2(float(x), float(y)) + 0.2 + 0.6 * o - q;
-    float l = dot(d, d);
-    best = min(best, l);
-    // Neighbouring puffs melt into each other instead of meeting at a crease.
-    float k = exp(-l * 9.0);
-    blend += vec3(-d, o.x) * k;
-    mass += k;
-  }
-  vec2 rel = blend.xy / mass;
-  float tone = blend.z / mass;
-  float r = sqrt(best);
-  float cover = leafCover(w + sway) + (0.42 - r) * 0.34;
-  float a = smoothstep(0.40, 0.48, cover);
-  float light = clamp(0.5 + dot(rel, vec2(0.62, -0.9)), 0.0, 1.0);
-  float high = 1.0 - leafCover(w + vec2(2.6, -4.2));
-  float v = light * 0.62 + high * 0.42 - smoothstep(0.5, 0.85, r) * 0.3 + (vnoise(w * 1.7) - 0.5) * 0.16;
-  vec3 col = mix(vec3(0.13, 0.30, 0.15), vec3(0.30, 0.52, 0.19), smoothstep(0.12, 0.5, v));
-  col = mix(col, vec3(0.62, 0.77, 0.30), smoothstep(0.5, 0.95, v));
-  col *= 0.92 + 0.16 * tone;
-  // A soft dark rim holds the crown against the sky.
-  col = mix(vec3(0.10, 0.21, 0.12), col, smoothstep(0.44, 0.60, cover));
-  return vec4(col, a);
-}
-
-/** Whether any leaf is near enough for foliage() to matter here. */
-bool leafNear(ivec2 c) {
-  return matAt(c) == 12u || matAt(c + ivec2(2, 0)) == 12u || matAt(c - ivec2(2, 0)) == 12u
-      || matAt(c + ivec2(0, 2)) == 12u || matAt(c - ivec2(0, 2)) == 12u;
-}
+float solidF(ivec2 c) { uint m = matAt(c); return isVoid(m) ? 0.0 : 1.0; }
 
 /**
  * The material to draw at a point inside solid ground, with how clear-cut the
  * choice is. A weighted vote of the nine cells around it rounds the corners of
  * veins and boulders, which the raw grid draws as stairs.
  */
-uint votedMaterial(uint m, ivec2 c, out float margin) {
+uint votedMaterial(uint m, ivec2 c, vec2 w, out float margin) {
   margin = 1.0;
   // Inside a vein, which is nearly everywhere, there is nothing to decide.
   if (matAt(c + ivec2(1, 0)) == m && matAt(c - ivec2(1, 0)) == m
       && matAt(c + ivec2(0, 1)) == m && matAt(c - ivec2(0, 1)) == m) return m;
   uint around[9];
   float wt[9];
-  vec2 f = fract(vWorld) - 0.5;
+  vec2 f = fract(w) - 0.5;
   for (int k = 0; k < 9; k++) {
     ivec2 o = ivec2(k % 3 - 1, k / 3 - 1);
     around[k] = matAt(c + o);
@@ -249,7 +191,7 @@ uint votedMaterial(uint m, ivec2 c, out float margin) {
   uint pick = m;
   for (int k = 0; k < 9; k++) {
     uint n = around[k];
-    if (isVoid(n) || isLiquidM(n) || n == 11u || n == 12u || n == 10u) continue;
+    if (isVoid(n) || isLiquidM(n) || n == 10u) continue;
     bool seen = false;
     float sum = 0.0;
     for (int j = 0; j < 9; j++) {
@@ -345,14 +287,14 @@ float sunShadow(ivec2 c, float surf) {
 /** Material of the nearest solid neighbour, for antialiasing the silhouette. */
 uint nearestSolid(ivec2 c) {
   uint m;
-  m = matAt(c + ivec2(0, 1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(0, -1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(-1, 0)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(1, 0)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(-1, 1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(1, 1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(-1, -1)); if (!isVoid(m) && m != 12u) return m;
-  m = matAt(c + ivec2(1, -1)); if (!isVoid(m) && m != 12u) return m;
+  m = matAt(c + ivec2(0, 1)); if (!isVoid(m)) return m;
+  m = matAt(c + ivec2(0, -1)); if (!isVoid(m)) return m;
+  m = matAt(c + ivec2(-1, 0)); if (!isVoid(m)) return m;
+  m = matAt(c + ivec2(1, 0)); if (!isVoid(m)) return m;
+  m = matAt(c + ivec2(-1, 1)); if (!isVoid(m)) return m;
+  m = matAt(c + ivec2(1, 1)); if (!isVoid(m)) return m;
+  m = matAt(c + ivec2(-1, -1)); if (!isVoid(m)) return m;
+  m = matAt(c + ivec2(1, -1)); if (!isVoid(m)) return m;
   return 0u;
 }
 
@@ -511,22 +453,6 @@ vec3 material(uint m, ivec2 c, vec2 w) {
   float grain = hash1(fine);
   float n = fbm(p * 0.09);
 
-  if (m == 11u) {
-    // Bark: a round trunk, lit from the sun's side, with vertical furrows and
-    // the odd knot. The position across the trunk comes from how far the wood
-    // runs to either side.
-    int dl = 0;
-    int dr = 0;
-    for (int k = 1; k <= 4; k++) { if (matAt(c - ivec2(k, 0)) != 11u) break; dl = k; }
-    for (int k = 1; k <= 4; k++) { if (matAt(c + ivec2(k, 0)) != 11u) break; dr = k; }
-    float across = (float(dl) + fract(w.x) + 0.0) / float(dl + dr + 1);
-    float round_ = sin(across * 3.14159);
-    float furrow = vnoise(vec2(w.x * 2.2, w.y * 0.22));
-    vec3 col = mix(vec3(0.24, 0.17, 0.11), vec3(0.50, 0.38, 0.26), furrow);
-    col *= 0.55 + 0.45 * round_ + 0.25 * across;
-    if (vnoise(p * 0.4) > 0.82) col *= 0.7;
-    return col;
-  }
   if (m == 18u) {
     // Snow: near-white, blue in its hollows, with the odd crystal catching the
     // light. Wind-packed layers show as faint horizontal bands.
@@ -705,7 +631,14 @@ vec3 waterColour(ivec2 c, float depth) {
 vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad) {
   if (isLiquidM(m)) return waterColour(c, depth);
   float margin = 1.0;
-  if (m != 10u && m != 11u) m = votedMaterial(m, c, margin);
+  if (m != 10u) {
+    // Seams wander a little off the grid, as the edge of a real vein does.
+    vec2 off = (vec2(vnoise(vWorld * 0.7), vnoise(vWorld * 0.7 + 31.0)) - 0.5) * 1.5;
+    ivec2 c2 = ivec2(floor(vWorld + off));
+    uint m2 = matAt(c2);
+    if (isAir(m2) || m2 == 10u) { off = vec2(0.0); c2 = c; m2 = m; }
+    m = votedMaterial(m2, c2, vWorld + off, margin);
+  }
   vec3 col = material(m, c, vWorld);
   float below = float(c.y) - surf;
 
@@ -770,8 +703,6 @@ void main() {
   vec3 col;
   bool lit = true;
 
-  // Behind foliage is whatever the air there would show.
-  if (m == 12u) m = 0u;
   if (!isVoid(m) && fill >= 0.999) {
     col = solidColour(m, c, soft, depth, cov, grad);
   } else if (isVoid(m) && fill <= 0.001) {
@@ -789,13 +720,6 @@ void main() {
   if (isVoid(m) && fill < 0.5) {
     vec4 gb = grassBlade(c, surf);
     col = mix(col, gb.rgb * (1.0 - 0.18 * sunShadow(c, surf)), gb.w);
-  }
-
-  // Crowns stand in front of trunks and sky alike.
-  if (float(c.y) < surf + 40.0 && leafNear(c)) {
-    vec4 lf = foliage(vWorld);
-    col = mix(col, lf.rgb, lf.w);
-    if (lf.w > 0.5) lit = true;
   }
 
   // Lava glows by itself: no shading pass dims it.
@@ -879,14 +803,14 @@ const MAX_CHUNK_UPLOADS = 768;
  * atlas means bleeding between neighbours at every repeat. A layer wraps on
  * its own.
  */
-const TEX_SIZE = 192;
+const TEX_SIZE = 512;
 const TEX_LAYERS = 8;
 /**
  * World pixels one tile covers: the tile size, so one texel lands on one
  * landscape pixel. Clonk samples its patterns exactly like this, and any other
  * ratio either blurs the grain or makes it chunky.
  */
-const TEX_REPEAT = TEX_SIZE;
+const TEX_REPEAT = 128;
 const PALETTE_FLOATS = MAT_COUNT * 3;
 
 export interface Light {
@@ -977,7 +901,7 @@ export class TerrainRenderer {
     // ever hands over RGBA, and WebGL refuses RGBA data for an RGB texture.
     // With RGB8 here every layer upload failed and the ground silently stayed
     // the flat mid-grey seed below - no texture at all.
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, TEX_SIZE, TEX_SIZE, TEX_LAYERS);
+    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 6, gl.RGBA8, TEX_SIZE, TEX_SIZE, TEX_LAYERS);
     const flat = new Uint8Array(TEX_SIZE * TEX_SIZE * 4);
     flat.fill(128);
     for (let l = 0; l < TEX_LAYERS; l++) {
@@ -985,8 +909,9 @@ export class TerrainRenderer {
         gl.TEXTURE_2D_ARRAY, 0, 0, 0, l, TEX_SIZE, TEX_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, flat,
       );
     }
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
     gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
     this.loadMaterials();
@@ -1033,8 +958,9 @@ export class TerrainRenderer {
           gl.TEXTURE_2D_ARRAY, 0, 0, 0, l, TEX_SIZE, TEX_SIZE, 1, gl.RGBA, gl.UNSIGNED_BYTE, cv,
         );
       }
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
     };
-    img.src = `${import.meta.env.BASE_URL}materials.jpg`;
+    img.src = `${import.meta.env.BASE_URL}ground.webp`;
   }
 
   /**

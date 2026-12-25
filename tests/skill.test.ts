@@ -11,7 +11,7 @@ import { startRound, tickWorld } from '../src/sim/sim';
 import { NAMES, RANK_XP, SKILL, gain, knows, learn, nameOf, rankOf, toLearn, xpOf } from '../src/sim/skill';
 import { deserialize, serialize } from '../src/sim/snapshot';
 import { stateHash } from '../src/sim/hash';
-import { EF, EV, type World } from '../src/sim/world';
+import { EF, EK, EV, type World } from '../src/sim/world';
 
 /** A granite block with a room in it: floor at y 400, the worker standing on it. */
 function room(x0 = 440, x1 = 480, top = 200): { w: World; id: number } {
@@ -115,11 +115,15 @@ describe('skills', () => {
     const id = w.playerEnt[0];
     teach(w, id, SKILL.BACK);
     const coal = w.stock[CHUNK_KIND.COAL];
+    // Crew on their own still bring things in by themselves: out of the way.
+    for (let i = 0; i < w.entCount; i++) if (w.ents.kind[i] === EK.CLONK && i !== id) w.ents.x[i] = Fx.of(80);
     for (let k = 0; k < 3; k++) {
       const c = spawnChunk(w, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]), CHUNK_KIND.COAL);
       w.ents.x[c] = w.ents.x[id];
     }
     tick(w, 12);
+    expect(w.stock[CHUNK_KIND.COAL]).toBe(coal);
+    tick(w, 1, { buttons: BTN.THROW });
     expect(w.stock[CHUNK_KIND.COAL]).toBe(coal + 3);
     expect(loadOf(w, id)).toBe(0);
   });

@@ -92,12 +92,15 @@ describe('the core loop', () => {
     }
   });
 
-  it('picks up a chunk and banks it at the flag', () => {
+  it('picks up a chunk and keeps it at home until told to put it down', () => {
     const { world } = startRound({ seed: 5, playerCount: 1, teamCount: 1, goldToWin: 99 });
     const id = world.playerEnt[0];
     spawnChunk(world, Fx.floor(world.ents.x[id]), Fx.floor(world.ents.y[id]), CHUNK_KIND.GOLD);
     expect(world.gold[0]).toBe(0);
-    run(world, 5);
+    run(world, 30);
+    expect(world.gold[0]).toBe(0);
+    expect(world.ents.carry[id]).toBeGreaterThanOrEqual(0);
+    run(world, 1, input({ buttons: BTN.THROW }));
     expect(world.gold[0]).toBe(1);
     expect(world.ents.carry[id]).toBe(-1);
   });
@@ -107,11 +110,15 @@ describe('the core loop', () => {
     const id = world.playerEnt[0];
     const x = Fx.floor(world.ents.x[id]);
     const y = Fx.floor(world.ents.y[id]);
-    spawnChunk(world, x, y, CHUNK_KIND.GOLD);
-    run(world, 4);
+    const bank = (): void => {
+      spawnChunk(world, x, y, CHUNK_KIND.GOLD);
+      run(world, 4);
+      run(world, 1, [{ ...makeInput(), buttons: BTN.THROW }]);
+      run(world, 2);
+    };
+    bank();
     expect(world.phase).toBe(0);
-    spawnChunk(world, x, y, CHUNK_KIND.GOLD);
-    run(world, 4);
+    bank();
     expect(world.phase).toBe(1);
     expect(world.winner).toBe(0);
   });
