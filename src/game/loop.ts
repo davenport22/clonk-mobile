@@ -20,11 +20,11 @@ import { CMD, crewOf } from '../sim/crew';
 import { Controls } from '../input/controls';
 import type { Relay } from '../net/client';
 import { BOAT_COST } from '../sim/boat';
+import { WHEELED } from '../sim/catapult';
 import { HH } from '../sim/clonk';
 import { Lockstep } from '../net/lockstep';
 import type { Bundle, ServerMsg } from '../net/protocol';
 import {
-  LORRY_COST,
   canAfford,
 } from '../sim/build';
 import { stateHash } from '../sim/hash';
@@ -44,7 +44,7 @@ import {
 } from '../sim/settle';
 import { EF, EK, EV, atHome, type World } from '../sim/world';
 import { Renderer } from '../render/renderer';
-import { SKILL_NAMES, type GameOverlay, type PanelState } from '../ui/gameui';
+import { SKILL_NAMES, type GameOverlay, type PanelState, type WorkerState } from '../ui/gameui';
 import { ICONS } from '../ui/icons';
 import { Guide, firstStepsDone, markFirstSteps, type Look } from './guide';
 import { predictLocal, type Predicted } from './predict';
@@ -97,6 +97,9 @@ function surfaceFrom(w: World): Int32Array {
   }
   return out;
 }
+
+/** What comes finished rather than as a site to supply. */
+const ready = (k: number) => (k === EK.BOAT ? BOAT_COST : WHEELED[k]);
 
 function denyReason(code: number): string {
   if (code === 0) return 'Not enough material. Chop wood, mine coal';
@@ -523,6 +526,7 @@ export class Game {
         predictX: this.predicted.x,
         predictY: this.predicted.y,
         loam: local.sel === TOOL.LOAM,
+        arc: localEnt >= 0 && this.world.phase === 0 && (this.world.ents.carry[localEnt] >= 0 || local.sel === TOOL.DYNAMITE || local.sel === TOOL.KEG) ? [local.dx, local.dy] : null,
         usePredicted: this.predicted.valid,
         alpha: this.lockstep.alpha,
         aimX: this.aimWorldX,
@@ -633,6 +637,8 @@ export class Game {
       } else if (type === EV.FUSE) {
         this.sfx.fuse();
         this.overlay.hint('Fuse lit. Get clear.', 1600);
+      } else if (type === EV.FLING) {
+        this.sfx.fling();
       } else if (type === EV.HIT) {
         this.sfx.clang();
       } else if (type === EV.LOAD || type === EV.UNLOAD) {
@@ -715,22 +721,29 @@ export class Game {
       charge: w.charge[team],
       room: countOf(w, team, EK.BATTERY) * BATTERY_CHARGE,
       wind: wind(w),
-      buildings: [...BUILDINGS.filter((k) => k !== EK.MAST || w.mode === MODE.SETTLE), EK.LORRY, EK.BOAT].map((k) => ({
+      buildings: [...BUILDINGS.filter((k) => k !== EK.MAST || w.mode === MODE.SETTLE), EK.LORRY, EK.CATAPULT, EK.BOAT].map((k) => ({
         kind: k,
         name: BUILDING_NAMES[k],
-        cost: words(k === EK.LORRY ? LORRY_COST : k === EK.BOAT ? BOAT_COST : costOf(k)),
-        ok: k === EK.LORRY || k === EK.BOAT ? canAfford(w, team, k === EK.BOAT ? BOAT_COST : LORRY_COST) : hammer && !busy,
+        cost: words(ready(k) ?? costOf(k)),
+        ok: ready(k) ? canAfford(w, team, ready(k)!) : hammer && !busy,
       })),
       buildNote: !hammer ? 'You need a hammer in your pack.' : busy ? 'Finish the site you have first.' : 'It goes where you stand. Then carry the material there.',
-      worker: this.workerState(me),
+      crew: this.crewStates(me),
     };
   }
 
-  private workerState(id: number): PanelState['worker'] {
+  private crewStates(me: number): WorkerState[] {
+    const crew: number[] = [];
+    crewOf(this.world, this.opts.you, crew);
+    return crew.map((id) => this.workerState(id, id === me));
+  }
+
+  private workerState(id: number, steered: boolean): WorkerState {
     const w = this.world;
-    if (id < 0) return null;
     const rank = rankOf(w, id);
     return {
+      id,
+      steered,
       name: nameOf(w, id),
       rank: RANK_NAMES[rank],
       team: w.ents.team[id],
@@ -772,6 +785,9 @@ export class Game {
           steered: c === w.playerEnt[this.opts.you],
           hp: (w.ents.hp[c] * 100) / CLONK_HP,
           order: w.ents.order[c],
+          name: nameOf(w, c),
+          rank: rankOf(w, c),
+          ripe: toLearn(w, c) > 0,
         })),
         w.coins[team] >= HIRE_COST && crew.length < CREW_MAX,
       );

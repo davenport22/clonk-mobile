@@ -1,6 +1,7 @@
 import * as Fx from '../fx/fx';
 import { moveClonk } from '../sim/clonk';
 import type { InputFrame } from '../sim/input';
+import { MAX_ENTITIES } from '../data/config';
 import { EK, type World } from '../sim/world';
 
 /**
@@ -23,10 +24,12 @@ export interface Predicted {
   valid: boolean;
 }
 
+/** Leaning on a lorry shoves it, and the replay must leave the world alone. */
+const speeds = new Int32Array(MAX_ENTITIES);
+
 const saved = {
   x: 0,
   y: 0,
-  vx: 0,
   vy: 0,
   flags: 0,
   facing: 0,
@@ -48,13 +51,13 @@ export function predictLocal(
   const p = e.player[id];
   saved.x = e.x[id];
   saved.y = e.y[id];
-  saved.vx = e.vx[id];
   saved.vy = e.vy[id];
   saved.flags = e.flags[id];
   saved.facing = e.facing[id];
   saved.prevBtn = p >= 0 ? w.prevBtn[p] : 0;
   saved.prevDy = p >= 0 ? w.prevDy[p] : 0;
 
+  speeds.set(e.vx);
   const wasSilent = w.silent;
   w.silent = true;
   const n = ticks < 0 ? 0 : ticks > 8 ? 8 : ticks;
@@ -72,7 +75,7 @@ export function predictLocal(
 
   e.x[id] = saved.x;
   e.y[id] = saved.y;
-  e.vx[id] = saved.vx;
+  e.vx.set(speeds);
   e.vy[id] = saved.vy;
   e.flags[id] = saved.flags;
   e.facing[id] = saved.facing;

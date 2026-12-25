@@ -235,6 +235,12 @@ export class Sfx {
   }
 
   /** Shovel on bone. Short, dry, unmistakable. */
+  /** The arm of a catapult hits its bar. */
+  fling(): void {
+    this.thud(0.16, 700, 0.7);
+    this.tone(150, 0.2, 'triangle', 0.25, 0.5);
+  }
+
   clang(): void {
     this.thud(0.07, 1800, 0.45);
     this.tone(320, 0.08, 'square', 0.16, 0.5);

@@ -602,6 +602,49 @@ function lift(g: CanvasRenderingContext2D): void {
   g.fillRect(0.4, 6.6, 14.5, 0.9);
 }
 
+function catapult(g: CanvasRenderingContext2D, loose: number): void {
+  const wood: Array<[number, string]> = [[0, '#c9935a'], [1, '#7c4f2a']];
+  const beam = (x0: number, y0: number, x1: number, y1: number, w: number): void => {
+    g.lineCap = 'round';
+    g.strokeStyle = '#3a2415';
+    g.lineWidth = w + 0.7;
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.lineTo(x1, y1);
+    g.stroke();
+    g.strokeStyle = lin(g, 0, Math.min(y0, y1) - 1, 0, Math.max(y0, y1) + 1, wood);
+    g.lineWidth = w;
+    g.stroke();
+  };
+  // The arm: down at the back while wound, up against the bar once loose.
+  const [tx, ty] = loose ? [12.4, 2.4] : [2.6, 8.6];
+  beam(11.5, 13.2, tx, ty, 1.5);
+  g.fillStyle = lin(g, 0, ty - 2, 0, ty + 2, [[0, '#8d949e'], [1, '#454a53']]);
+  g.beginPath();
+  g.ellipse(tx, ty, 2.5, 1.7, loose ? 1.3 : -0.5, 0, Math.PI * 2);
+  g.fill();
+  // Uprights with the bar that stops the arm.
+  beam(8.6, 14, 13.6, 5.2, 1.3);
+  beam(17.6, 14, 13.6, 5.2, 1.3);
+  g.fillStyle = '#d9c08a';
+  g.fillRect(12.3, 5.2, 2.6, 1.5);
+  // Bed and wheels.
+  beam(2.4, 14.4, 20.4, 14.4, 2.2);
+  for (const wx of [5.2, 17.4]) {
+    g.fillStyle = lin(g, 0, 13, 0, 19, [[0, '#a8743f'], [1, '#5b371b']]);
+    g.beginPath();
+    g.arc(wx, 16.2, 2.7, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = '#3a2415';
+    g.lineWidth = 0.7;
+    g.stroke();
+    g.fillStyle = '#c3c9d1';
+    g.beginPath();
+    g.arc(wx, 16.2, 0.8, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
 function boat(g: CanvasRenderingContext2D): void {
   // Mast and a patched sail, filled from behind.
   g.fillStyle = lin(g, 9.4, 0, 10.6, 0, [[0, '#b98a55'], [1, '#6c4a2a']]);
@@ -876,6 +919,7 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'scaffold10', w: 16, h: 34, draw: (g) => scaffold(g, 16, 34) });
   specs.push({ name: 'scaffold5', w: 14, h: 20, draw: (g) => scaffold(g, 14, 20) });
   specs.push({ name: 'lift', w: 15.33, h: 8.67, draw: lift });
+  for (let l = 0; l < 2; l++) specs.push({ name: `catapult${l}`, w: 23, h: 19.2, draw: (g) => catapult(g, l) });
   specs.push({ name: 'boat', w: 24, h: 19, draw: (g) => boat(g) });
   for (let l = 0; l < 2; l++) specs.push({ name: `lorry${l}`, w: 18, h: 14.67, draw: (g) => lorry(g, l) });
   specs.push({ name: 'rail', w: 1.33, h: 32, draw: (g) => rail(g, 32), outline: false });

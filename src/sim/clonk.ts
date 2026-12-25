@@ -34,6 +34,7 @@ import {
 } from './build';
 import { strike } from './animal';
 import { boatUnder, deckOf, sail } from './boat';
+import { catapultAt, fling, wound } from './catapult';
 import { clearBore, glide, planBore, type Bore } from './bore';
 import { hurt } from './explode';
 import { aimsLoam, standing, stepLoam } from './loam';
@@ -43,7 +44,7 @@ import { loadOf, roomFor, shoulder, unload } from './load';
 import { SKILL, XP, dug, gain, knows, newcomer } from './skill';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree, treeInFront } from './tree';
-import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type World } from './world';
+import { EF, EK, EV, addStock, atHome, byHand, despawn, pushEvent, spawn, teamStock, type World } from './world';
 
 export const HW = CLONK_W >> 1;
 export const HH = CLONK_H >> 1;
@@ -142,10 +143,11 @@ function wallNear(w: World, px: number, py: number, facing: number): number {
   return 0;
 }
 
-/** Somebody steered by hand, not a bot and not a worker on its own. */
-function byHand(w: World, id: number): boolean {
-  const p = w.ents.player[id];
-  return p >= 0 && w.playerEnt[p] === id && w.isBot[p] === 0;
+/** Standing at a catapult with something for it: then up sets the arc instead of jumping. */
+export function aimsShot(w: World, id: number, inp: InputFrame): boolean {
+  if (inp.dx !== 0 && stickDir(inp.dx) !== 0) return false;
+  if (w.ents.carry[id] < 0 && inp.sel !== TOOL.DYNAMITE && inp.sel !== TOOL.KEG) return false;
+  return catapultAt(w, id) >= 0;
 }
 
 /** Whether this player has told the worker to fell the tree it stands at. */
@@ -370,9 +372,13 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
 
     // Shoving a lorry: no button, you just lean on it.
     if (sx !== 0 && onGround) {
-      const lorry = lorryAt(w, px, py, HW, HH);
+      let lorry = lorryAt(w, px, py, HW, HH);
+      if (lorry < 0 && human) lorry = catapultAt(w, id);
       if (lorry >= 0 && (Fx.floor(e.x[lorry]) - px) * sx > 0) {
         push(w, lorry, sx);
+        // By hand it is kept moving just ahead, or one would soon walk through it.
+        const lead = Fx.mul(WALK, Fx.ratio(90, 100));
+        if (human && Fx.abs(e.vx[lorry]) < lead) e.vx[lorry] = sx * lead;
         e.vx[id] = sx * Fx.mul(WALK, Fx.ratio(62, 100));
       }
     }
@@ -394,7 +400,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     }
 
     const jumpEdge =
-      (sy < 0 && !follows && prevDy > -STICK_DEAD) ||
+      (sy < 0 && !follows && !(human && aimsShot(w, id, inp)) && prevDy > -STICK_DEAD) ||
       ((inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0);
     if (grounded(w, id, HW, HH) && jumpEdge) {
       e.vy[id] = JUMP;
@@ -492,8 +498,8 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       if (inp.sel === TOOL.FOUNDRY) placeSite(w, id, EK.FOUNDRY);
       else if (inp.sel === TOOL.TURBINE) placeSite(w, id, EK.TURBINE);
       else if (inp.sel === TOOL.ELEVATOR) placeSite(w, id, EK.ELEVATOR);
-      else if (inp.sel === TOOL.DYNAMITE) setCharge(w, id, GEAR.STICK, FUSE_TICKS);
-      else if (inp.sel === TOOL.KEG) setCharge(w, id, GEAR.KEG, FUSE_TICKS);
+      else if (inp.sel === TOOL.DYNAMITE) setCharge(w, id, GEAR.STICK, FUSE_TICKS, sx, sy);
+      else if (inp.sel === TOOL.KEG) setCharge(w, id, GEAR.KEG, FUSE_TICKS, sx, sy);
       else if (inp.sel === TOOL.PROP) setProp(w, id);
       else if (inp.sel === TOOL.RAIL) layRails(w, id);
       else if (inp.sel === TOOL.LORRY) placeLorry(w, id);
@@ -829,12 +835,15 @@ function throwCarried(w: World, id: number, sx: number, sy: number): void {
   const e = w.ents;
   const item = e.carry[id];
   if (item < 0) return;
+  const engine = byHand(w, id) ? catapultAt(w, id) : -1;
+  if (engine >= 0 && !wound(w, engine)) return;
   unload(w, id, item);
   setFlag(w, item, EF.THROWN, true);
   e.aux2[item] = id + 1;
   const dir = sx !== 0 ? sx : e.facing[id];
   e.vx[item] = dir * Fx.of(3);
   e.vy[item] = sy > 0 ? Fx.of(1) : -Fx.of(2);
+  if (engine >= 0) fling(w, engine, item, dir, sy);
   pushEvent(w, EV.DROP, Fx.floor(e.x[item]), Fx.floor(e.y[item]), e.item[item], e.team[id]);
 }
 

@@ -1,8 +1,9 @@
 import * as Fx from '../fx/fx';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
+import { catapultAt, fling, wound } from './catapult';
 import type { Cost } from './costs';
 import { at, setCell } from './grid';
-import { EF, EK, EV, addStock, atHome, pushEvent, spawn, teamStock, type World } from './world';
+import { EF, EK, EV, addStock, atHome, byHand, pushEvent, spawn, teamStock, type World } from './world';
 
 /**
  * What a worker takes along.
@@ -142,8 +143,11 @@ export function stepBench(w: World, team: number, fast: boolean): void {
 // --- using it ------------------------------------------------------------------
 
 /** Lights a charge out of the pack and lets it drop in front of the worker. */
-export function setCharge(w: World, id: number, g: number, fuse: number): boolean {
+export function setCharge(w: World, id: number, g: number, fuse: number, sx = 0, sy = 0): boolean {
   if (!hasGear(w, id, g)) return deny(w, id, 0);
+  const engine = byHand(w, id) ? catapultAt(w, id) : -1;
+  // Still winding up: better no charge than one at your feet.
+  if (engine >= 0 && !wound(w, engine)) return false;
   const d = spawn(w, EK.DYNAMITE);
   if (d < 0) return false;
   useGear(w, id, g);
@@ -171,6 +175,7 @@ export function setCharge(w: World, id: number, g: number, fuse: number): boolea
       }
     }
   }
+  if (engine >= 0) fling(w, engine, d, sx !== 0 ? sx : e.facing[id], sy);
   pushEvent(w, EV.FUSE, Fx.floor(e.x[d]), Fx.floor(e.y[d]), e.aux[d], e.team[id]);
   return true;
 }

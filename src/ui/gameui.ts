@@ -28,7 +28,7 @@ const toolIcon = (i: number): string => {
 
 const BUILDING_ICON: Record<number, string> = {
   [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
-  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1', [EK.BOAT]: 'boat',
+  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1', [EK.BOAT]: 'boat', [EK.CATAPULT]: 'catapult0',
 };
 
 type Help = 'keys' | 'mouse' | 'touch';
@@ -43,6 +43,7 @@ const CREW_KEYS: Array<[string, string]> = [
   ['Crew: call, work, stop', K('C', 'G', 'V')],
   ['Hire, next worker', K('H', 'X')],
   ['Rank and skills', K('K')],
+  ['Catapult', `beside it: ${K('Q')} or a charge; up steep, down flat`],
   ['Boat', 'arrows sail it, up jumps off, down gets out'],
   ['Zoom, overview', K('+', '−', 'Tab')],
   ['Send crew to a spot', K('T')],
@@ -72,6 +73,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
     ['Walk', 'left thumb, anywhere on the left'],
     ['Jump, climb', 'push the thumb up'],
     ['Hang from a ceiling', 'once learned: push up under it, down lets go'],
+    ['Catapult', 'beside it: throw, or set a charge; thumb up steep, down flat'],
     ['Boat', 'thumb sails it, up jumps off, down gets out'],
     ['Rank and skills', 'tap the portrait'],
     ['Dig', 'hold Dig, lean where to go'],
@@ -101,7 +103,20 @@ export interface PanelState {
   wind: number;
   buildings: Array<{ kind: number; name: string; cost: string; ok: boolean }>;
   buildNote: string;
-  worker: { name: string; rank: string; team: number; xp: number; from: number; next: number; points: number; known: boolean[] } | null;
+  crew: WorkerState[];
+}
+
+export interface WorkerState {
+  id: number;
+  steered: boolean;
+  name: string;
+  rank: string;
+  team: number;
+  xp: number;
+  from: number;
+  next: number;
+  points: number;
+  known: boolean[];
 }
 
 /** By number, as skill.ts has them. */
@@ -163,6 +178,8 @@ export class GameOverlay {
   onWork: () => void = () => {};
   /** Something was pressed in the base or build panel: what, which, how many. */
   onPanel: (act: string, k: number, n: number) => void = () => {};
+  /** Whose skills the window shows; -1 for whoever is steered. */
+  private who = -1;
   private panel: 'base' | 'build' | 'skills' = 'base';
   private tab = 0;
   private packEl: HTMLElement;
@@ -406,17 +423,17 @@ export class GameOverlay {
    * health strip and a glyph for its standing order. Rebuilt only when what
    * it shows changes.
    */
-  setCrew(team: number, members: Array<{ steered: boolean; hp: number; order: number }>, canHire: boolean): void {
+  setCrew(team: number, members: Array<{ steered: boolean; hp: number; order: number; name: string; rank: number; ripe: boolean }>, canHire: boolean): void {
     const glyph = ['', ICONS.go, ICONS.shovel, ICONS.base, ICONS.rest, ICONS.work, ICONS.shovel];
     let sig = team + (canHire ? '1' : '0');
-    for (const m of members) sig += `${m.steered ? 'S' : '-'}${Math.round(m.hp / 10)}${m.order}`;
+    for (const m of members) sig += `${m.steered ? 'S' : '-'}${Math.round(m.hp / 10)}${m.order}r${m.rank}${m.ripe ? 'R' : ''}`;
     if (sig === this.crewSig) return;
     this.crewSig = sig;
     let html = '';
     members.forEach((m, k) => {
       html +=
-        `<div class="crewchip${m.steered ? ' on' : ''}" data-k="${k}" style="--team:${TEAM_COLORS[team]}">` +
-        `${sprite(`worker${team}_0`)}<span class="o">${m.steered ? '' : glyph[m.order] ?? ''}</span>` +
+        `<div class="crewchip${m.steered ? ' on' : ''}" data-k="${k}" role="button" title="${m.name}" aria-label="${m.name}, rank ${m.rank}${m.ripe ? ', skill to choose' : ''}" style="--team:${TEAM_COLORS[team]}">` +
+        `${sprite(`worker${team}_0`)}<span class="o">${m.steered ? '' : glyph[m.order] ?? ''}</span><b class="rank${m.ripe ? ' ripe' : ''}">${m.rank}</b>` +
         `<i style="width:${Math.max(0, Math.min(100, m.hp))}%"></i></div>`;
     });
     this.crewSlots.innerHTML = html;
@@ -428,6 +445,7 @@ export class GameOverlay {
   togglePanel(which: 'base' | 'build' | 'skills'): void {
     const open = this.panelOpen && this.panel === which;
     this.panel = which;
+    this.who = -1;
     this.market.classList.toggle('show', !open);
     this.root.querySelector('#buildBtn')!.classList.toggle('on', !open && which === 'build');
     this.root.querySelector('#trade')!.classList.toggle('on', !open && which === 'base');
@@ -480,7 +498,7 @@ export class GameOverlay {
   private paintCur(): HTMLElement | null {
     const all = this.choices();
     // Open on the first thing to choose, not on Close.
-    let at = this.cur === '' ? all.findIndex((b) => b.dataset.act === 'mark' || b.dataset.act === 'learn' || b.classList.contains('on')) : all.findIndex((b) => GameOverlay.ident(b) === this.cur);
+    let at = this.cur === '' ? all.findIndex((b) => b.dataset.act === 'mark' || b.dataset.act === 'learn' || (b.dataset.act !== 'who' && b.classList.contains('on'))) : all.findIndex((b) => GameOverlay.ident(b) === this.cur);
     if (at < 0) at = Math.min(this.curAt, all.length - 1);
     all.forEach((b, i) => b.classList.toggle('cur', i === at));
     if (at < 0) return null;
@@ -541,6 +559,10 @@ export class GameOverlay {
       this.market.scrollTop = 0;
       // Turn the page now rather than at the next refresh of the numbers.
       if (this.lastPanel) this.setPanel(this.lastPanel);
+    } else if (act === 'who') {
+      this.who = k;
+      this.marketSig = '';
+      if (this.lastPanel) this.setPanel(this.lastPanel);
     } else {
       this.onPanel(act, k, n);
       if (act === 'mark') this.togglePanel('build');
@@ -587,18 +609,25 @@ export class GameOverlay {
       return;
     }
     if (this.panel === 'skills') {
-      const m = p.worker;
+      const m = p.crew.find((c) => c.id === this.who) ?? p.crew.find((c) => c.steered) ?? null;
+      const who =
+        p.crew.length > 1
+          ? `<div class="who">${p.crew
+              .map((c) => `<div class="mb tab${c === m ? ' on' : ''}" data-act="who" data-k="${c.id}" role="button">${c.name}${c.points > 0 ? `<i aria-label="skill to choose">${c.points}</i>` : ''}</div>`)
+              .join('')}</div>`
+          : '';
       const top = m !== null && m.next === 0;
       const part = !m ? 0 : top ? 100 : Math.floor(((m.xp - m.from) * 100) / (m.next - m.from));
       this.market.innerHTML =
         `<div class="mh"><b>${m ? `${m.name}, ${m.rank}` : 'Nobody here'}</b><span></span>${close}</div>` +
+        who +
         (m
           ? `<div class="xp" role="img" aria-label="${top ? 'Highest rank' : `${m.xp} of ${m.next} experience`}"><i style="width:${part}%"></i></div>` +
             `<div class="note">${m.points > 0 ? `<b>Pick ${m.points === 1 ? 'a skill' : `${m.points} skills`}.</b> ` : ''}${top ? 'There is no higher rank.' : `${m.next - m.xp} more experience to the next rank and skill. Dig, fell, build and bring goods home.`}</div>` +
             SKILLS.map(
               (s, k) =>
                 `<div class="mr b">${s.icon}<span>${s.name}<small>${s.what}</small></span>` +
-                (m.known[k] ? '<b class="known">Learned</b>' : `<div class="mb${m.points > 0 ? '' : ' no'}" data-act="learn" data-k="${k}" role="button">Learn${m.points > 0 ? `<kbd>${k + 1}</kbd>` : ''}</div>`) +
+                (m.known[k] ? '<b class="known">Learned</b>' : `<div class="mb${m.points > 0 ? '' : ' no'}" data-act="learn" data-k="${k}" data-n="${m.id + 1}" role="button">Learn${m.points > 0 ? `<kbd>${k + 1}</kbd>` : ''}</div>`) +
                 '</div>',
             ).join('')
           : '');

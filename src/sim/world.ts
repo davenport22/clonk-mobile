@@ -40,6 +40,8 @@ export const EK = {
   MAST: 17,
   /** Lies on the water (boat.ts). */
   BOAT: 18,
+  /** Flings what is thrown at it (catapult.ts). */
+  CATAPULT: 19,
 } as const;
 
 export const EF = {
@@ -98,6 +100,8 @@ export const EV = {
   /** A worker rose to rank a, and one learned skill a; b is the player. */
   RANK: 30,
   LEARN: 31,
+  /** A catapult has let go. */
+  FLING: 32,
 };
 
 export interface Entities {
@@ -387,4 +391,10 @@ export function lorryLoad(w: World, id: number): number {
 /** Settlement state kept outside the entities, for the snapshot and the hash to walk through alike. */
 export function settlementState(w: World): Array<Int32Array | Uint8Array> {
   return [w.pack, w.gear, w.queue, w.bench, w.charge, w.off, w.meta];
+}
+
+/** Somebody steered by hand, not a bot and not a worker on its own. */
+export function byHand(w: World, id: number): boolean {
+  const p = w.ents.player[id];
+  return p >= 0 && w.playerEnt[p] === id && w.isBot[p] === 0;
 }
