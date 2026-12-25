@@ -104,6 +104,11 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
     const dist = Fx.ilen(ex - cx, ey - cy);
     if (dist > reach || kind === EK.HAZARD || kind === EK.SAPLING) continue;
 
+    if (kind === EK.ANIMAL) {
+      if (dist <= r + 6) despawn(w, i);
+      continue;
+    }
+
     if (kind === EK.ELEVATOR || kind === EK.SITE || SIZE[kind] !== undefined) {
       if (dist <= r) wreck(w, i);
       continue;

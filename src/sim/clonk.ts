@@ -32,6 +32,7 @@ import {
   elevatorAt,
   placeLorry,
 } from './build';
+import { strike } from './animal';
 import { hurt } from './explode';
 import { aimsLoam, standing, stepLoam } from './loam';
 import { lorryAt, push } from './lorry';
@@ -430,6 +431,9 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
     }
   }
 
+  // Rest at the base mends, slowly.
+  if (e.hp[id] < CLONK_HP && w.tick % 30 === 0 && atHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]))) e.hp[id]++;
+
   pickup(w, id);
   supply(w, id);
   deposit(w, id);
@@ -569,6 +573,16 @@ function swing(w: World, id: number, sx: number, sy: number, inp: InputFrame): b
     e.vy[i] -= Fx.of(1);
     pushEvent(w, EV.HIT, Fx.floor(e.x[i]), Fx.floor(e.y[i]), SHOVEL_DAMAGE, team);
     hurt(w, i, SHOVEL_DAMAGE, team);
+    return true;
+  }
+  for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] !== EK.ANIMAL) continue;
+    const ox = Fx.floor(e.x[i]) - cx;
+    const oy = Fx.floor(e.y[i]) - cy;
+    if (Fx.ilen(ox, oy) > SHOVEL_REACH || (dx !== 0 && ox * dx < -2) || (dx === 0 && dy !== 0 && oy * dy < -2)) continue;
+    if (!strike(w, id, i)) continue;
+    e.timer[id] = SHOVEL_COOLDOWN;
+    setFlag(w, id, EF.DIGGING, true);
     return true;
   }
   return false;

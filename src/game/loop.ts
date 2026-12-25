@@ -585,6 +585,9 @@ export class Game {
             ((ev[i + 2] - cam.y) / cam.viewH) * this.canvas.clientHeight,
           );
         }
+      } else if (type === EV.MEAL) {
+        this.sfx.splash();
+        if (ev[i + 4] === this.opts.you) this.overlay.hint('A fresh fish. That does you good.', 2000);
       } else if (type === EV.BUILD) {
         this.sfx.build();
         if (ev[i + 3] === EK.PUMP && ev[i + 4] === this.world.playerTeam[this.opts.you]) {

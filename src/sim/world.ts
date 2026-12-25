@@ -34,6 +34,8 @@ export const EK = {
   BATTERY: 14,
   /** Something about to happen: aux is what, timer how long until. */
   HAZARD: 15,
+  /** Hare, fish or beetle: aux says which (animal.ts). */
+  ANIMAL: 16,
 } as const;
 
 export const EF = {
@@ -87,6 +89,8 @@ export const EV = {
   WARN: 26,
   CAVE: 27,
   BOLT: 28,
+  /** Somebody ate: how much it mended, and which player. */
+  MEAL: 29,
 };
 
 export interface Entities {

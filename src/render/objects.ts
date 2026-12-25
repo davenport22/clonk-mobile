@@ -317,6 +317,127 @@ function keg(g: CanvasRenderingContext2D, lit: number): void {
   }
 }
 
+/** A hare, sitting up or stretched out in a leap. Faces right. */
+function hare(g: CanvasRenderingContext2D, leap: number): void {
+  const fur = lin(g, 0, 1, 0, 8, [[0, '#c9a071'], [0.7, '#a87b4d'], [1, '#e9d9c0']]);
+  const ear = (x: number, y: number, a: number): void => {
+    g.save();
+    g.translate(x, y);
+    g.rotate(a);
+    g.fillStyle = '#a87b4d';
+    g.beginPath();
+    g.ellipse(0, -1.7, 0.62, 1.9, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#eab7a0';
+    g.beginPath();
+    g.ellipse(0.1, -1.6, 0.26, 1.3, 0, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  };
+  const oval = (x: number, y: number, rx: number, ry: number, a: number, c: string | CanvasGradient): void => {
+    g.fillStyle = c;
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, a, 0, Math.PI * 2);
+    g.fill();
+  };
+  if (leap === 1) {
+    oval(1.5, 5.6, 1.6, 0.6, -0.5, '#8d6338');
+    oval(8, 6.2, 1.5, 0.5, 0.5, '#8d6338');
+    oval(4.6, 4.8, 3.2, 1.7, -0.12, fur);
+    oval(1.4, 4.2, 0.85, 0.85, 0, '#fff8ec');
+    ear(7.4, 3.2, -1.15);
+    ear(7.9, 3.1, -0.85);
+    oval(8.3, 4, 1.55, 1.3, 0.1, fur);
+    oval(8.8, 3.7, 0.32, 0.36, 0, '#2a1a12');
+  } else {
+    oval(3.6, 7.3, 1.9, 0.6, 0, '#8d6338');
+    oval(4, 5.7, 2.4, 2.1, -0.3, fur);
+    oval(1.7, 6.2, 0.9, 0.9, 0, '#fff8ec');
+    ear(6, 2.7, -0.2);
+    ear(6.8, 2.7, 0.14);
+    oval(6.5, 3.8, 1.55, 1.35, 0.1, fur);
+    oval(7, 3.5, 0.32, 0.38, 0, '#2a1a12');
+    oval(6, 7.2, 0.5, 0.8, 0, '#a87b4d');
+  }
+}
+
+/** A plump lake fish, its tail to one side or the other. Faces right. */
+function fish(g: CanvasRenderingContext2D, beat: number): void {
+  g.fillStyle = '#d9682c';
+  g.beginPath();
+  g.moveTo(2.8, 3);
+  g.lineTo(0.5, beat === 1 ? 0.8 : 1.6);
+  g.lineTo(1.1, 3);
+  g.lineTo(0.5, beat === 1 ? 4.4 : 5.2);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(3.8, 1.6);
+  g.lineTo(5.2, 0.4);
+  g.lineTo(6.2, 1.6);
+  g.fill();
+  g.fillStyle = lin(g, 0, 1, 0, 5, [[0, '#ffb14a'], [0.55, '#f58a34'], [1, '#ffe6bd']]);
+  g.beginPath();
+  g.ellipse(5.2, 3, 3, 1.8, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#fff';
+  g.beginPath();
+  g.arc(7, 2.6, 0.6, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#1e1a18';
+  g.beginPath();
+  g.arc(7.15, 2.6, 0.32, 0, Math.PI * 2);
+  g.fill();
+}
+
+/** A cave beetle with a lamp of its own. Faces right. */
+function beetle(g: CanvasRenderingContext2D, step: number): void {
+  g.strokeStyle = '#2c2430';
+  g.lineWidth = 0.5;
+  for (let k = 0; k < 3; k++) {
+    const x = 2.4 + k * 1.5;
+    const d = ((k + step) & 1) === 0 ? 0.6 : -0.4;
+    g.beginPath();
+    g.moveTo(x, 3.8);
+    g.lineTo(x + d, 5.4);
+    g.stroke();
+  }
+  g.beginPath();
+  g.moveTo(6.3, 2.8);
+  g.lineTo(7.6, 1.4);
+  g.stroke();
+  g.fillStyle = '#4b3b58';
+  g.beginPath();
+  g.arc(6, 3.4, 1.05, 0, Math.PI * 2);
+  g.fill();
+  const shell = g.createRadialGradient(2.6, 2.7, 0.2, 3.2, 3, 2.8);
+  shell.addColorStop(0, '#f4ffc4');
+  shell.addColorStop(0.4, '#9be36a');
+  shell.addColorStop(1, '#2f7d5a');
+  g.fillStyle = shell;
+  g.beginPath();
+  g.ellipse(3.3, 3.2, 2.6, 1.9, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = 'rgba(24,70,50,0.8)';
+  g.lineWidth = 0.3;
+  g.beginPath();
+  g.moveTo(1, 2.7);
+  g.quadraticCurveTo(3.4, 1.9, 5.6, 2.9);
+  g.stroke();
+}
+
+/** A far-off bird, wings up or down. */
+function bird(g: CanvasRenderingContext2D, up: number): void {
+  g.strokeStyle = '#4c5563';
+  g.lineWidth = 0.75;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(0.8, up === 1 ? 0.8 : 3.2);
+  g.quadraticCurveTo(2.6, up === 1 ? 1 : 1.9, 3.6, 2.4);
+  g.quadraticCurveTo(4.6, up === 1 ? 1 : 1.9, 6.4, up === 1 ? 0.8 : 3.2);
+  g.stroke();
+}
+
 function foundry(g: CanvasRenderingContext2D): void {
   const X = 1;
   const W = 26;
@@ -664,6 +785,12 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   for (let l = 0; l < 2; l++) specs.push({ name: `lorry${l}`, w: 18, h: 14.67, draw: (g) => lorry(g, l) });
   specs.push({ name: 'rail', w: 1.33, h: 32, draw: (g) => rail(g, 32), outline: false });
   for (let l = 0; l < 2; l++) specs.push({ name: `dyn${l}`, w: 7.33, h: 14, draw: (g) => dynamite(g, l) });
+  for (let k = 0; k < 2; k++) {
+    specs.push({ name: `hare${k}`, w: 10.5, h: 8.3, draw: (g) => hare(g, k) });
+    specs.push({ name: `fish${k}`, w: 8.6, h: 6, draw: (g) => fish(g, k) });
+    specs.push({ name: `beetle${k}`, w: 8.2, h: 5.8, draw: (g) => beetle(g, k) });
+    specs.push({ name: `bird${k}`, w: 7.2, h: 4, draw: (g) => bird(g, k), outline: false });
+  }
   specs.push({ name: 'chevron', w: 4, h: 3, draw: chevron });
   specs.push({ name: 'pin', w: 5, h: 8, draw: pin });
   for (let k = 0; k < 7; k++) {
