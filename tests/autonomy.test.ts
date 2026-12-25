@@ -24,10 +24,12 @@ function find(w: World, kind: number): number {
 }
 
 const LONG_HAUL = 2;
+/** One where the lorry stands to the right of the base. */
+const SEED = 3;
 
 describe('a crew told to work', () => {
   it('lays the track home, loads the lorry and brings it in', () => {
-    const w = startRound({ seed: 42, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: LONG_HAUL }).world;
+    const w = startRound({ seed: SEED, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: LONG_HAUL }).world;
     const e = w.ents;
     w.coins[0] = 24;
     for (let i = 0; i < 3; i++) hire(w, 0);
@@ -43,11 +45,12 @@ describe('a crew told to work', () => {
     run(() => trackGap(w, lorry) === -2, 1500);
     expect(trackGap(w, lorry)).toBe(-2);
     // Gold blasted loose along the line.
+    const line = Fx.floor(e.y[lorry]);
     for (let k = 0; k < 14; k++) {
       const c = spawn(w, EK.ITEM);
       e.item[c] = CHUNK_KIND.GOLD;
       e.x[c] = Fx.of(690 - k * 3);
-      e.y[c] = Fx.of(125);
+      e.y[c] = Fx.of(line - 10);
     }
     run(() => seen.has(EV.UNLOAD) && teamStock(w, 0, CHUNK_KIND.GOLD) + w.gold[0] >= 12, 12000);
     expect(seen.has(EV.LOAD)).toBe(true);
@@ -57,7 +60,7 @@ describe('a crew told to work', () => {
   }, 60000);
 
   it('comes home from beneath the line without breaking through it', () => {
-    const w = startRound({ seed: 42, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: LONG_HAUL }).world;
+    const w = startRound({ seed: SEED, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: LONG_HAUL }).world;
     const e = w.ents;
     w.gear[GEAR.RAIL] = 0;
     w.coins[0] = 8;
@@ -66,10 +69,10 @@ describe('a crew told to work', () => {
     let id = -1;
     for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.CLONK && i !== w.playerEnt[0]) id = i;
     expect(id).toBeGreaterThanOrEqual(0);
-    e.x[id] = Fx.of(690);
-    e.y[id] = Fx.of(158);
     const road = new Int16Array(1024);
     roadbed(w, 0, road);
+    e.x[id] = Fx.of(690);
+    e.y[id] = Fx.of(road[690] + 23);
     const whole = (): boolean => {
       for (let x = 545; x < 730; x++) if (SOLID[w.mat[road[x] * 1024 + x]] !== 1) return false;
       return true;
@@ -147,7 +150,7 @@ describe('finding the way', () => {
   });
 
   it('knows the ground a lorry is to roll over', () => {
-    const w = startRound({ seed: 42, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: LONG_HAUL }).world;
+    const w = startRound({ seed: SEED, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: LONG_HAUL }).world;
     const road = new Int16Array(1024);
     expect(roadbed(w, 0, road)).toBe(true);
     for (let x = 560; x <= 730; x++) expect(road[x]).toBeGreaterThan(130);

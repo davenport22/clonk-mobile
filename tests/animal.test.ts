@@ -79,7 +79,8 @@ describe('animals', () => {
     const { w, id, a } = hall(SPECIES.FISH, 507);
     w.ents.hp[id] = 40;
     tick(w, 3, { buttons: BTN.ACTION });
-    expect(w.ents.kind[a]).not.toBe(EK.ANIMAL);
+    // Its place in the list may already have gone to something else.
+    expect(w.ents.kind[a] === EK.ANIMAL && w.ents.aux[a] === SPECIES.FISH && px(w, a) < 520).toBe(false);
     expect(w.ents.hp[id]).toBe(40 + MEAL);
   });
 

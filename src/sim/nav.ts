@@ -343,6 +343,9 @@ function spoils(cx: number, cy: number, dx: number, dy: number): boolean {
 
 function swingAt(w: World, cx: number, cy: number, dx: number, dy: number, out: InputFrame): boolean {
   if (spoils(cx, cy, dx, dy)) return false;
+  // Nor for a crumb lying on the line: the shovel would take the line with it.
+  const bit = roads ? crumb(w, cx, cy, dx, dy) : -1;
+  if (bit >= 0 && road[bit % GRID_W] > 0 && (bit >> 10) >= road[bit % GRID_W] - 7 && (bit >> 10) < road[bit % GRID_W] + 7) return false;
   if (!bites(w, cx, cy, dx, dy)) return false;
   out.ax = dx * 64;
   out.ay = dy * 64;

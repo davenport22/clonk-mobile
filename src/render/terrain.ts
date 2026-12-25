@@ -1,3 +1,4 @@
+import { Falls } from './falls';
 import { CHUNK, CHUNKS_X, CHUNK_COUNT, GRID_H, GRID_W, SEA_LEVEL } from '../data/config';
 import { MAT, MAT_COUNT, PALETTE } from '../data/materials';
 import type { World } from '../sim/world';
@@ -75,6 +76,8 @@ uniform sampler2DArray uTex;
 uniform sampler2D uBack;
 /** How far into the open a cell of natural air lies: 1 under the sky, 0 deep in a cave. */
 uniform sampler2D uOpen;
+/** Where water is on its way down, softened (falls.ts). */
+uniform sampler2D uFalls;
 /** World pixels per texture repeat, as one over. */
 uniform float uTexScale;
 uniform vec4 uLights[${MAX_LIGHTS}];
@@ -674,45 +677,6 @@ vec3 oilColour(ivec2 c, float deep, bool top) {
 }
 
 /**
- * Water on its way down past this point: 0 none, 1 a full stream. The grid
- * holds single cells with gaps between them; the eye wants one ribbon.
- */
-float falling(ivec2 c) {
-  // Mostly there is no water about, and four looks settle it.
-  if (matAt(c - ivec2(0, 1)) != 7u && matAt(c - ivec2(1, 2)) != 7u && matAt(c + ivec2(1, -2)) != 7u && matAt(c - ivec2(0, 3)) != 7u
-      && matAt(c - ivec2(2, 4)) != 7u && matAt(c + ivec2(2, -4)) != 7u && matAt(c - ivec2(0, 5)) != 7u) return 0.0;
-  float off = fract(vWorld.x) - 0.5;
-  float sum = 0.0;
-  float all = 0.0;
-  float rows = 0.0;
-  for (int k = 1; k <= 7; k++) {
-    uint m = matAt(c - ivec2(0, k));
-    if (!isVoid(m) && !isLiquidM(m)) break;
-    rows += 1.0;
-    for (int j = -2; j <= 2; j++) {
-      float w = exp(-(float(j) - off) * (float(j) - off) * 0.42);
-      all += w;
-      if (matAt(c + ivec2(j, -k)) == 7u) sum += w;
-    }
-  }
-  return all <= 0.0 ? 0.0 : sum / all * min(1.0, rows / 3.0);
-}
-
-/** Whether water here is on its way down: air right under it, or on both sides. */
-bool streams(ivec2 c) {
-  for (int k = 1; k <= 6; k++) {
-    uint m = matAt(c + ivec2(0, k));
-    // One empty row is a bubble going up through a pool.
-    if (isVoid(m)) return isVoid(matAt(c + ivec2(0, k + 1)));
-    if (!isLiquidM(m)) break;
-  }
-  int air = 0;
-  for (int j = 1; j <= 4; j++) if (isVoid(matAt(c + ivec2(j, 0)))) { air++; break; }
-  for (int j = 1; j <= 4; j++) if (isVoid(matAt(c - ivec2(j, 0)))) { air++; break; }
-  return air > 0 && matAt(c - ivec2(0, 2)) == 7u;
-}
-
-/**
  * A liquid as it stands before whatever lies behind it: the colour, and in w
  * how much of the back it hides. inside is how far in from the surface the
  * point lies, in cells and finer than a cell.
@@ -875,27 +839,27 @@ void main() {
     // The surface rises and falls by a fraction of a cell.
     float wave = sin(vWorld.x * 0.21 + uTime * 1.7) * 0.22 + sin(vWorld.x * 0.47 - uTime * 2.6) * 0.13;
     vec3 wet = wetness(vWorld + vec2(0.0, wave));
-    float fall = m == 0u && fill < 0.9 && (wet.y < 0.5 || wet.y == 7.0) ? falling(c) : 0.0;
-    bool thread = wetCell ? wet.y == 7.0 && streams(c) : fall > 0.0 && (fall < 0.7 || isVoid(matAt(c + ivec2(0, 1))) || isVoid(matAt(c - ivec2(0, 1))));
+    float fall = m == 0u ? texture(uFalls, vWorld / uGrid).r : 0.0;
+    float body = smoothstep(0.04, 0.42, fall);
     if (wet.y > 0.5) {
       float in_ = smoothstep(0.42, 0.58, wet.x);
-      if (thread && wet.y == 7.0) in_ *= 0.12;
+      if (wet.y == 7.0) in_ *= 1.0 - smoothstep(0.02, 0.12, fall);
       vec4 lq = liquid(uint(wet.y + 0.5), c, wet.x, open);
       if (in_ > 0.0) {
         col = mix(col, lq.rgb, in_ * lq.a);
         lit = wet.y < 13.5 || wet.y > 14.5;
       }
     }
-    if (thread) {
+    if (body > 0.0) {
       // Two sheets of streaks running down at different speeds, white where they
       // meet, frayed at the sides.
       float t = uTime;
       float s1 = vnoise(vec2(vWorld.x * 1.15, vWorld.y * 0.10 - t * 4.2));
       float s2 = vnoise(vec2(vWorld.x * 2.7 + 9.0, vWorld.y * 0.22 - t * 7.5));
-      float body = smoothstep(0.03, 0.34, fall);
       float streak = smoothstep(0.30, 0.78, s1 * 0.6 + s2 * 0.4 + body * 0.12);
       vec3 water = mix(vec3(0.34, 0.58, 0.68), vec3(0.93, 0.97, 0.99), streak) * mix(0.62, 1.0, open);
-      col = mix(col, water, body * (0.34 + 0.56 * streak));
+      // Frayed at the sides, where only the streaks hold together.
+      col = mix(col, water, smoothstep(0.0, 0.55, body - (1.0 - streak) * 0.42) * (0.55 + 0.37 * streak));
     }
     if (wet.z > 0.0) {
       float puff = fbm(vWorld * 0.12 + vec2(uTime * 0.12, uTime * 0.2));
@@ -1046,6 +1010,8 @@ export class TerrainRenderer {
   private texArr: WebGLTexture;
   private backTex: WebGLTexture;
   private openTex: WebGLTexture;
+  private fallsTex: WebGLTexture;
+  private falls = new Falls();
   private bgCaptured = false;
   private scratch = new Uint8Array(CHUNK * CHUNK);
   private stamp = new Int32Array(CHUNK_COUNT).fill(-2);
@@ -1062,6 +1028,7 @@ export class TerrainRenderer {
       'uSurf',
       'uBack',
       'uOpen',
+      'uFalls',
       'uPixels',
       'uPalette',
       'uTime',
@@ -1150,6 +1117,14 @@ export class TerrainRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
+    this.fallsTex = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.fallsTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, GRID_W, GRID_H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
     const pal = new Float32Array(PALETTE_FLOATS);
     for (let i = 0; i < MAT_COUNT; i++) {
       pal[i * 3] = PALETTE[i][0] / 255;
@@ -1164,6 +1139,7 @@ export class TerrainRenderer {
     gl.uniform1i(this.u.uTex, 3);
     gl.uniform1i(this.u.uBack, 4);
     gl.uniform1i(this.u.uOpen, 5);
+    gl.uniform1i(this.u.uFalls, 6);
     gl.uniform1f(this.u.uTexScale, 1 / TEX_REPEAT);
     gl.uniform2f(this.u.uGrid, GRID_W, GRID_H);
     gl.uniform1f(this.u.uSea, SEA_LEVEL);
@@ -1335,6 +1311,18 @@ export class TerrainRenderer {
     }
   }
 
+  /** Follows falling water in the view. Once per frame. */
+  flow(w: World, camX: number, camY: number, viewW: number, viewH: number): void {
+    if (!this.falls.step(w.mat, Math.floor(camX), Math.floor(camY), Math.ceil(camX + viewW), Math.ceil(camY + viewH))) return;
+    const gl = this.gl;
+    const [l, t, r, b] = this.falls.last;
+    gl.bindTexture(gl.TEXTURE_2D, this.fallsTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, GRID_W);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, l, t, r - l, b - t, gl.RED, gl.UNSIGNED_BYTE, this.falls.out, t * GRID_W + l);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  }
+
   draw(
     camX: number,
     camY: number,
@@ -1359,6 +1347,8 @@ export class TerrainRenderer {
     gl.bindTexture(gl.TEXTURE_2D, this.backTex);
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, this.openTex);
+    gl.activeTexture(gl.TEXTURE6);
+    gl.bindTexture(gl.TEXTURE_2D, this.fallsTex);
     gl.uniform1f(this.u.uPixels, gl.drawingBufferWidth);
     gl.uniform2f(this.u.uCam, camX, camY);
     gl.uniform2f(this.u.uView, viewW, viewH);

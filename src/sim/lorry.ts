@@ -87,9 +87,18 @@ export function stepLorry(w: World, id: number): void {
   }
 }
 
-/** Whether a lorry stands on track. */
+/** Which way a lorry's base lies: -1, 1, or 0 when it has none or is there. */
+export function homeward(w: World, lorry: number): number {
+  const team = w.ents.team[lorry];
+  const flag = team < w.teamCount ? w.teamFlag[team] : -1;
+  return flag < 0 ? 0 : Math.sign(Fx.floor(w.ents.x[flag]) - Fx.floor(w.ents.x[lorry]));
+}
+
+/** Whether a lorry stands on track, with one axle at least. */
 export function onRails(w: World, x: number, y: number): boolean {
-  for (let dy = 0; dy <= LORRY_HH + 2; dy++) if (at(w, x, y + dy) === MAT.RAIL) return true;
+  for (let dx = -LORRY_HW; dx <= LORRY_HW; dx += LORRY_HW) {
+    for (let dy = 0; dy <= LORRY_HH + 2; dy++) if (at(w, x + dx, y + dy) === MAT.RAIL) return true;
+  }
   return false;
 }
 
@@ -126,7 +135,8 @@ export function trackGap(w: World, lorry: number): number {
     }
     if (drop >= 12) return -1;
     if (atHome(w, team, x, y - LORRY_HH) || elevatorAt(w, x, y) >= 0) return bare >= GAP ? gap : -2;
-    if (at(w, x, y) === MAT.RAIL || at(w, x, y - 1) === MAT.RAIL) {
+    // What it already stands on with its other axle is no gap.
+    if (at(w, x, y) === MAT.RAIL || at(w, x, y - 1) === MAT.RAIL || (k < LORRY_HW && onRails(w, x, y - LORRY_HH))) {
       if (bare >= GAP) return gap;
       bare = 0;
     } else {

@@ -876,6 +876,7 @@ export class Renderer {
     const camY = this.camera.y + sy;
 
     this.terrain.sync(w);
+    this.terrain.flow(w, camX, camY, this.camera.viewW, this.camera.viewH);
     this.collectLights(w, focusX, focusY);
     this.post.begin(this.canvas.width, this.canvas.height);
     this.terrain.draw(camX, camY, this.camera.viewW, this.camera.viewH, this.time, this.lights, this.rain);

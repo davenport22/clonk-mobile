@@ -38,7 +38,7 @@ import { catapultAt, fling, wound } from './catapult';
 import { clearBore, glide, planBore, type Bore } from './bore';
 import { hurt } from './explode';
 import { aimsLoam, standing, stepLoam } from './loam';
-import { lorryAt, push } from './lorry';
+import { homeward, lorryAt, push } from './lorry';
 import { GEAR, findFlint, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { loadOf, roomFor, shoulder, unload } from './load';
 import { SKILL, XP, dug, gain, knows, newcomer } from './skill';
@@ -374,6 +374,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (sx !== 0 && onGround) {
       let lorry = lorryAt(w, px, py, HW, HH);
       if (lorry < 0 && human) lorry = catapultAt(w, id);
+      // Whoever only passes by does not shove it further from home.
+      if (lorry >= 0 && !human && homeward(w, lorry) === -sx) lorry = -1;
       if (lorry >= 0 && (Fx.floor(e.x[lorry]) - px) * sx > 0) {
         push(w, lorry, sx);
         // By hand it is kept moving just ahead, or one would soon walk through it.
