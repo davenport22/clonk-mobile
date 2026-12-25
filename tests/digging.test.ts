@@ -68,3 +68,30 @@ describe('holding one dig key', () => {
     expect(w.ents.hp[tree]).toBeLessThan(100);
   });
 });
+
+describe('dig key and arrows together', () => {
+  /** What the keyboard sends sideways: the legs go along with the shovel. */
+  const both = (w: World, id: number, d: number, ticks: number): number => {
+    const x = Fx.floor(w.ents.x[id]);
+    for (let t = 0; t < ticks; t++) tickWorld(w, [{ ...makeInput(), dx: d, ax: d, buttons: BTN.ACTION }]);
+    return Fx.floor(w.ents.x[id]) - x;
+  };
+
+  it('digs sideways, and walks on over open ground', () => {
+    const { w, id } = buried();
+    expect(both(w, id, 64, 150)).toBeGreaterThan(50);
+    const open = buried();
+    for (let y = 300; y < 312; y++) for (let x = 455; x < 600; x++) setCell(open.w, x, y, MAT.SKY);
+    expect(both(open.w, open.id, 64, 60)).toBeGreaterThan(40);
+  });
+
+  it('fells a tree without walking past it', () => {
+    const { w, id } = buried();
+    const tree = spawn(w, EK.TREE);
+    w.ents.x[tree] = Fx.of(464);
+    w.ents.y[tree] = Fx.of(311);
+    w.ents.hp[tree] = 100;
+    expect(both(w, id, 64, 30)).toBeLessThanOrEqual(1);
+    expect(w.ents.hp[tree]).toBeLessThan(100);
+  });
+});

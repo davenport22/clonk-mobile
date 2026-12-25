@@ -39,7 +39,7 @@ import { lorryAt, push } from './lorry';
 import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree, treeInFront } from './tree';
-import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, type World } from './world';
+import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type World } from './world';
 
 export const HW = CLONK_W >> 1;
 export const HH = CLONK_H >> 1;
@@ -79,6 +79,10 @@ const STICK_DEAD = 20;
 /** How far to either side a climbing worker reaches for a wall, in cells. */
 const CLING_REACH = 6;
 const LADDER_SPEED = Fx.ratio(8, 10);
+/** Somebody steered by hand climbs rungs at half the pace of a rock wall, so a dug way out stays the better one. */
+const RUNG_SPEED = Fx.ratio(4, 10);
+/** Rows of ladder one wood makes, a power of two. */
+export const LADDER_ROWS = 16;
 
 /** Ticks an untouched chunk survives on the ground (90 s). */
 const ITEM_LIFETIME = 2700;
@@ -98,14 +102,27 @@ function onLadder(w: World, px: number, py: number): boolean {
  * Puts up ladder where the worker is, from its feet to just over its head.
  * Held down while climbing it grows with the climb, which is how a crew gets
  * out of a cavern too wide to have walls.
+ *
+ * For somebody steered by hand every sixteenth row costs a wood from the base,
+ * and without one the ladder ends there. Workers on their own find their way
+ * home with ladders and are not charged, or they would be stranded.
  */
-function layLadder(w: World, id: number): void {
+function layLadder(w: World, id: number, pays: boolean, edge: boolean): void {
   const e = w.ents;
   // Columns eight apart, so ladders put up at different times line up and get
   // used again instead of standing side by side.
   const cx = (Fx.floor(e.x[id]) & ~7) + 4;
   const cy = Fx.floor(e.y[id]);
-  for (let y = cy - HH - 2; y <= cy + HH; y++) {
+  for (let k = 0; k <= 2 * HH + 2; k++) {
+    // Paid for from the feet up, so what the wood reaches for can be climbed.
+    const y = pays ? cy + HH - k : cy - HH - 2 + k;
+    if (pays && (y & (LADDER_ROWS - 1)) === 0 && at(w, cx, y) === MAT.SKY) {
+      if (teamStock(w, e.team[id], CHUNK_KIND.WOOD) < 1) {
+        if (edge || (w.tick & 63) === 0) pushEvent(w, EV.DENY, cx, cy, 8, e.player[id]);
+        return;
+      }
+      addStock(w, e.team[id], CHUNK_KIND.WOOD, -1);
+    }
     for (let x = cx - 1; x <= cx + 1; x++) if (at(w, x, y) === MAT.SKY) setCell(w, x, y, MAT.LADDER);
   }
 }
@@ -242,6 +259,16 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   // Holding the shovel is enough to drive a tunnel: with the legs left to
   // themselves the worker follows its own digging. Down needs no help.
   let follows = false;
+  // Walking and digging the same way: the shovel leads while there is ground,
+  // a tree is felled standing, and over open ground the legs just walk on.
+  if (steered && w.isBot[p] === 0 && sx !== 0 && sy === 0 && sx === aimX && inp.sel === TOOL.SHOVEL && (inp.buttons & BTN.ACTION) !== 0) {
+    const ay = stickDir(inp.ay);
+    if (treeInFront(w, px, py + HH, sx, inp.ay) >= 0) sx = 0;
+    else if (digsOn(w, id, px, py, sx, ay, inp)) {
+      follows = true;
+      if (ay < 0) sy = ay;
+    }
+  }
   if (sx === 0 && sy === 0 && steered && w.isBot[p] === 0 && inp.sel === TOOL.SHOVEL && (inp.buttons & BTN.ACTION) !== 0) {
     const ay = stickDir(inp.ay);
     const ahead = aimX === 0 && ay === 0 ? e.facing[id] : aimX;
@@ -299,7 +326,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     climbing = true;
     onGround = false;
     e.vx[id] = sx * LADDER_SPEED;
-    e.vy[id] = sy * LADDER_SPEED;
+    e.vy[id] = sy * (human ? RUNG_SPEED : LADDER_SPEED);
   } else if (human && !onGround && !follows && hangs(w, id, px, py, sy, (inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0)) {
     setFlag(w, id, EF.IN_LIFT, false);
     hanging = true;
@@ -382,7 +409,11 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const throwEdge = (inp.buttons & BTN.THROW) !== 0 && (prevBtn & BTN.THROW) === 0;
   if (throwEdge) throwCarried(w, id, sx, sy);
   if ((inp.buttons & BTN.TAKE) !== 0 && !takeSupply(w, id) && !hasGear(w, id, GEAR.STICK)) equip(w, id, GEAR.STICK);
-  if ((inp.buttons & BTN.LADDER) !== 0 && (w.tick & 3) === 0) layLadder(w, id);
+  if ((inp.buttons & BTN.LADDER) !== 0) {
+    const pays = owner >= 0 && w.playerEnt[owner] === id && w.isBot[owner] === 0;
+    const edge = (prevBtn & BTN.LADDER) === 0;
+    if ((pays && edge) || (w.tick & 3) === 0) layLadder(w, id, pays, edge);
+  }
 
   if (e.timer[id] > 0) e.timer[id]--;
 

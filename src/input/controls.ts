@@ -24,8 +24,8 @@ function storedScheme(): Scheme {
  * four entries. That is the design target and it is what ships.
  *
  * On a PC there are two layouts, swapped with M and remembered. The default
- * needs no mouse: arrows are the legs, WASD is the shovel, Space uses the tool
- * in hand. The other is WASD to walk and the mouse to aim. Either way the
+ * needs no mouse: arrows are the legs, and while D is held they steer the
+ * shovel instead. Space uses the tool in hand. The other is WASD to walk and the mouse to aim. Either way the
  * shovel feeds the aim channel of the input frame, which is separate from the
  * stick, so nothing about the touch scheme changes to accommodate it.
  *
@@ -75,7 +75,7 @@ export class Controls {
   /** True while the player is using a mouse and keyboard. */
   desktop = false;
   scheme: Scheme = storedScheme();
-  /** Tool picked in the bar; the frame may carry the shovel instead while WASD digs. */
+  /** Tool picked in the bar; the frame may carry the shovel instead while D digs. */
   private tool = 0;
   /** Cursor position in CSS pixels, for the caller to turn into a world aim. */
   cursorX = 0;
@@ -101,6 +101,8 @@ export class Controls {
   private detach: Array<() => void> = [];
   /** Held by the ladder button or L. */
   ladder = false;
+  /** Which way the worker looks, 1 or -1: where D digs with no arrow held. */
+  facing = 1;
   private seq = 0;
   private pressId = -1;
   private pressX = 0;
@@ -139,7 +141,7 @@ export class Controls {
     }
     this.keys.clear();
     this.ui.setHelp(this.scheme);
-    this.ui.hint(this.scheme === 'keys' ? 'Arrows walk, WASD digs' : 'WASD walks, the mouse digs', 2200);
+    this.ui.hint(this.scheme === 'keys' ? 'Arrows walk, D and arrows dig' : 'WASD walks, the mouse digs', 2200);
   }
 
   private bind(): void {
@@ -492,12 +494,17 @@ export class Controls {
         if (this.keys.has(' ')) buttons |= BTN.JUMP;
       } else {
         if (this.keys.has(' ')) buttons |= BTN.ACTION;
-        const ax = this.axis(['a'], ['d']);
-        const ay = this.axis(['w'], ['s']);
-        if (ax !== 0 || ay !== 0) {
-          // WASD is always the shovel, so nobody lights a fuse by digging.
-          this.frame.ax = ax;
+        const ax = this.frame.dx;
+        const ay = this.frame.dy;
+        const d = this.keys.has('d');
+        if (d || (this.keys.has(' ') && this.tool === TOOL.SHOVEL && (ax !== 0 || ay !== 0))) {
+          // The arrows point the shovel. Straight sideways the legs go along;
+          // any other way the worker follows its own tunnel. D is always the
+          // shovel, so nobody lights a fuse by digging.
+          this.frame.ax = ax === 0 && ay === 0 ? this.facing * 64 : ax;
           this.frame.ay = ay;
+          this.frame.dy = 0;
+          if (ay !== 0) this.frame.dx = 0;
           this.frame.sel = TOOL.SHOVEL;
           buttons |= BTN.ACTION;
         } else if (!this.hasCursor) {
