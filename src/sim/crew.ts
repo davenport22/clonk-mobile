@@ -10,6 +10,7 @@ import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
 import { equip, make, stow } from './gear';
 import { useHose } from './hose';
 import { learn } from './skill';
+import { placeBoat } from './boat';
 import { placeLorry } from './build';
 import { EF, EK, EV, pushEvent, spawn, type World } from './world';
 
@@ -132,6 +133,10 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     if (lead < 0) return;
     if (f.cx === EK.LORRY) {
       placeLorry(w, lead);
+      return;
+    }
+    if (f.cx === EK.BOAT) {
+      placeBoat(w, lead);
       return;
     }
     if (!BUILDINGS.includes(f.cx) || !placeSite(w, lead, f.cx)) return;

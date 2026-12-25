@@ -33,6 +33,7 @@ import {
   placeLorry,
 } from './build';
 import { strike } from './animal';
+import { boatUnder, deckOf, sail } from './boat';
 import { clearBore, glide, planBore, type Bore } from './bore';
 import { hurt } from './explode';
 import { aimsLoam, standing, stepLoam } from './loam';
@@ -306,6 +307,19 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     setFlag(w, id, EF.CLIMBING, false);
     setFlag(w, id, EF.HANGING, false);
     setFlag(w, id, EF.GROUNDED, grounded(w, id, HW, HH));
+    return;
+  }
+
+  const boat = boatUnder(w, id, sx, sy, wet, human);
+  if (boat >= 0 && !boxSolid(w, px, Fx.floor(deckOf(w, boat)), HW, HH)) {
+    e.vx[id] = sail(w, id, boat, sx, human, WALK);
+    e.vy[id] = 0;
+    e.y[id] = deckOf(w, boat);
+    moveX(w, id, HW, HH, 3);
+    const jumps = !wet && ((sy < 0 && prevDy > -STICK_DEAD) || ((inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0));
+    if (jumps) e.vy[id] = JUMP;
+    setFlag(w, id, EF.IN_WATER | EF.IN_LIFT | EF.CLIMBING | EF.HANGING, false);
+    setFlag(w, id, EF.GROUNDED, !jumps);
     return;
   }
 

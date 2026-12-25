@@ -38,6 +38,8 @@ export const EK = {
   ANIMAL: 16,
   /** Carries a power line further (wires.ts). */
   MAST: 17,
+  /** Lies on the water (boat.ts). */
+  BOAT: 18,
 } as const;
 
 export const EF = {

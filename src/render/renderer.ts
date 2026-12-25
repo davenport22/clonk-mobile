@@ -9,6 +9,7 @@ import {
   MODE,
 } from "../data/config";
 import { LIQUID, MAT, PALETTE } from "../data/materials";
+import { boatUnder } from "../sim/boat";
 import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF, WN } from "./worker";
@@ -487,6 +488,11 @@ export class Renderer {
    * distance covered, so feet stay where they were put; the rest runs on time,
    * offset per worker so a crew does not move in step.
    */
+  private sails(w: World, id: number): boolean {
+    const boat = boatUnder(w, id, 0, 0, false, true);
+    return boat >= 0 && w.ents.vx[boat] !== 0;
+  }
+
   private clonkFrame(w: World, id: number, x: number, y: number): number {
     const e = w.ents;
     const flags = e.flags[id];
@@ -518,7 +524,8 @@ export class Renderer {
       if (this.landRoll[id] === 0 && since < 0.24 && Fx.abs(e.vx[id]) < Fx.ONE / 2) return WF.LAND + Math.floor((since / 0.24) * WN.LAND);
       this.landT[id] = -1;
     }
-    if (Fx.abs(e.vx[id]) > 8192) return pick(WF.WALK, WN.WALK, (x * (e.facing[id] < 0 ? -1 : 1)) / 13);
+    // Aboard it is the boat that moves, not the legs.
+    if (Fx.abs(e.vx[id]) > 8192 && !this.sails(w, id)) return pick(WF.WALK, WN.WALK, (x * (e.facing[id] < 0 ? -1 : 1)) / 13);
     return pick(WF.IDLE, WN.IDLE, t * 0.4);
   }
 
@@ -810,6 +817,8 @@ export class Renderer {
         } else if (kind === EK.LORRY) {
           const loaded = lorryLoad(w, i) > 0 ? 1 : 0;
           this.batch.named(`lorry${loaded}`, x, y - 1, e.facing[i] < 0 ? -1 : 1);
+        } else if (kind === EK.BOAT) {
+          this.batch.named('boat', x, y - 7.2 + Math.sin(this.time * 1.7 + i) * 0.25, e.facing[i] < 0 ? -1 : 1);
         } else if (kind === EK.ITEM) {
           // What somebody carries is drawn with them.
           if ((e.flags[i] & EF.CARRIED) !== 0) continue;

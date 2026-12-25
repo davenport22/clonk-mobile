@@ -19,6 +19,7 @@ import { markAllChunks, setCell } from '../sim/grid';
 import { CMD, crewOf } from '../sim/crew';
 import { Controls } from '../input/controls';
 import type { Relay } from '../net/client';
+import { BOAT_COST } from '../sim/boat';
 import { HH } from '../sim/clonk';
 import { Lockstep } from '../net/lockstep';
 import type { Bundle, ServerMsg } from '../net/protocol';
@@ -102,6 +103,7 @@ function denyReason(code: number): string {
   if (code === 1) return 'No room here';
   if (code === 2) return 'Needs solid ground';
   if (code === 7) return 'The hose reaches no further';
+  if (code === 10) return 'A boat needs open water in front of you';
   if (code === 9) return 'Too high for somebody who cannot climb. Dig a slant up, build a ladder, or learn climbing';
   if (code === 8) return 'A ladder takes wood: 1 for every stretch. Chop a tree';
   return 'Shaft is blocked';
@@ -713,11 +715,11 @@ export class Game {
       charge: w.charge[team],
       room: countOf(w, team, EK.BATTERY) * BATTERY_CHARGE,
       wind: wind(w),
-      buildings: [...BUILDINGS.filter((k) => k !== EK.MAST || w.mode === MODE.SETTLE), EK.LORRY].map((k) => ({
+      buildings: [...BUILDINGS.filter((k) => k !== EK.MAST || w.mode === MODE.SETTLE), EK.LORRY, EK.BOAT].map((k) => ({
         kind: k,
         name: BUILDING_NAMES[k],
-        cost: words(k === EK.LORRY ? LORRY_COST : costOf(k)),
-        ok: k === EK.LORRY ? canAfford(w, team, LORRY_COST) : hammer && !busy,
+        cost: words(k === EK.LORRY ? LORRY_COST : k === EK.BOAT ? BOAT_COST : costOf(k)),
+        ok: k === EK.LORRY || k === EK.BOAT ? canAfford(w, team, k === EK.BOAT ? BOAT_COST : LORRY_COST) : hammer && !busy,
       })),
       buildNote: !hammer ? 'You need a hammer in your pack.' : busy ? 'Finish the site you have first.' : 'It goes where you stand. Then carry the material there.',
       worker: this.workerState(me),
