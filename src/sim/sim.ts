@@ -13,7 +13,7 @@ import { CHUNK_KIND, SOLID } from '../data/materials';
 import { botInput, botTrade, botWorkerInput } from './bot';
 import { addWorker, applyCommand } from './crew';
 import { HH, resetClonk, stepClonk, stepItem } from './clonk';
-import { explode, hurt } from './explode';
+import { explode } from './explode';
 import { stepLorry } from './lorry';
 import { YIELD_RADIUS } from './gear';
 import { stepHazard, stepHazards } from './hazard';
@@ -137,7 +137,6 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
       else if (e.kind[i] === EK.TREE) stepTree(w, i);
       else if (e.kind[i] === EK.SAPLING) stepSapling(w, i);
       else if (e.kind[i] === EK.PUMP) stepPump(w, i);
-      else if (e.kind[i] === EK.TOWER) stepTower(w, i);
       else if (e.kind[i] === EK.HAZARD) stepHazard(w, i);
     }
 
@@ -264,38 +263,4 @@ function endRound(w: World, winner: number): void {
 
 export function ticksRemaining(w: World): number {
   return ROUND_TICKS - w.tick > 0 ? ROUND_TICKS - w.tick : 0;
-}
-
-/** Nearest visible rival in range. Sample every cell along the dominant axis. */
-export function stepTower(w: World, i: number): void {
-  const e = w.ents;
-  if (e.timer[i] > 0) { e.timer[i]--; return; }
-  e.timer[i] = 5;
-  const x = Fx.floor(e.x[i]);
-  const y = Fx.floor(e.y[i]) - 7;
-  let best = 111 * 111;
-  let target = -1;
-  for (let id = 0; id < w.entCount; id++) {
-    if (e.kind[id] !== EK.CLONK || e.team[id] === e.team[i]) continue;
-    const dx = Fx.floor(e.x[id]) - x;
-    const dy = Fx.floor(e.y[id]) - y;
-    const distance = dx * dx + dy * dy;
-    if (distance >= best) continue;
-    const steps = Math.max(Math.abs(dx), Math.abs(dy));
-    let clear = true;
-    for (let j = 1; j < steps; j++) {
-      if (SOLID[at(w, x + Fx.idiv(dx * j, steps), y + Fx.idiv(dy * j, steps))]) {
-        clear = false;
-        break;
-      }
-    }
-    if (clear) { best = distance; target = id; }
-  }
-  if (target < 0) return;
-  e.timer[i] = 44;
-  e.aux[i] = Fx.floor(e.x[target]);
-  e.aux2[i] = Fx.floor(e.y[target]);
-  e.facing[i] = e.aux[i] < x ? -1 : 1;
-  hurt(w, target, 25, e.team[i]);
-  pushEvent(w, EV.HIT, e.aux[i], e.aux2[i], 25, e.team[i]);
 }

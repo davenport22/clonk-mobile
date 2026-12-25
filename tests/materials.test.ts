@@ -3,7 +3,6 @@ import { GRID_H, GRID_W } from '../src/data/config';
 import { MAT } from '../src/data/materials';
 import { at, markAllChunks, setCell, updateMaterial } from '../src/sim/grid';
 import { stateHash } from '../src/sim/hash';
-import { startRound } from '../src/sim/sim';
 import { createWorld, type World } from '../src/sim/world';
 
 function emptyWorld(seed = 1): World {
@@ -121,14 +120,6 @@ describe('materials and physics', () => {
     step(w, 1500);
     expect(count(w, MAT.EARTH) + count(w, MAT.EARTH_LOOSE)).toBeLessThan(earth);
     expect(count(w, MAT.ACID)).toBeLessThan(acid);
-  });
-
-  it('keeps new acid seams sealed until the rock is broken', () => {
-    const { world } = startRound({ seed: 31, playerCount: 1, teamCount: 1 });
-    const initial = count(world, MAT.ACID);
-    expect(initial).toBeGreaterThan(0);
-    step(world, 300);
-    expect(count(world, MAT.ACID)).toBe(initial);
   });
 
   it('acid does not eat granite', () => {

@@ -14,19 +14,6 @@ therefore answered provisionally — change it in `index.html`, `vite.config.ts`
 
 ---
 
-## Touch controls and settlement additions
-
-Drag Dig to aim independently while walking. Holding it still keeps the original
-stick-directed digging. Tap Map for the overview. Jump and Throw also have direct
-buttons. With empty hands and a packed Charge selected, Throw (Q) launches it.
-Normal placement and wall charges still use the action button.
-
-Tap Store to unload at the base or a depot. Crew and lorries unload automatically. A guard
-tower fires at visible rivals. Both use the normal hammer and delivery system.
-After completing a foundry, open Base → Workshop for permanent crew upgrades.
-Steel picks double digging power, air tanks double diving time, and armor reduces
-combat damage. Upgrades use stored materials and leave the four pack slots free.
-
 ## Run it
 
 ```bash
@@ -64,13 +51,12 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | Input | Does |
 |---|---|
 | Arrows | Walk, jump, climb up and down, swim |
-| `W` `A` `S` `D` | Aim independently. Hold Space to use the shovel in that direction. |
+| `W` `A` `S` `D` | Hold to dig on that way: the worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked. Two together dig at a slant |
 | Space | Use the tool in hand |
 | `1`-`6` | Pick a tool |
-| `Q` | Store cargo at home or a depot, throw elsewhere. Shift+Q always throws. |
-| Space + `↓` + `←` / `→` | Dig diagonally with the shovel in keyboard mode |
+| `Q` | Throw what you are carrying |
 | `B` / `E` | Build / base. Arrows choose, Enter presses, numbers are shortcuts, `Esc` closes |
-| `R` | Place a fixed ladder on solid ground |
+| `R` | Hold to put up a ladder |
 | `C` `G` `V` | Crew: come here, work, stop |
 | `H` / `X` | Hire / steer the next worker |
 | `+`/`-`, `Tab` | Zoom, overview |
@@ -475,7 +461,7 @@ guesses until a thumb touches them:
 | # | Question | Status |
 |---|---|---|
 | Q1 | Ship name | Provisionally **Undermine**. Yours to confirm. |
-| Q2 | Stick-directed digging, or a separate aim gesture? | Both. Drag Dig or use the stick on touch, aim with the mouse on desktop, via a separate aim channel in the input frame. The touch half is still unvalidated on a real thumb. |
+| Q2 | Stick-directed digging, or a separate aim gesture? | Both. Stick-directed on touch, mouse-aimed on desktop, via a separate aim channel in the input frame. The touch half is still unvalidated on a real thumb. |
 | Q3 | Is 1024 × 512 the right grid? | Implemented at 1024 × 512, in `src/data/config.ts` as a single constant so it is cheap to change. Unvalidated. |
 | Q4 | Teams or free-for-all? | Both. The lobby toggles 2 teams / 4 teams / free-for-all; the simulation is parameterised. Defaults to 2. |
 | Q5 | Is the OpenClonk sprite set legible at phone size? | Not answered — no OpenClonk sprites are used yet (ADR-004). |

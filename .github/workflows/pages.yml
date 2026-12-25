@@ -1,3 +1,4 @@
+# Switched off: the game lives at undermine-game.pages.dev only. Runs by hand.
 # Publishes the game to GitHub Pages.
 #
 # Inert until Pages is enabled for the repository (Settings -> Pages -> Source:
@@ -10,8 +11,6 @@
 name: pages
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

@@ -506,13 +506,3 @@ body:not(.using-mouse) #crew:not(.alone) .crewbtn .i { width: 22px; height: 22px
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
-
-/* Keep both steering thumbs independent of the overview and crew gestures. */
-#controls :is(#mapView, #jump, #throw) { width: 52px; height: 52px; font-size: 13px; }
-#mapView { right: calc(122px + var(--safe-r)); top: calc(100px + var(--safe-t)); }
-#jump { right: calc(25px + var(--safe-r)); bottom: calc(123px + var(--safe-b)); }
-#throw { right: calc(99px + var(--safe-r)); bottom: calc(117px + var(--safe-b)); }
-#controls:has(#radial.on) :is(#throw,#jump,#mapView) { visibility: hidden; }
-#controls .btn:active { transform: scale(.94); }
-
-#controls #throw.store { background: #ffce58; color: #382110; border-color: #653d17; }

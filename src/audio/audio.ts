@@ -100,7 +100,7 @@ export class Sfx {
     const t = this.ctx.currentTime;
     this.wind.gain.setTargetAtTime((0.12 + wind * 0.3) * (1 - depth), t, 0.8);
     this.cave.gain.setTargetAtTime(depth * 0.5, t, 0.8);
-    this.rainy.gain.setTargetAtTime(rain ? 0.32 * (1 - depth * 0.8) : 0, t, 0.8);
+    this.rainy.gain.setTargetAtTime(rain ? 1.6 * (1 - depth * 0.8) : 0, t, 0.8);
     if (!this.enabled || t < this.nextCall) return;
     const first = this.nextCall === 0;
     this.nextCall = t + 4 + Math.random() * 9;

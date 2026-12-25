@@ -280,11 +280,10 @@ export class App {
     const step = (now: number): void => {
       if (!el.isConnected) return;
       requestAnimationFrame(step);
-      // The first frame timestamp can predate menu creation.
-      const t = Math.max(0, now - t0) / 1000;
+      const t = (now - t0) / 1000;
       digger.src = digs[Math.floor(t * 2 * WN.DIG) % WN.DIG];
       // There and back along the meadow, feet matched to the distance.
-      const span = Math.max(1, el.clientWidth * 0.3);
+      const span = el.clientWidth * 0.3;
       const way = (t * 62) % (span * 2);
       const back = way > span;
       const x = back ? span * 2 - way : way;

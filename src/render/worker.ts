@@ -15,14 +15,14 @@
 import type { Rect } from './atlas';
 
 /** Atlas pixels per world pixel for the worker. */
-export const WS = 5;
+export const WS = 6;
 /** Atlas cell for one worker frame, square. */
-export const WCELL = 106;
+export const WCELL = 128;
 
 /** Worker animation: the first frame of each cycle, and how many it has. */
-export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34, CARRY: 40, HOLD: 48, CHOP: 49 };
-export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6, CARRY: 8, CHOP: 8 };
-export const WORKER_FRAMES = 57;
+export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34 };
+export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6 };
+export const WORKER_FRAMES = 40;
 
 /** Half the collision box height, world px: the feet sit this far below centre. */
 const HALF_H = 5.5;
@@ -54,7 +54,7 @@ interface Pose {
   elB: number;
   /** Head tilt, radians. */
   head: number;
-  tool?: 'shovel' | 'axe';
+  tool?: 'shovel';
   /** Shovel angle below horizontal, radians, gripped at the front hand. */
   ta?: number;
   /** Body rotated towards horizontal for swimming, radians. */
@@ -111,22 +111,12 @@ for (let f = 0; f < WN.WALK; f++) {
   const a = Math.sin(t * TAU);
   const knee = (p: number): number => -Math.max(0, Math.cos(p * TAU)) * 62 * D;
   POSES[WF.WALK + f] = {
-    bob: 0.42 - Math.abs(Math.cos(t * TAU)) * 0.78, lean: (9 + 3 * Math.sin(t * TAU * 2)) * D,
+    bob: 0.28 - Math.abs(Math.cos(t * TAU)) * 0.5, lean: 8 * D,
     hipF: a * 36 * D + 4 * D, kneeF: a * 36 * D + knee(t), hipB: -a * 36 * D + 4 * D, kneeB: -a * 36 * D + knee(t + 0.5),
     shF: -a * 38 * D, elF: -a * 38 * D + 38 * D, shB: a * 38 * D, elB: a * 38 * D + 38 * D,
     head: Math.sin(t * TAU * 2) * 2 * D, wind: 0.6 + 0.25 * Math.sin(t * TAU * 2),
   };
 }
-
-// Brace the load above the shoulder. The knees take its weight on contact.
-function loaded(p: Pose): Pose {
-  return { ...p, bob: p.bob + 0.28, lean: 5 * D, head: -6 * D,
-    shF: 106 * D, elF: 173 * D, shB: 139 * D, elB: 166 * D };
-}
-for (let i = 0; i < WN.CARRY; i++) {
-  POSES[WF.CARRY + i] = loaded(POSES[WF.WALK + Math.round(i * WN.WALK / WN.CARRY)]);
-}
-POSES[WF.HOLD] = loaded(POSES[WF.IDLE]);
 
 POSES[WF.JUMP] = { bob: -0.3, lean: 8 * D, hipF: 48 * D, kneeF: -10 * D, hipB: -20 * D, kneeB: -70 * D, shF: 140 * D, elF: 160 * D, shB: -40 * D, elB: -10 * D, head: -8 * D, wind: -0.3 };
 POSES[WF.FALL] = { bob: 0, lean: -4 * D, hipF: 26 * D, kneeF: 4 * D, hipB: -16 * D, kneeB: -34 * D, shF: 112 * D, elF: 134 * D, shB: -104 * D, elB: -128 * D, head: 6 * D, wind: 1.5 };
@@ -135,12 +125,7 @@ POSES[WF.FALL] = { bob: 0, lean: -4 * D, hipF: 26 * D, kneeF: 4 * D, hipB: -16 *
 const raise: Pose = { bob: 0.1, lean: -4 * D, hipF: 20 * D, kneeF: 0, hipB: -20 * D, kneeB: -12 * D, shF: 78 * D, elF: 108 * D, shB: 40 * D, elB: 120 * D, head: -2 * D, tool: 'shovel', ta: 2 * D, wind: 0.3 };
 const drive: Pose = { bob: 0.7, lean: 30 * D, hipF: 44 * D, kneeF: -14 * D, hipB: -14 * D, kneeB: -34 * D, shF: 36 * D, elF: 52 * D, shB: -6 * D, elB: 62 * D, head: 12 * D, tool: 'shovel', ta: 56 * D, wind: 0.8 };
 const lever: Pose = { bob: 0.5, lean: 16 * D, hipF: 36 * D, kneeF: -4 * D, hipB: -16 * D, kneeB: -20 * D, shF: 58 * D, elF: 84 * D, shB: 12 * D, elB: 96 * D, head: 8 * D, tool: 'shovel', ta: 24 * D, wind: 0.5 };
-const backswing: Pose = { ...raise, tool: 'axe', lean: -18 * D, shF: 121 * D, elF: 138 * D, ta: -67 * D };
-const cut: Pose = { ...lever, tool: 'axe', lean: 22 * D, shF: 65 * D, elF: 76 * D, ta: 5 * D };
-cycle(WF.CHOP, WN.CHOP, [[0, backswing], [0.25, cut], [0.375, cut], [0.625, { ...cut, ta: 24 * D }]]);
-const windup = { ...raise, lean: -13 * D, ta: -23 * D, shF: 103 * D, head: -9 * D };
-const impact = { ...drive, lean: 36 * D, bob: 1.1, wind: 1.1 };
-cycle(WF.DIG, WN.DIG, [[0, raise], [0.25, windup], [0.5, impact], [0.625, drive], [0.875, lever]]);
+cycle(WF.DIG, WN.DIG, [[0, raise], [0.38, drive], [0.62, lever]]);
 
 // Climbing: hands reach up in turn, the opposite knee follows.
 const reachF: Pose = { bob: 0, lean: 4 * D, hipF: 58 * D, kneeF: -24 * D, hipB: 8 * D, kneeB: -36 * D, shF: 166 * D, elF: 174 * D, shB: 96 * D, elB: 146 * D, head: -10 * D, wind: 0.05 };
@@ -413,7 +398,7 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
 
   // Front leg and arm, and the shovel held in both hands.
   leg(pose.hipF, pose.kneeF, true);
-  if (pose.tool) {
+  if (pose.tool === 'shovel') {
     // Shaft through both hands, blade beyond the front one.
     const fh = along(along([sh[0] + 0.25, sh[1] + 0.35], pose.shF, UPPER_ARM), pose.elF, FOREARM);
     const ux = Math.cos(pose.ta ?? 0.5);
@@ -429,17 +414,10 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
     bg.addColorStop(1, '#7d8794');
     g.fillStyle = bg;
     g.beginPath();
-    if (pose.tool === 'axe') {
-      g.moveTo(-0.4, -0.85);
-      g.lineTo(0.7, -0.85);
-      g.lineTo(1.35, 1.45);
-      g.quadraticCurveTo(0, 2.15, -1.15, 1.45);
-    } else {
-      g.moveTo(0, -0.8);
-      g.lineTo(1.9, -0.85);
-      g.quadraticCurveTo(2.8, 0, 1.9, 0.85);
-      g.lineTo(0, 0.8);
-    }
+    g.moveTo(0, -0.8);
+    g.lineTo(1.9, -0.85);
+    g.quadraticCurveTo(2.8, 0, 1.9, 0.85);
+    g.lineTo(0, 0.8);
     g.closePath();
     g.fill();
     g.restore();

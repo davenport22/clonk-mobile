@@ -19,11 +19,12 @@ function storedScheme(): Scheme {
 /**
  * Input for both targets, from one place.
  *
- * The left thumb steers. Drag the action pad to aim independently, or hold
- * it still to follow the movement stick. Map has a dedicated button.
+ * PRD 5.2 designs the phone scheme: a floating-origin thumb stick on the left,
+ * one contextual action button on the right, and a press-and-drag radial with
+ * four entries. That is the design target and it is what ships.
  *
  * On a PC there are two layouts, swapped with M and remembered. The default
- * needs no mouse: arrows are the legs, WASD aims, Space uses the tool
+ * needs no mouse: arrows are the legs, WASD is the shovel, Space uses the tool
  * in hand. The other is WASD to walk and the mouse to aim. Either way the
  * shovel feeds the aim channel of the input frame, which is separate from the
  * stick, so nothing about the touch scheme changes to accommodate it.
@@ -74,7 +75,7 @@ export class Controls {
   /** True while the player is using a mouse and keyboard. */
   desktop = false;
   scheme: Scheme = storedScheme();
-  /** Tool picked in the bar; the frame may carry the shovel instead while aiming with WASD. */
+  /** Tool picked in the bar; the frame may carry the shovel instead while WASD digs. */
   private tool = 0;
   /** Cursor position in CSS pixels, for the caller to turn into a world aim. */
   cursorX = 0;
@@ -90,23 +91,14 @@ export class Controls {
   private radialCy = 0;
   private radialSel = 0;
   private actionIds = new Set<number>();
-  private aimId = -1;
-  private originX = 0;
-  private originY = 0;
-  private held = new Map<number, number>();
-  private pending = 0;
+  private activeTouches = 0;
   private tacticalOn = false;
-
+  private lastTwoFinger = 0;
   private keys = new Set<string>();
   private mouseDown = false;
   private detach: Array<() => void> = [];
   /** Held by the ladder button or L. */
-  private ladderHeld = false;
-  set ladder(down: boolean) {
-    this.ladderHeld = down;
-    if (down) this.pending |= BTN.LADDER;
-  }
-  get ladder(): boolean { return this.ladderHeld; }
+  ladder = false;
   private seq = 0;
   private pressId = -1;
   private pressX = 0;
@@ -145,7 +137,7 @@ export class Controls {
     }
     this.keys.clear();
     this.ui.setHelp(this.scheme);
-    this.ui.hint(this.scheme === 'keys' ? 'Arrows move, Space uses the tool' : 'WASD walks, the mouse digs', 2200);
+    this.ui.hint(this.scheme === 'keys' ? 'Arrows walk, WASD digs' : 'WASD walks, the mouse digs', 2200);
   }
 
   private bind(): void {
@@ -191,20 +183,22 @@ export class Controls {
     // the rotate-your-phone prompt - can react to what the player is actually
     // holding rather than to a media query's guess about the device.
     document.body.classList.toggle('using-mouse', desktop);
-    this.releaseAll();
-    this.hasCursor = false;
+    if (desktop) {
+      // Drop any half-finished touch gesture.
+      this.stickId = -1;
+      this.radialId = -1;
+      this.ui.stick.classList.remove('on');
+      this.ui.radial.classList.remove('on');
+      this.frame.dx = 0;
+      this.frame.dy = 0;
+    } else {
+      this.hasCursor = false;
+      this.frame.ax = 0;
+      this.frame.ay = 0;
+    }
   }
 
-  releaseAll(): void {
-    this.pending = 0;
-    this.held.clear();
-    this.stickId = this.radialId = this.aimId = this.pressId = -1;
-    clearTimeout(this.pressTimer);
-    this.ladder = false;
-    this.ui.stick.classList.remove('on');
-    this.ui.radial.classList.remove('on');
-    this.ui.btnB.classList.remove('down');
-    this.setAim(0, 0);
+  private releaseAll(): void {
     this.keys.clear();
     this.actionIds.clear();
     this.mouseDown = false;
@@ -245,24 +239,17 @@ export class Controls {
 
     this.setMode(false);
     ev.preventDefault();
-    const target = (ev.target as HTMLElement).id;
-    if (target === 'mapView') {
-      this.tacticalOn = !this.tacticalOn;
-      this.onTactical(this.tacticalOn);
-      return;
+    this.activeTouches++;
+    if (this.activeTouches >= 2) {
+      const now = performance.now();
+      if (now - this.lastTwoFinger > 400) {
+        this.lastTwoFinger = now;
+        this.tacticalOn = !this.tacticalOn;
+        this.onTactical(this.tacticalOn);
+      }
     }
-    if (target === 'jump' || target === 'throw') {
-      const bit = target === 'jump' ? BTN.JUMP : this.ui.canStore ? BTN.STORE : BTN.THROW;
-      this.pending |= bit;
-      this.held.set(ev.pointerId, bit);
-      return;
-    }
+
     if (this.isAction(ev)) {
-      if (this.aimId !== -1) return;
-      this.aimId = ev.pointerId;
-      this.originX = ev.clientX;
-      this.originY = ev.clientY;
-      this.pending |= BTN.ACTION;
       this.actionIds.add(ev.pointerId);
       this.ui.btnA.classList.add('down');
       return;
@@ -314,13 +301,6 @@ export class Controls {
       return;
     }
 
-    if (ev.pointerId === this.aimId) {
-      const dx = ev.clientX - this.originX;
-      const dy = ev.clientY - this.originY;
-      if (Math.hypot(dx, dy) < 9) this.setAim(0, 0);
-      else this.setAim(dx, dy);
-      return;
-    }
     if (ev.pointerId === this.pressId && Math.hypot(ev.clientX - this.pressX, ev.clientY - this.pressY) > 14) {
       this.pressId = -1;
       clearTimeout(this.pressTimer);
@@ -362,14 +342,7 @@ export class Controls {
       if (ev.button === 0) this.mouseDown = false;
       return;
     }
-    const bit = this.held.get(ev.pointerId);
-    this.held.delete(ev.pointerId);
-    if (ev.type === 'pointercancel' && bit) this.pending &= ~bit;
-    if (this.aimId === ev.pointerId) {
-      this.aimId = -1;
-      if (ev.type === 'pointercancel') this.pending &= ~BTN.ACTION;
-      if (!(this.pending & BTN.ACTION)) this.setAim(0, 0);
-    }
+    this.activeTouches = Math.max(0, this.activeTouches - 1);
     if (ev.pointerId === this.pressId) {
       this.pressId = -1;
       clearTimeout(this.pressTimer);
@@ -389,7 +362,7 @@ export class Controls {
       this.radialId = -1;
       this.ui.radial.classList.remove('on');
       this.ui.btnB.classList.remove('down');
-      if (ev.type !== 'pointercancel') this.selectTool(RADIAL[this.radialSel]);
+      this.selectTool(RADIAL[this.radialSel]);
     }
   }
 
@@ -462,8 +435,6 @@ export class Controls {
         if (this.canOrder()) this.point(true);
         else this.ui.hint('Hire someone first, then you can send them', 2200);
       }
-      if (k === 'q') this.pending |= this.ui.canStore && !ev.shiftKey ? BTN.STORE : BTN.THROW;
-      if (k === 'l' || k === 'r') this.pending |= BTN.LADDER;
       if (k === 'e') this.ui.togglePanel('base');
       if (k === 'b') this.ui.togglePanel('build');
       if (k === '?' || k === 'f1') this.ui.toggleKeys();
@@ -492,8 +463,7 @@ export class Controls {
 
   read(): InputFrame {
     if (this.devOverride) return this.devOverride;
-    let buttons = this.pending;
-    for (const bit of this.held.values()) buttons |= bit;
+    let buttons = 0;
     if (this.actionIds.size > 0 || this.mouseDown) buttons |= BTN.ACTION;
     if (this.radialId !== -1) buttons |= BTN.ALT;
     this.frame.sel = this.tool;
@@ -513,30 +483,26 @@ export class Controls {
         if (this.keys.has(' ')) buttons |= BTN.ACTION;
         const ax = this.axis(['a'], ['d']);
         const ay = this.axis(['w'], ['s']);
-        // A direction never fires a tool. Space uses the selected tool;
-        // WASD + Space is an explicit shovel shortcut even with a charge selected.
-        if (ax || ay) {
+        if (ax !== 0 || ay !== 0) {
+          // WASD is always the shovel, so nobody lights a fuse by digging.
           this.frame.ax = ax;
           this.frame.ay = ay;
-          if (this.keys.has(' ')) this.frame.sel = TOOL.SHOVEL;
-        } else if (this.keys.has(' ') && !this.mouseDown) {
-          this.frame.ax = this.frame.dx;
-          this.frame.ay = this.frame.dy;
+          this.frame.sel = TOOL.SHOVEL;
+          buttons |= BTN.ACTION;
         } else if (!this.hasCursor) {
           this.frame.ax = 0;
           this.frame.ay = 0;
         }
       }
     }
+    if (this.keys.has('q')) buttons |= BTN.THROW;
     if (this.ladder || this.keys.has('r') || this.keys.has('l')) buttons |= BTN.LADDER;
     this.frame.buttons = buttons;
+    if (!this.desktop) {
+      this.frame.ax = 0;
+      this.frame.ay = 0;
+    }
     return this.frame;
-  }
-
-  // Retain a quick tap until at least one local input frame has been sampled.
-  consumed(): void {
-    this.pending = 0;
-    if (!this.desktop && this.aimId === -1) this.setAim(0, 0);
   }
 
   /** Sets the aim channel from a world-space direction. */
