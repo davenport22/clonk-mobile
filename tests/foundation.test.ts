@@ -6,6 +6,7 @@ import { spawnChunk } from '../src/sim/clonk';
 import { CMD, ORDER, crewOf } from '../src/sim/crew';
 import { at, setCell } from '../src/sim/grid';
 import { BTN, makeInput, type InputFrame } from '../src/sim/input';
+import { RANK_XP, SKILL, gain, learn } from '../src/sim/skill';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { EV, atHome, teamStock, type World } from '../src/sim/world';
 import { moveToSite } from './helpers';
@@ -21,10 +22,12 @@ function clear(w: World, x0: number, x1: number, y0: number, y1: number, m: numb
 }
 
 describe('getting about', () => {
-  it('climbs out of a shaft holding nothing but up', () => {
+  it('climbs out of a shaft holding nothing but up, once it has learned to climb', () => {
     const w = solo(3);
     const id = w.playerEnt[0];
     const s = moveToSite(w, id);
+    gain(w, id, RANK_XP[1]);
+    learn(w, id, SKILL.CLIMB);
     clear(w, s.x - 6, s.x + 7, s.y, s.y + 50, MAT.SKY);
     run(w, 90);
     expect(Fx.floor(w.ents.y[id])).toBeGreaterThan(s.y + 35);
