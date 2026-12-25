@@ -2,6 +2,7 @@ import * as Fx from '../fx/fx';
 import { CREW_MAX, GRID_W } from '../data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
 import { GEAR, GEAR_COUNT } from './gear';
+import { uproot } from './gen';
 import { at, setCell } from './grid';
 import { countOf } from './settle';
 import { EK, addStock, spawn, type World } from './world';
@@ -109,6 +110,8 @@ export const SCENARIOS: Scenario[] = [
       const far = bx + dir * 250;
       for (let k = 16; k <= 250; k++) {
         const x = bx + dir * k;
+        // No tree is left hanging over the cutting.
+        for (let yy = y - 19; yy < y; yy++) if (at(w, x, yy) === MAT.WOOD) uproot(w, x, yy + 1);
         for (let yy = y - 18; yy < y; yy++) setCell(w, x, yy, MAT.SKY);
         for (let yy = y; yy < y + 4; yy++) if (SOLID[at(w, x, yy)] === 0) setCell(w, x, yy, MAT.ROCK);
         if (k % 26 === 0 && SOLID[at(w, x, y - 19)] === 1) for (let yy = y - 18; yy < y; yy++) setCell(w, x, yy, MAT.PROP);

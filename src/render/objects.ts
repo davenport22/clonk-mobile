@@ -64,6 +64,16 @@ function base(g: CanvasRenderingContext2D, team: string, wave: number): void {
   // Back wall, dim, planked.
   g.fillStyle = lin(g, 0, 16, 0, F, [[0, '#3b2f27'], [1, '#594636']]);
   g.fillRect(L, 15, R - L, F - 15);
+  // The gable, up to the curve of the roof: no daylight comes in over the wall.
+  g.fillStyle = '#3b2f27';
+  g.beginPath();
+  g.moveTo(L, 16);
+  g.quadraticCurveTo(8, 11.4, 19, 11.2);
+  g.quadraticCurveTo(30, 11.4, R, 16);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#6b4d30';
+  g.fillRect(L, 15.4, R - L, 0.9);
   for (let i = 1; i < 10; i++) {
     g.fillStyle = 'rgba(0,0,0,0.22)';
     g.fillRect(L + i * 3, 15, 0.25, F - 15);

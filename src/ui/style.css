@@ -330,8 +330,8 @@ details[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
   pointer-events: auto;
 }
 /* A narrower window: make room for the pack, then stack. */
-@media (max-width: 1190px) { .using-mouse #toolbar { left: auto; right: calc(90px + var(--safe-r)); transform: none; } }
-@media (max-width: 890px) { .using-mouse #vitals { bottom: 94px; } }
+@media (max-width: 1270px) { .using-mouse #toolbar { left: auto; right: calc(90px + var(--safe-r)); transform: none; } }
+@media (max-width: 965px) { .using-mouse #vitals { bottom: 94px; } }
 .tool { position: relative; width: 60px; height: 62px; border-radius: 10px; background: var(--oak-dark); box-shadow: inset 0 2px 4px #0006; display: grid; justify-items: center; align-content: end; gap: 1px; padding-bottom: 4px; cursor: pointer; transition: transform 120ms var(--ease-out); }
 .tool .i { width: 32px; height: 32px; }
 .tool small { font-size: 12px; font-weight: 600; line-height: 1.1; }

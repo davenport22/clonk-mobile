@@ -667,8 +667,10 @@ vec4 liquid(uint lm, ivec2 c, float wet, float open) {
     if (u != lm) { sky_ = isVoid(u); break; }
     deep = float(k);
   }
-  deep += fract(vWorld.y);
+  deep = min(deep + fract(vWorld.y), 14.0);
   if (isVoid(matAt(c))) { deep = 0.0; sky_ = true; }
+  // Daylight from the surface, gone by the depth the search above gives up at.
+  float lid = sky_ ? 1.0 - smoothstep(3.0, 13.5, deep) : 0.0;
   if (lm == 16u) return vec4(oilColour(c, deep, sky_), 0.96);
   if (lm == 15u) return vec4(acidColour(c, clamp(deep / 8.0, 0.0, 1.0)), 0.80);
 
@@ -688,7 +690,7 @@ vec4 liquid(uint lm, ivec2 c, float wet, float open) {
   float n1 = 1.0 - abs(vnoise(q) * 2.0 - 1.0);
   float n2 = 1.0 - abs(vnoise(q * 1.7 + vec2(-t * 0.5, 4.0)) * 2.0 - 1.0);
   float net = pow(n1 * n2, 5.0);
-  body += vec3(0.30, 0.46, 0.44) * net * (1.0 - d * 0.75) * (0.35 + 0.65 * max(open, sky_ ? 0.4 : 0.0));
+  body += vec3(0.30, 0.46, 0.44) * net * (1.0 - d * 0.75) * (0.35 + 0.65 * max(open, 0.4 * lid));
 
   if (sky_) {
     // The skin of the water: a bright line that breaks up as it moves, the sky
@@ -716,7 +718,7 @@ vec4 liquid(uint lm, ivec2 c, float wet, float open) {
     hide = mix(hide, 0.95, foam);
   }
   // Under the ground there is little for it to shine with.
-  body *= mix(0.72, 1.0, max(open, sky_ ? 0.35 : 0.0));
+  body *= mix(0.72, 1.0, max(open, 0.35 * lid));
   return vec4(body, hide);
 }
 

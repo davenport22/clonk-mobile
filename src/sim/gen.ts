@@ -216,7 +216,7 @@ function bank(w: World, surface: Int32Array, sp: Spawn, dir: number): void {
 }
 
 /** Takes out the tree standing on a column whose ground is about to move. */
-function uproot(w: World, x: number, ground: number): void {
+export function uproot(w: World, x: number, ground: number): void {
   const mat = w.mat;
   if (mat[(ground - 1) * GRID_W + x] !== MAT.WOOD) return;
   const stack = [(ground - 1) * GRID_W + x];

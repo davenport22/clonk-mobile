@@ -529,7 +529,7 @@ export class Renderer {
     if ((flags & EF.DIGGING) !== 0) {
       this.throwT[id] = -9;
       const [wx, wy, wt] = this.woodAt;
-      if (this.time - wt < 0.45 && Math.abs(wx - x) < 16 && Math.abs(wy - y) < 14) return pick(WF.CHOP, WN.CHOP, t * 1.9);
+      if ((this.time - wt < 0.45 && Math.abs(wx - x) < 16 && Math.abs(wy - y) < 14) || this.atTrunk(w, x, y, face)) return pick(WF.CHOP, WN.CHOP, t * 1.9);
       if (this.foeAhead(w, id, face)) return pick(WF.FIGHT, WN.FIGHT, t * 2.4);
       return pick(WF.DIG, WN.DIG, t * 2.1);
     }
@@ -573,6 +573,17 @@ export class Renderer {
     return pick(WF.IDLE, WN.IDLE, t * 0.4);
   }
 
+  /** A trunk right in front with nothing solid before it: the axe is out from the first stroke. */
+  private atTrunk(w: World, x: number, y: number, face: number): boolean {
+    for (let r = 0; r < 11; r++) {
+      const m = w.mat[(Math.floor(y) + 3) * GRID_W + Math.floor(x) + face * r];
+      if (m === MAT.WOOD) return true;
+      if (SOLID[m] === 1) return false;
+    }
+    return false;
+  }
+
+  /** Somebody of another team within reach, in front. */
   private foeAhead(w: World, id: number, face: number): boolean {
     const e = w.ents;
     for (let i = 0; i < w.entCount; i++) {

@@ -199,7 +199,7 @@ const kneel: Pose = { bob: 2, lean: 28 * D, hipF: 92 * D, kneeF: 4 * D, hipB: 2 
 once(WF.PULL, WN.PULL, [ledge, kneel, POSES[WF.IDLE]]);
 
 // Head first into the water, hands together ahead.
-POSES[WF.DIVE] = { bob: 0, lean: 6 * D, hipF: -6 * D, kneeF: -12 * D, hipB: -14 * D, kneeB: -26 * D, shF: 172 * D, elF: 178 * D, shB: 166 * D, elB: 176 * D, head: -8 * D, roll: 128 * D, pivot: 5.4, wind: 1.4 };
+POSES[WF.DIVE] = { bob: 0, reach: 1.55, lean: 4 * D, hipF: -4 * D, kneeF: -8 * D, hipB: -12 * D, kneeB: -22 * D, shF: 146 * D, elF: 172 * D, shB: 138 * D, elB: 168 * D, head: -14 * D, roll: 128 * D, pivot: 5.4, wind: 1.4 };
 
 // --- palette ----------------------------------------------------------------
 
