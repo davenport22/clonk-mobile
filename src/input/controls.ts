@@ -413,11 +413,13 @@ export class Controls {
   }
 
   selectTool(tool: number): void {
+    const other = tool !== this.tool;
     this.tool = tool;
     this.frame.sel = tool;
     this.radialSel = Math.max(0, RADIAL.indexOf(tool));
     this.paintRadial();
     this.ui.setTool(this.radialSel);
+    if (other) this.ui.explain(this.radialSel);
     this.onToolChange(tool);
   }
 

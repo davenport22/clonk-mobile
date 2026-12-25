@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
-import { MAT } from '../src/data/materials';
+import { MAT, SOLID } from '../src/data/materials';
 import { at, setCell } from '../src/sim/grid';
 import { BTN, makeInput } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
@@ -31,7 +31,6 @@ describe('holding one dig key', () => {
     ['right', 64, 0],
     ['left', -64, 0],
     ['down', 0, 64],
-    ['up', 0, -64],
     ['down a slant', 64, 64],
     ['up a slant', -64, -64],
   ])('drives a tunnel %s and walks along in it', (_name, ax, ay) => {
@@ -106,20 +105,56 @@ describe('holding one dig key', () => {
     }
   });
 
-  it('goes straight up out of a tunnel it dug itself, and out at the top', () => {
+  it('straight up only takes the roof within reach: the feet stay where they are', () => {
     const { w, id } = buried();
-    hold(w, id, 64, 0, 60);
-    expect(hold(w, id, 0, -64, 100)[1]).toBeLessThan(-45);
-    const top = Fx.floor(w.ents.y[id]) - 30;
-    for (let y = 150; y < top; y++) for (let x = 300; x < 620; x++) setCell(w, x, y, MAT.SKY);
-    hold(w, id, 0, -64, 160);
-    expect(Fx.floor(w.ents.y[id])).toBeLessThan(top + 6);
+    expect(hold(w, id, 0, -64, 200)).toEqual([0, 0]);
+    const x = Fx.floor(w.ents.x[id]);
+    const y = Fx.floor(w.ents.y[id]);
+    let room = 0;
+    while (at(w, x, y - room - 1) === MAT.SKY) room++;
+    expect(room).toBeGreaterThan(10);
+    expect(room).toBeLessThan(18);
+    // Nor with the legs going along, and the walls of a shaft are no help.
+    for (let t = 0; t < 200; t++) tickWorld(w, [{ ...makeInput(), dy: -64, ay: -64, buttons: BTN.ACTION }]);
+    for (let t = 0; t < 40; t++) tickWorld(w, [makeInput()]);
+    expect(y - Fx.floor(w.ents.y[id])).toBeLessThanOrEqual(30);
   });
 
-  it('turns off sideways halfway up a shaft without dropping back down it', () => {
+  it('does not fly back over its own slant', () => {
     const { w, id } = buried();
-    hold(w, id, 0, -64, 80);
+    const both = (d: number, n: number): void => {
+      for (let t = 0; t < n; t++) tickWorld(w, [{ ...makeInput(), dx: d, ax: d, ay: -64, buttons: BTN.ACTION }]);
+    };
+    both(-64, 140);
     const y = Fx.floor(w.ents.y[id]);
+    expect(y).toBeLessThan(290);
+    let air = 0;
+    for (let t = 0; t < 120; t++) {
+      both(64, 1);
+      const [px, py] = [Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id])];
+      let gap = 0;
+      while (gap < 20 && ![-3, 0, 3].some((k) => SOLID[at(w, px + k, py + 6 + gap)] === 1)) gap++;
+      air = Math.max(air, gap);
+    }
+    // Down the ramp it came up, feet on the ground all the way.
+    expect(air).toBeLessThanOrEqual(3);
+    expect(Fx.floor(w.ents.y[id])).toBeGreaterThan(y + 8);
+  });
+
+  it('goes up as it digs on a ladder', () => {
+    const { w, id } = buried();
+    const x = Fx.floor(w.ents.x[id]);
+    for (let y = 250; y < 312; y++) for (let k = -1; k <= 1; k++) if (y >= 300) setCell(w, x + k, y, MAT.LADDER);
+    expect(hold(w, id, 0, -64, 60)[1]).toBeLessThan(-6);
+  });
+
+  it('turns off sideways out of a shaft it is climbing without dropping back down it', () => {
+    const { w, id } = buried();
+    const x = Fx.floor(w.ents.x[id]);
+    for (let y = 240; y < 312; y++) for (let k = -5; k <= 5; k++) setCell(w, x + k, y, Math.abs(k) <= 1 ? MAT.LADDER : MAT.SKY);
+    for (let t = 0; t < 60; t++) tickWorld(w, [{ ...makeInput(), dy: -64 }]);
+    const y = Fx.floor(w.ents.y[id]);
+    expect(y).toBeLessThan(290);
     expect(hold(w, id, 64, 0, 60)[0]).toBeGreaterThan(40);
     expect(Math.abs(Fx.floor(w.ents.y[id]) - y)).toBeLessThanOrEqual(1);
   });

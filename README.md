@@ -51,7 +51,7 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | Input | Does |
 |---|---|
 | Arrows | Walk, jump, climb up and down, swim |
-| `D` | Hold to dig, and steer with the arrows: down, sideways, up, or two together for a slant. The worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked |
+| `D` | Hold to dig, and steer with the arrows: down, sideways, or two together for a slant. Straight up only takes the roof within reach: the way up is a slant or a ladder. The worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked |
 | Space | Use the tool in hand |
 | `1`-`6` | Pick a tool |
 | `Q` | Throw what you are carrying |
@@ -62,7 +62,7 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | `+`/`-`, `Tab` | Zoom, overview |
 | `T` | Send the crew to a spot: arrows move the marker, Enter sends |
 | `F`, `?` | Fullscreen, all keys |
-| `P`, `Esc` | Pause: sound, save and leave |
+| `P`, `Esc` | Pause: sound, music, save and leave |
 
 With the mouse layout, `WASD` or the arrows walk, Space jumps, the left button digs towards
 the cursor or uses the tool, the right button sends the crew to a spot and the wheel zooms.
@@ -96,7 +96,7 @@ exactly as deterministic as a phone player's stick. It also answers open questio
 | - | Settling | Construction sites the crew supplies, trade in coins, wind power, showers, forests that grow back, and a Settlement mode with a charter instead of a clock (`src/sim/settle.ts`). |
 | - | Depth | Four-place pack that decides what a worker can do (`gear.ts`), brimstone and a powder house for charges and kegs, loam bridges at any angle with an outline before they are laid (`loam.ts`), rails and a powered hoist, pump with two hoses that move a liquid instead of destroying it (`hose.ts`), batteries and lulls, power lines that hang between near machines and masts for the long way (`wires.ts`), rotten roofs, pit gas and lightning with warning (`hazard.ts`), and seven scenarios (`scenario.ts`), three of them in other countries: desert, frozen sea and fire mountain (`climate.ts`). |
 | M10 | PWA shell | Done. Installable, offline shell, wake lock, safe-area HUD, rotate prompt, audio unlocked on the join tap. |
-| S3 | Basic sound | Done, synthesised — no audio files. |
+| S3 | Sound and music | Done, synthesised, no audio files. Five tunes of its own (`src/audio/tunes.ts`), on bells and echo below ground. |
 | S1 | Melee mode | **Done.** Shovel melee, thrown chunks that hurt, kill scoring, chosen in the lobby. |
 | S2 | Explosives | **Done.** Dynamite with a lit fuse, chain reactions, terrain-reshaping blasts, structure destruction. |
 | S5 | Reconnect | **Done.** A seat is held for two minutes and the same nickname takes it back, with a state resync. |

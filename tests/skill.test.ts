@@ -78,14 +78,13 @@ describe('climbing', () => {
     expect(394 - py(w, id)).toBeGreaterThan(120);
   });
 
-  it('a lip in reach is for everybody, and so is a shaft dug from below', () => {
+  it('a lip in reach is for everybody, but nobody digs straight up through a hill', () => {
     const { w, id } = room();
     for (let y = 100; y < 400; y++) for (let x = 440; x < 520; x++) setCell(w, x, y, y > 330 && x > 470 ? MAT.EARTH : MAT.SKY);
-    // Straight up inside the earth, from a niche at the bottom of it.
     for (let y = 388; y < 400; y++) for (let x = 470; x < 498; x++) setCell(w, x, y, MAT.SKY);
     w.ents.x[id] = Fx.of(490);
     tick(w, 220, { ay: -64, buttons: BTN.ACTION });
-    expect(py(w, id)).toBeLessThan(332);
+    expect(py(w, id)).toBeGreaterThan(385);
   });
 });
 

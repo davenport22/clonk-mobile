@@ -169,7 +169,7 @@ function boring(w: World, id: number, inp: InputFrame): Bore | null {
   }
   if (dx === 0 && dy === 0) dx = e.facing[id];
   const held = inWater(w, id) || elevatorAt(w, Fx.floor(e.x[id]), Fx.floor(e.y[id])) >= 0;
-  return planBore(w, id, dx, dy, held);
+  return planBore(w, id, dx, dy, held, onLadder(w, Fx.floor(e.x[id]), Fx.floor(e.y[id])));
 }
 
 /**
@@ -280,8 +280,9 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     sx = 0;
     sy = 0;
   }
-  // Pointed up with nothing left to dig: climb on out of the shaft.
-  const follows = human && bore === null && sx === 0 && sy === 0 && inp.sel === TOOL.SHOVEL && (inp.buttons & BTN.ACTION) !== 0 && aimX === 0 && stickDir(inp.ay) < 0;
+  // On rungs with nothing left to dig: on up the ladder. Nowhere else does a
+  // shovel lift anybody.
+  const follows = human && bore === null && sx === 0 && sy === 0 && inp.sel === TOOL.SHOVEL && (inp.buttons & BTN.ACTION) !== 0 && aimX === 0 && stickDir(inp.ay) < 0 && onLadder(w, px, py);
   if (follows) sy = -1;
 
   const wet = inWater(w, id);
@@ -306,7 +307,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   if (bore !== null) {
     glide(w, id, bore, bore.vy === 0 && !wet);
     setFlag(w, id, EF.IN_LIFT, false);
-    setFlag(w, id, EF.CLIMBING, false);
+    setFlag(w, id, EF.CLIMBING, bore.vy < 0 && bore.vx === 0 && !wet);
     setFlag(w, id, EF.HANGING, false);
     setFlag(w, id, EF.GROUNDED, grounded(w, id, HW, HH));
     return;

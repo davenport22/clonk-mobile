@@ -316,15 +316,23 @@ export class Game {
       <div class="tag">${solo ? (kept ? 'Saved. You can continue from the start screen.' : 'This browser does not let the game save.') : 'The others play on while this is open.'}</div>
       <button class="primary" id="resume">Continue</button>
       <button id="sound"></button>
+      <button id="music"></button>
       <button id="leave">${solo ? (kept ? 'Save and leave' : 'Leave without saving') : 'Leave the room'}</button>
     `);
     const sound = card.querySelector<HTMLButtonElement>('#sound')!;
+    const music = card.querySelector<HTMLButtonElement>('#music')!;
     const label = (): void => {
+      music.innerHTML = `${ICONS.music}Music: ${this.sfx.tunes ? 'on' : 'off'}`;
+      music.disabled = !this.sfx.enabled;
       sound.innerHTML = `${ICONS.sound}Sound: ${this.sfx.enabled ? 'on' : 'off'}`;
     };
     label();
     sound.addEventListener('click', () => {
       this.sfx.setEnabled(!this.sfx.enabled);
+      label();
+    });
+    music.addEventListener('click', () => {
+      this.sfx.setTunes(!this.sfx.tunes);
       label();
     });
     const resume = card.querySelector<HTMLButtonElement>('#resume')!;

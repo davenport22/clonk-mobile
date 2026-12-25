@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
 import { MODE } from '../src/data/config';
-import { CHUNK_KIND } from '../src/data/materials';
+import { CHUNK_KIND, SOLID } from '../src/data/materials';
 import { addStock } from '../src/sim/world';
 import { FIRST_SEED, Guide, STEPS } from '../src/game/guide';
 import { blastAt } from '../src/sim/bot';
@@ -9,11 +9,18 @@ import { CMD } from '../src/sim/crew';
 import { GEAR } from '../src/sim/gear';
 import { BTN, makeInput } from '../src/sim/input';
 import { navigate } from '../src/sim/nav';
-import { atHome } from '../src/sim/world';
+import { atHome, type World } from '../src/sim/world';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { stateHash } from '../src/sim/hash';
 
 const first = () => startRound({ seed: FIRST_SEED, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: 0, hazards: false }).world;
+
+/** Whether there is ground anywhere over the worker's head. */
+function covered(w: World, id: number): boolean {
+  const x = Fx.floor(w.ents.x[id]);
+  for (let y = Fx.floor(w.ents.y[id]) - 6; y > 0; y--) if (SOLID[w.mat[y * 1024 + x]] === 1) return true;
+  return false;
+}
 
 describe('first steps', () => {
   it('lead whoever follows them to the first gold, in order', () => {
@@ -34,6 +41,8 @@ describe('first steps', () => {
         else if (look.step === STEPS.CHOP && look.at && Math.abs(dx) < 14) Object.assign(inp, { ax: dx > 0 ? 64 : -64, buttons: BTN.ACTION | BTN.CHOP });
         else if (look.at === null && look.step === STEPS.GOLD) inp.buttons = w.tick % 10 < 5 ? BTN.THROW : 0;
         else if (look.step === STEPS.BLAST && look.at && !look.say.includes('fuse')) blastAt(w, id, look.at[0], look.at[1], inp);
+        // Down in the hole with the gold: out on a slant, as the guide says.
+        else if (look.step === STEPS.GOLD && w.ents.carry[id] >= 0 && covered(w, id)) Object.assign(inp, { dx: -64, ax: -64, ay: -64, buttons: BTN.ACTION });
         // The arrow hangs over the roof; the way in is the door.
         else if (look.at && w.ents.carry[id] >= 0 && Math.abs(look.at[0] - Fx.floor(w.ents.x[w.teamFlag[0]])) < 8) navigate(w, id, look.at[0], Fx.floor(w.ents.y[w.teamFlag[0]]) + 6, false, inp);
         else if (look.at) navigate(w, id, look.at[0], look.at[1], look.step === STEPS.CHOP || look.step === STEPS.DIG, inp);
