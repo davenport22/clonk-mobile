@@ -4,6 +4,8 @@ import { RADIAL_BOX, RADIAL_STEP, TOOL_META, type GameOverlay } from '../ui/game
 
 const RADIAL = TOOL_META.map((t) => t.tool);
 const STICK_RADIUS = 46;
+/** Two presses within this many milliseconds are one double tap. */
+const DOUBLE_TAP = 340;
 
 export type Scheme = 'keys' | 'mouse';
 const SCHEME_KEY = 'undermine.controls';
@@ -42,6 +44,8 @@ export class Controls {
 
   /** Escape with nothing open. */
   onPause: () => void = () => {};
+  /** Whether the worker stands at a tree it could fell. */
+  atTree: () => boolean = () => false;
   /** Asked before aiming an order: is there anyone to send? */
   canOrder: () => boolean = () => false;
   /** While the game rests, keys belong to the pause card. */
@@ -103,6 +107,9 @@ export class Controls {
   ladder = false;
   /** Which way the worker looks, 1 or -1: where D digs with no arrow held. */
   facing = 1;
+  /** Set by a double tap of the shovel at a tree, until it is down or the player does something else. */
+  private chop = false;
+  private struck = -1e9;
   private seq = 0;
   private pressId = -1;
   private pressX = 0;
@@ -204,11 +211,19 @@ export class Controls {
 
   private releaseAll(): void {
     this.keys.clear();
+    this.chop = false;
     this.actionIds.clear();
     this.mouseDown = false;
     this.frame.dx = 0;
     this.frame.dy = 0;
     this.ui.btnA.classList.remove('down');
+  }
+
+  /** The shovel was pressed. Twice in quick succession at a tree takes the axe to it. */
+  private strike(): void {
+    const now = performance.now();
+    this.chop = now - this.struck < DOUBLE_TAP && this.atTree();
+    this.struck = this.chop ? -1e9 : now;
   }
 
   private isAction(ev: PointerEvent): boolean {
@@ -236,6 +251,7 @@ export class Controls {
       if (ev.button === 0) {
         this.ui.closeAll();
         this.mouseDown = true;
+        this.strike();
         return;
       }
       return;
@@ -255,6 +271,7 @@ export class Controls {
 
     if (this.isAction(ev)) {
       this.actionIds.add(ev.pointerId);
+      this.strike();
       this.ui.btnA.classList.add('down');
       return;
     }
@@ -287,6 +304,7 @@ export class Controls {
     }
     if (this.stickId === -1 && ev.clientX < window.innerWidth * 0.62) {
       this.stickId = ev.pointerId;
+      this.chop = false;
       this.stickOx = ev.clientX;
       this.stickOy = ev.clientY;
       this.ui.stick.style.left = `${ev.clientX - 58}px`;
@@ -436,6 +454,8 @@ export class Controls {
 
     // One press, one action: holding a key must not flicker a window.
     if (down && !ev.repeat) {
+      if (k.startsWith('arrow')) this.chop = false;
+      if (this.scheme === 'keys' && (k === 'd' || k === ' ')) this.strike();
       if (k >= '1' && k <= '9' && !this.ui.pressNumber(Number(k)) && k <= '6') this.selectTool(RADIAL[Number(k) - 1]);
       if (k === 'tab') {
         this.tacticalOn = !this.tacticalOn;
@@ -515,6 +535,8 @@ export class Controls {
     }
     if (this.keys.has('q')) buttons |= BTN.THROW;
     if (this.ladder || this.keys.has('r') || this.keys.has('l')) buttons |= BTN.LADDER;
+    if (this.chop && !this.atTree()) this.chop = false;
+    if (this.chop) buttons |= BTN.CHOP;
     this.frame.buttons = buttons;
     if (!this.desktop) {
       this.frame.ax = 0;
