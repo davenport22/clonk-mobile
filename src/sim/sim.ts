@@ -23,6 +23,7 @@ import { stepTree } from './tree';
 import { generate, type Spawn } from './gen';
 import { at, markAllChunks, updateMaterial } from './grid';
 import { NEUTRAL, copyInput, makeInput, type InputFrame } from './input';
+import { UNSEEN, stepAnimal, stockAnimals } from './animal';
 import { crewInput } from './crew';
 import { stepLooseBody } from './physics';
 import { EF, EK, EV, addStock, createWorld, despawn, pushEvent, spawn, teamStock, type World } from './world';
@@ -91,6 +92,7 @@ export function startRound(opts: RoundOpts): RoundInfo {
   }
 
   setUp(w, opts.scenario ?? 0, opts.hazards ?? w.mode !== MODE.SETTLE);
+  if (w.mode === MODE.SETTLE) stockAnimals(w, 300, 60);
   markAllChunks(w);
   return { world: w, spawns: gen.spawns };
 }
@@ -138,10 +140,12 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
       else if (e.kind[i] === EK.SAPLING) stepSapling(w, i);
       else if (e.kind[i] === EK.PUMP) stepPump(w, i);
       else if (e.kind[i] === EK.HAZARD) stepHazard(w, i);
+      else if (e.kind[i] === EK.ANIMAL) stepAnimal(w, i);
     }
 
     respawnPlayers(w);
     stepWorld(w);
+    if (w.mode === MODE.SETTLE && w.tick % 150 === 0) stockAnimals(w, 3, UNSEEN);
     stepHazards(w);
   }
 

@@ -14,6 +14,7 @@ import { WF, WN } from "./worker";
 import { ROTOR_FRAMES } from "./objects";
 import { GEAR } from "../sim/gear";
 import { hasLoam, loamCells } from "../sim/loam";
+import { SPECIES } from "../sim/animal";
 import { HOSE, hoseEnd, hoseHeldEnd, hoseHolder } from "../sim/hose";
 import { HAZARD } from "../sim/hazard";
 import { costOf, lacks, powered, raining, wind } from "../sim/settle";
@@ -181,6 +182,8 @@ export class Renderer {
           this.particles.burst(x, y, 4, 26, 0.6, 2, PALETTE[MAT.LEAVES], 90);
       } else if (type === EV.DEPOSIT) {
         this.particles.burst(x, y - 12, 16, 48, 1.0, 2.5, GOLD_RGB, -22);
+      } else if (type === EV.MEAL) {
+        this.particles.burst(x, y, 10, 34, 0.7, 2.4, PALETTE[MAT.WATER], 80);
       } else if (type === EV.BUILD) {
         this.particles.burst(x, y, 14, 42, 0.7, 3, WHITE, 40);
       } else if (type === EV.SPLASH) {
@@ -314,11 +317,15 @@ export class Renderer {
     this.emissiveLights(w, out);
     for (let i = 0; i < w.entCount && out.length < MAX_LIGHTS; i++) {
       const kind = e.kind[i];
-      if (kind !== EK.FOUNDRY && kind !== EK.DYNAMITE) continue;
+      const glows = kind === EK.ANIMAL && e.aux[i] === SPECIES.BEETLE;
+      if (kind !== EK.FOUNDRY && kind !== EK.DYNAMITE && !glows) continue;
       const x = Fx.floor(e.x[i]);
       const y = Fx.floor(e.y[i]);
       if (Math.abs(x - cx) > reach || Math.abs(y - cy) > reach) continue;
-      if (kind === EK.FOUNDRY) {
+      if (glows) {
+        const pulse = 0.75 + 0.25 * Math.sin(this.time * 1.7 + i);
+        out.push({ x, y: y - 1, radius: 46, intensity: 0.8 * pulse, r: 0.62, g: 1.0, b: 0.5 });
+      } else if (kind === EK.FOUNDRY) {
         const flicker = 0.82 + 0.18 * Math.sin(this.time * 6 + i);
         out.push({ x, y: y + 2, radius: 84, intensity: 0.95 * flicker, r: 1.0, g: 0.62, b: 0.24 });
       } else {
@@ -542,6 +549,21 @@ export class Renderer {
     }
   }
 
+  /** A few birds going over in fair weather. Only to look at: the simulation knows nothing of them. */
+  private drawBirds(w: World): void {
+    if (this.rain > 0.3) return;
+    for (let k = 0; k < 4; k++) {
+      const t = this.time * (11 + k * 2) + k * 311;
+      const x = (t % (GRID_W + 160)) - 80;
+      const y = 62 + k * 13 + Math.sin(this.time * 0.5 + k * 2) * 7;
+      const cell = Math.floor(y) * GRID_W + Math.floor(x);
+      if (x >= 0 && x < GRID_W && w.mat[cell] !== MAT.SKY) continue;
+      // Some beats, then a glide.
+      const beat = Math.sin(this.time * 0.9 + k) > -0.2 ? Math.floor(this.time * 7 + k) & 1 : 0;
+      this.batch.named(`bird${beat}`, x, y, 1);
+    }
+  }
+
   /** A pump's two hoses, hanging slack from it, with a pulse running along while something flows. */
   private drawHoses(w: World, pump: number, where: (id: number) => [number, number], view: FrameView): void {
     const [px, py] = where(pump);
@@ -643,6 +665,7 @@ export class Renderer {
 
     const wave = ((this.time * 4) | 0) & 1;
 
+    this.drawBirds(w);
     this.drawShadows(w, view);
 
     // Two passes: scenery first, then clonks and live charges on top. A player
@@ -669,6 +692,12 @@ export class Renderer {
           this.batch.named(`base${e.team[i]}_${wave}`, x, y - 5, 1);
         } else if (kind === EK.SITE) {
           this.drawSite(w, i, x, y);
+        } else if (kind === EK.ANIMAL) {
+          const flip = e.facing[i] < 0 ? -1 : 1;
+          const f = Math.floor(this.time * (e.aux[i] === SPECIES.FISH && e.aux2[i] === 1 ? 12 : 5) + i) & 1;
+          if (e.aux[i] === SPECIES.HARE) this.batch.named(`hare${(e.flags[i] & EF.GROUNDED) === 0 && e.vy[i] !== 0 ? 1 : 0}`, x + 0.5, y - 1.2, flip);
+          else if (e.aux[i] === SPECIES.FISH) this.batch.named(`fish${f}`, x + 0.5, y + 0.3, flip);
+          else this.batch.named(`beetle${e.vx[i] !== 0 ? f : 0}`, x + 0.5, y - 0.6, flip);
         } else if (PLAIN[kind]) {
           // A pump nods while it runs.
           const nod = kind === EK.PUMP && powered(w, i) ? Math.sin(this.time * 7) * 0.5 : 0;

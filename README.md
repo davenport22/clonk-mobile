@@ -414,6 +414,7 @@ src/sim/       The simulation. Imports only fx and data. No floats, no clocks, n
   clonk.ts       movement (walk, run-up, climb, hang, roll), digging, carrying, depositing
   physics.ts     AABB against the grid
   gen.ts         seeded island generator
+  animal.ts      hares, fish and cave beetles in a settlement
   sim.ts         tick orchestration and win conditions
   hash.ts        FNV-1a state hash
   snapshot.ts    full-state serialisation for resync
