@@ -42,6 +42,12 @@ function stockUp(w: World, list: Array<[number, number]>): void {
   for (const [k, n] of list) addStock(w, 0, k, n);
 }
 
+/** Up and down by a quarter of the period, about nought. */
+function zigzag(v: number, period: number): number {
+  const at0 = v % period;
+  return (at0 < period - at0 ? at0 : period - at0) - (period >> 2);
+}
+
 /** A block of gold in rock, for scenarios that put it somewhere particular. */
 function lode(w: World, cx: number, cy: number, rw: number, rh: number): void {
   for (let y = -rh - 5; y <= rh + 5; y++) {
@@ -80,7 +86,16 @@ export const SCENARIOS: Scenario[] = [
       const x0 = bx + (bx < GRID_W >> 1 ? 70 : -70);
       lode(w, x0, by + 74, 24, 9);
       for (let y = by + 34; y < by + 64; y++) {
-        for (let x = x0 - 34; x <= x0 + 34; x++) if (at(w, x, y) !== MAT.STRUCT) setCell(w, x, y, MAT.WATER);
+        for (let x = x0 - 34; x <= x0 + 34; x++) {
+          if (at(w, x, y) === MAT.STRUCT) continue;
+          setCell(w, x, y, MAT.EARTH);
+          // A hollow with bays and shoulders, flat only where the water stands.
+          const dx = x - x0 + zigzag(y, 14) + zigzag(y + 2, 5);
+          const dy = y - (by + 49) + zigzag(x, 23) + zigzag(x + 4, 9);
+          const u = Fx.idiv(dx * dx * 100, 33 * 33);
+          const v = Fx.idiv(dy * dy * 100, 15 * 15);
+          if (u * u + v * v < 10000) setCell(w, x, y, MAT.WATER);
+        }
       }
       // A clay seal keeps the lake where it is until someone opens it.
       for (let y = by + 30; y < by + 69; y++) {
