@@ -142,6 +142,50 @@ export const SCENARIOS: Scenario[] = [
       { say: 'Hold out until the tenth minute', met: (w) => w.tick >= 18000 },
     ],
   },
+  {
+    name: 'The dry sea',
+    blurb: 'Dunes that slide, no rain, and oil below.',
+    seed: 0,
+    hazards: false,
+    setup: (w) => {
+      stockUp(w, [[CHUNK_KIND.WOOD, 4], [CHUNK_KIND.LOAM, 4]]);
+      w.gear[GEAR.PROP] += 3;
+    },
+    goals: [
+      FOUNDRY,
+      { say: 'Build a wind turbine', met: has(EK.TURBINE) },
+      { say: 'Blast out 10 gold', met: gold(10) },
+      { say: 'Earn 80 coins by selling goods at the base', met: (w, t) => w.coins[t] >= 80 },
+    ],
+  },
+  {
+    name: 'Under the ice',
+    blurb: 'A frozen sea you can walk on, and dig through.',
+    seed: 0,
+    hazards: false,
+    setup: (w) => stockUp(w, [[CHUNK_KIND.WOOD, 4], [CHUNK_KIND.COAL, 3]]),
+    goals: [
+      FOUNDRY,
+      { say: 'Hire a crew of 3', met: crew(3) },
+      { say: 'Blast out 10 gold', met: gold(10) },
+      { say: 'Earn 80 coins by selling goods at the base', met: (w, t) => w.coins[t] >= 80 },
+    ],
+  },
+  {
+    name: 'Fire mountain',
+    blurb: 'Lava close by, and more of it from above.',
+    seed: 0,
+    hazards: true,
+    setup: (w) => {
+      stockUp(w, [[CHUNK_KIND.WOOD, 6], [CHUNK_KIND.LOAM, 3]]);
+      w.gear[GEAR.STICK] += 2;
+    },
+    goals: [
+      { say: 'Build a powder house. Brimstone lies about here', met: has(EK.LAB) },
+      { say: 'Hire a crew of 3', met: crew(3) },
+      { say: 'Blast out 20 gold', met: gold(20) },
+    ],
+  },
 ];
 
 export function goalsMet(w: World, team: number): boolean[] {

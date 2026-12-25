@@ -58,6 +58,7 @@ export function startRound(opts: RoundOpts): RoundInfo {
     for (let p = 0; p < opts.playerCount; p++) w.isBot[p] = opts.bots[p] ? 1 : 0;
   }
 
+  w.meta[1] = opts.scenario ?? 0;
   const gen = generate(w, teamCount);
 
   for (let t = 0; t < teamCount; t++) {

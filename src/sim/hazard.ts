@@ -1,7 +1,8 @@
 import * as Fx from '../fx/fx';
 import { GRID_H, GRID_W } from '../data/config';
 import { FLAMMABLE, MAT, SOLID } from '../data/materials';
-import { hurt } from './explode';
+import { CLIMATE, climateOf } from './climate';
+import { explode, hurt } from './explode';
 import { at, ignite, setCell } from './grid';
 import { hash2 } from './rng';
 import { raining } from './settle';
@@ -14,12 +15,16 @@ import { EK, EV, despawn, pushEvent, spawn, type World } from './world';
  * comes down; a prop set in time holds it. In a storm the air crackles over a
  * spot before the lightning hits it. Neither happens in a quiet game.
  */
-export const HAZARD = { ROOF: 1, BOLT: 2 };
+export const HAZARD = { ROOF: 1, BOLT: 2, BOMB: 3 };
 
 /** Open span a roof of plain earth bears without a prop, in cells. */
 const SPAN = 34;
 const ROOF_WARN = 180;
 const BOLT_WARN = 75;
+/** A lump of lava from the fire mountain: how often, how long it is seen coming, how big a hole. */
+const BOMB_EVERY = 1050;
+export const BOMB_WARN = 135;
+const BOMB_R = 9;
 
 /** How far to either side one prop carries. */
 const PROP_CARRIES = 24;
@@ -71,6 +76,14 @@ export function stepHazards(w: World): void {
       if (!known) announce(w, HAZARD.ROOF, x, y, ROOF_WARN);
     }
   }
+  if (climateOf(w) === CLIMATE.FIRE && w.tick % BOMB_EVERY === BOMB_EVERY - 1) {
+    const x = 30 + (hash2(w.tick, 67, w.seed) % (GRID_W - 60));
+    let y = 0;
+    while (y < GRID_H - 1 && at(w, x, y) === MAT.SKY) y++;
+    let home = false;
+    for (let t = 0; t < w.teamCount; t++) if (Math.abs(Fx.floor(e.x[w.teamFlag[t]]) - x) < 60) home = true;
+    if (!home) announce(w, HAZARD.BOMB, x, y, BOMB_WARN);
+  }
   if (raining(w) && w.tick % 300 === 0) {
     const x = 20 + (hash2(w.tick, 61, w.seed) % (GRID_W - 40));
     let y = 0;
@@ -105,6 +118,13 @@ export function stepHazard(w: World, id: number): void {
       const dx = Math.abs(Fx.floor(e.x[i]) - x);
       const dy = Fx.floor(e.y[i]) - y;
       if (dx < 11 && dy > 0 && dy < 60) hurt(w, i, 35, 255);
+    }
+    return;
+  }
+  if (kind === HAZARD.BOMB) {
+    explode(w, x, y, 255, BOMB_R);
+    for (let dy = -5; dy <= 6; dy++) {
+      for (let dx = -4; dx <= 4; dx++) if (dx * dx + dy * dy < 22 && at(w, x + dx, y + dy) === MAT.SKY) setCell(w, x + dx, y + dy, MAT.LAVA);
     }
     return;
   }

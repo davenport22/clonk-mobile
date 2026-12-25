@@ -1,6 +1,7 @@
 import * as Fx from '../fx/fx';
 import { BEDROCK_ROWS, GRID_H, GRID_W, LAND_LEVEL, SEA_LEVEL } from '../data/config';
 import { LIQUID, MAT, SOLID } from '../data/materials';
+import { CLIMATE } from './climate';
 import type { Rng } from './rng';
 import type { World } from './world';
 
@@ -72,6 +73,28 @@ const LAYERS: Layer[] = [
   { m: MAT.GAS, count: 6, depth: 12 },
 ];
 
+/** How the other countries differ: counts and depths that replace the ones above. */
+const OTHERS: Record<number, Layer[]> = {
+  [CLIMATE.DESERT]: [
+    { m: MAT.SAND, count: 34, depth: 3 },
+    { m: MAP_POCKET, count: 4, depth: 14 },
+    { m: MAT.OIL, count: 20, depth: 8 },
+    { m: MAT.LAVA, count: 8, depth: 32 },
+  ],
+  [CLIMATE.FROST]: [
+    { m: MAP_POCKET, count: 14, depth: 8 },
+    { m: MAT.LAVA, count: 6, depth: 34 },
+    { m: MAT.SAND, count: 2, depth: 6 },
+  ],
+  [CLIMATE.FIRE]: [
+    { m: MAT.ROCK, count: 60, depth: 3 },
+    { m: MAP_POCKET, count: 3, depth: 8 },
+    { m: MAT.LAVA, count: 40, depth: 13 },
+    { m: MAT.BRIM, count: 26, depth: 5 },
+    { m: MAT.GAS, count: 11, depth: 12 },
+  ],
+};
+
 /** Zoom order: later materials are drawn over earlier ones. */
 const ZOOM: Array<[number, number]> = [
   [MAT.WATER, FLAT],
@@ -141,7 +164,7 @@ function edgeT(cx: number): number {
  * shape Clonk's classic creator draws. The walk is kept in units of 1e-5 so
  * the integer version tracks the floating-point original step for step.
  */
-function surface(map: Uint8Array, rng: Rng): void {
+function surface(map: Uint8Array, rng: Rng, climate: number): void {
   const amplitude = 16 + rng.int(10);
   const period = 10 + rng.int(9);
   const phase = rng.int(100);
@@ -176,7 +199,16 @@ function surface(map: Uint8Array, rng: Rng): void {
   // Water up to the sea's level, wherever there is sky below it.
   for (let y = seaRow; y < MAP_H; y++) {
     for (let x = 0; x < MAP_W; x++) {
-      if (map[y * MAP_W + x] === MAT.SKY) map[y * MAP_W + x] = MAT.WATER;
+      if (map[y * MAP_W + x] === MAT.SKY) map[y * MAP_W + x] = climate === CLIMATE.DESERT ? MAT.SAND : MAT.WATER;
+    }
+  }
+
+  // Dunes: the top of the desert is sand, two cells of the map deep.
+  if (climate === CLIMATE.DESERT) {
+    for (let x = 0; x < MAP_W; x++) {
+      let y = 0;
+      while (map[y * MAP_W + x] === MAT.SKY) y++;
+      for (let k = 0; k < 2; k++) if (map[(y + k) * MAP_W + x] === MAT.EARTH) map[(y + k) * MAP_W + x] = MAT.SAND;
     }
   }
 
@@ -222,8 +254,9 @@ function drawLayer(map: Uint8Array, rng: Rng, x: number, y: number, size: number
   }
 }
 
-function layers(map: Uint8Array, rng: Rng): void {
-  for (const L of LAYERS) {
+function layers(map: Uint8Array, rng: Rng, climate: number): void {
+  for (const usual of LAYERS) {
+    const L = OTHERS[climate]?.find((o) => o.m === usual.m) ?? usual;
     const n = Fx.idiv(L.count * MAP_W * MAP_H, 15000);
     for (let i = 0; i < n; i++) {
       const x = rng.int(MAP_W);
@@ -236,10 +269,10 @@ function layers(map: Uint8Array, rng: Rng): void {
   }
 }
 
-export function createMap(rng: Rng): Uint8Array {
+export function createMap(rng: Rng, climate: number): Uint8Array {
   const map = new Uint8Array(MAP_W * MAP_H);
-  surface(map, rng);
-  layers(map, rng);
+  surface(map, rng, climate);
+  layers(map, rng, climate);
   return map;
 }
 
