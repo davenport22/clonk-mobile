@@ -39,7 +39,7 @@ import { lorryAt, push } from './lorry';
 import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree, treeInFront } from './tree';
-import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, type World, teamStock } from './world';
+import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type World } from './world';
 
 export const HW = CLONK_W >> 1;
 export const HH = CLONK_H >> 1;
@@ -113,7 +113,9 @@ function layLadder(w: World, id: number, pays: boolean, edge: boolean): void {
   // used again instead of standing side by side.
   const cx = (Fx.floor(e.x[id]) & ~7) + 4;
   const cy = Fx.floor(e.y[id]);
-  for (let y = cy + HH; y >= cy - HH - 2; y--) {
+  for (let k = 0; k <= 2 * HH + 2; k++) {
+    // Paid for from the feet up, so what the wood reaches for can be climbed.
+    const y = pays ? cy + HH - k : cy - HH - 2 + k;
     if (pays && (y & (LADDER_ROWS - 1)) === 0 && at(w, cx, y) === MAT.SKY) {
       if (teamStock(w, e.team[id], CHUNK_KIND.WOOD) < 1) {
         if (edge || (w.tick & 63) === 0) pushEvent(w, EV.DENY, cx, cy, 8, e.player[id]);
@@ -410,7 +412,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   if ((inp.buttons & BTN.LADDER) !== 0) {
     const pays = owner >= 0 && w.playerEnt[owner] === id && w.isBot[owner] === 0;
     const edge = (prevBtn & BTN.LADDER) === 0;
-    if (edge || (w.tick & 3) === 0) layLadder(w, id, pays, edge);
+    if ((pays && edge) || (w.tick & 3) === 0) layLadder(w, id, pays, edge);
   }
 
   if (e.timer[id] > 0) e.timer[id]--;
