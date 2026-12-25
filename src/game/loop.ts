@@ -113,7 +113,7 @@ function denyReason(code: number): string {
 }
 
 /** What runs out comes first; axe and hammer are in the pack from the start. */
-const SHELF = [GEAR.STICK, GEAR.KEG, GEAR.PROP, GEAR.RAIL, GEAR.AXE, GEAR.HAMMER];
+const SHELF = [GEAR.FLINT, GEAR.STICK, GEAR.KEG, GEAR.PROP, GEAR.RAIL, GEAR.AXE, GEAR.HAMMER];
 
 const END_NAMES = ['intake', 'drain'];
 /** What the hose button says, by what it would do. */
@@ -526,7 +526,7 @@ export class Game {
         predictX: this.predicted.x,
         predictY: this.predicted.y,
         loam: local.sel === TOOL.LOAM,
-        arc: localEnt >= 0 && this.world.phase === 0 && (this.world.ents.carry[localEnt] >= 0 || local.sel === TOOL.DYNAMITE || local.sel === TOOL.KEG) ? [local.dx, local.dy] : null,
+        arc: localEnt >= 0 && this.world.phase === 0 && (this.world.ents.carry[localEnt] >= 0 || local.sel === TOOL.DYNAMITE || local.sel === TOOL.KEG || local.sel === TOOL.FLINT) ? [local.dx, local.dy] : null,
         usePredicted: this.predicted.valid,
         alpha: this.lockstep.alpha,
         aimX: this.aimWorldX,
@@ -665,6 +665,11 @@ export class Game {
         if (ev[i + 4] === this.opts.you) {
           this.sfx.build();
           this.overlay.cheer(`Learned: ${SKILL_NAMES[ev[i + 3]]}`);
+        }
+      } else if (type === EV.FLINT) {
+        if (ev[i + 4] === this.opts.you) {
+          this.sfx.build();
+          this.overlay.hint(this.controls.desktop ? 'A flint! Pick it with 7 and throw it with Space. It goes off where it hits.' : 'A flint! Pick it under Tools and throw it. It goes off where it hits.', 5000);
         }
       } else if (type === EV.TRADE) {
         this.sfx.deposit();
@@ -857,6 +862,7 @@ export class Game {
         packs(GEAR.KEG),
         packs(GEAR.PROP),
         packs(GEAR.RAIL),
+        packs(GEAR.FLINT),
       ]);
       if (this.showStats) this.overlay.debug(
         `${this.renderer.frameMs.toFixed(1)} ms/frame  tick ${w.tick}  ` +

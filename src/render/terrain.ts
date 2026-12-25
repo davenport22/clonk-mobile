@@ -411,7 +411,7 @@ vec3 sky(vec2 world, vec2 screen) {
       if (uClimate == 1) { stone = mix(vec3(0.45, 0.24, 0.17), vec3(0.96, 0.68, 0.44), b.r); snow = stone * 1.06; }
       else if (uClimate == 3) { stone = mix(vec3(0.13, 0.09, 0.13), vec3(0.48, 0.32, 0.30), b.r); snow = mix(stone, vec3(0.62, 0.44, 0.40), 0.35); }
       c = mix(stone, snow, b.g);
-      haze = 0.32 + 0.52 * down * down;
+      haze = 0.40 + 0.46 * down * down;
     } else {
       vec3 wood = mix(vec3(0.055, 0.15, 0.115), vec3(0.37, 0.55, 0.27), smoothstep(0.02, 0.62, b.r));
       vec3 lea = mix(vec3(0.24, 0.36, 0.14), vec3(0.66, 0.74, 0.36), b.r);
@@ -501,35 +501,77 @@ vec4 grassBlade(ivec2 c, float surf) {
     if (!isVoid(m)) { if (grassy(m) && isVoid(matAt(c + ivec2(0, k - 1)))) g = k; break; }
   }
   if (g < 0) return vec4(0.0);
-  float sway = sin(uTime * 1.3 + vWorld.x * 0.05) * 0.25;
   float above = float(c.y + g) - vWorld.y;            // height above the ground, cells
-  float gx = (vWorld.x + sway * above * 0.5) * 1.15;
-  float r = hash1(ivec2(int(floor(gx)), 77));
-  float hgt = 1.0 + r * 2.4;
-  if (above > hgt) return vec4(0.0);
-  float body = abs(fract(gx) - 0.5) * 2.0;
-  float a = smoothstep(0.0, 0.25, 1.0 - above / hgt - body * 0.9);
-  vec3 col = mix(vec3(0.27, 0.50, 0.17), vec3(0.66, 0.82, 0.32), clamp(above / hgt, 0.0, 1.0)) * (0.9 + 0.2 * r);
-  if (uClimate == 3) return vec4(mix(vec3(0.34, 0.27, 0.20), vec3(0.66, 0.47, 0.28), clamp(above / hgt, 0.0, 1.0)) * (0.9 + 0.2 * r), a);
+  // Gusts run along the meadow.
+  float sway = (sin(uTime * 1.3 + vWorld.x * 0.05) + 0.6 * sin(uTime * 2.9 + vWorld.x * 0.13)) * 0.17;
+  // Longer in some places than in others.
+  float lush = 0.45 + 0.9 * vnoise(vec2(vWorld.x * 0.11, 41.0));
+  float a = 0.0;
+  vec3 col = vec3(0.0);
+  float gx = 0.0;
+  float r = 0.0;
+  float hgt = 1.0;
+  float body = 1.0;
+  for (int k = 0; k < 2; k++) {
+    float lean = hash1(ivec2(int(floor(vWorld.x * (k == 0 ? 2.1 : 1.5))), 13 + k)) - 0.5;
+    float x = (vWorld.x + (sway + lean * 0.55) * above * 0.5) * (k == 0 ? 2.1 : 1.5) + float(k) * 0.4;
+    float r1 = hash1(ivec2(int(floor(x)), 77 + k));
+    float h1 = (0.7 + r1 * (k == 0 ? 2.6 : 1.9)) * lush;
+    if (above > h1) continue;
+    float b1 = abs(fract(x) - 0.5) * 2.0;
+    float a1 = smoothstep(0.0, 0.3, 1.0 - above / h1 - b1 * 0.85);
+    vec3 c1 = mix(vec3(0.20, 0.37, 0.12), k == 0 ? vec3(0.52, 0.68, 0.27) : vec3(0.66, 0.77, 0.34), clamp(above / h1, 0.0, 1.0)) * (0.82 + 0.34 * r1);
+    col = mix(col, c1, a1);
+    a = max(a, a1);
+    gx = x; r = r1; hgt = h1; body = b1;
+  }
+  if (a <= 0.0) return vec4(0.0);
   // Now and then a flower.
   if (r > 0.955 && above > hgt - 1.1) { col = hash1(ivec2(int(floor(gx)), 5)) > 0.5 ? vec3(1.0, 0.93, 0.55) : vec3(1.0, 0.72, 0.74); a = 1.0 - smoothstep(0.55, 0.75, body); }
   return vec4(col, a);
 }
 
+float wasSolid(ivec2 c) { return isVoid(texelFetch(uBg, clamp(c, ivec2(0), ivec2(uGrid) - 1), 0).r) ? 0.0 : 1.0; }
+
+/** How far this point lies in ground that was there when the island was made, rounded like coverage(). */
+float dugness(vec2 w) {
+  ivec2 b = ivec2(floor(w));
+  // Far from the old outline one look is enough.
+  float corners = wasSolid(b + ivec2(-1, -1)) + wasSolid(b + ivec2(1, -1)) + wasSolid(b + ivec2(-1, 1)) + wasSolid(b + ivec2(1, 1));
+  if (corners < 0.5) return 0.0;
+  if (corners > 3.5) return 1.0;
+  vec2 f = fract(w);
+  vec2 g = 1.0 - f;
+  vec3 wx = vec3(0.5 * g.x * g.x, 0.75 - (f.x - 0.5) * (f.x - 0.5), 0.5 * f.x * f.x);
+  vec3 wy = vec3(0.5 * g.y * g.y, 0.75 - (f.y - 0.5) * (f.y - 0.5), 0.5 * f.y * f.y);
+  float r = 0.0;
+  for (int k = 0; k < 3; k++) {
+    r += wy[k] * dot(wx, vec3(wasSolid(b + ivec2(-1, k - 1)), wasSolid(b + ivec2(0, k - 1)), wasSolid(b + ivec2(1, k - 1))));
+  }
+  return r;
+}
+
 /** Colour of the open air at a point: sky above the ground, tunnel below it. */
 vec3 airColour(ivec2 c, float surf, float open) {
-  // Anything that was solid when the island was made is a dug tunnel.
-  if (!isVoid(texelFetch(uBg, c, 0).r)) return tunnelColour(c) * caveLight(c, surf);
-  if (open >= 0.99) return sky(vWorld, vScreen);
+  // Anything that was solid when the island was made is a dug tunnel, and its
+  // back wall ends in a rounded, slightly ragged line where the sky begins.
+  float dug = dugness(vWorld + (vec2(vnoise(vWorld * 0.55), vnoise(vWorld * 0.55 + 19.0)) - 0.5) * 1.6);
+  dug = smoothstep(0.42, 0.58, dug);
+  vec3 back_ = vec3(0.0);
+  if (dug > 0.0) back_ = tunnelColour(c) * caveLight(c, surf);
+  if (dug >= 1.0) return back_;
+  vec3 air;
   // The back wall of a cave starts somewhere behind its mouth, rough-edged,
   // and the day still falls on it for a way in.
-  float wall = 1.0 - smoothstep(0.60, 0.68, open + (vnoise(vWorld * 0.35) - 0.5) * 0.34 + (vnoise(vWorld * 1.1) - 0.5) * 0.10);
-  if (wall <= 0.0) return sky(vWorld, vScreen);
-  vec3 back_ = tunnelColour(c) * max(caveLight(c, surf), 1.25 * open);
-  if (wall >= 1.0) return back_;
-  // The rock at its rim is thin and catches the light.
-  return mix(sky(vWorld, vScreen), back_ * 1.15, wall);
-
+  float wall = open >= 0.99 ? 0.0 : 1.0 - smoothstep(0.60, 0.68, open + (vnoise(vWorld * 0.35) - 0.5) * 0.34 + (vnoise(vWorld * 1.1) - 0.5) * 0.10);
+  if (wall <= 0.0) air = sky(vWorld, vScreen);
+  else {
+    vec3 cave = tunnelColour(c) * max(caveLight(c, surf), 1.25 * open);
+    // The rock at its rim is thin and catches the light.
+    air = wall >= 1.0 ? cave : mix(sky(vWorld, vScreen), cave * 1.15, wall);
+  }
+  // The rim of the wall catches the light too.
+  return mix(air, back_ * (1.0 + 0.45 * (1.0 - dug)), dug);
 }
 
 
@@ -679,7 +721,7 @@ vec4 liquid(uint lm, ivec2 c, float wet, float open) {
 }
 
 /** Fully shaded material colour, including relief and edge lighting. */
-vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad) {
+vec3 solidColour(uint m, ivec2 c, float surf, float open_, float cov, vec2 grad) {
   float margin = 1.0;
   if (m != 10u) {
     // Seams wander a little off the grid, as the edge of a real vein does.
@@ -698,9 +740,17 @@ vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad)
     float humus = 1.0 - smoothstep(2.0, 9.0 + 3.0 * vnoise(vWorld * 0.08), below);
     col = mix(col, col * vec3(0.62, 0.55, 0.48), humus * 0.8);
     // A green cap where the soil meets daylight, or what grows there instead.
-    vec3 cap = uClimate == 1 ? vec3(0.80, 0.66, 0.40) : uClimate == 3 ? vec3(0.42, 0.33, 0.24) : vec3(0.30, 0.50, 0.17);
-    if (isVoid(matAt(c + ivec2(0, -1))) && below < 3.0) col = mix(col, cap, 0.85);
-    else if (isVoid(matAt(c + ivec2(0, -2))) && below < 4.0) col = mix(col, cap * 0.78, 0.45);
+    vec3 cap = uClimate == 1 ? vec3(0.80, 0.66, 0.40) : uClimate == 3 ? vec3(0.42, 0.33, 0.24) : mix(vec3(0.17, 0.31, 0.10), vec3(0.31, 0.42, 0.15), vnoise(vec2(vWorld.x * 0.07, 1.0)));
+    if (open_ > 0.6 && (isVoid(matAt(c + ivec2(0, -1))) || isVoid(matAt(c + ivec2(0, -2))) || isVoid(matAt(c + ivec2(0, -3))))) {
+      // Turf hangs over the edge in tufts of uneven length, following the
+      // rounded outline and not the cells.
+      float hang = 0.9 + 2.3 * vnoise(vec2(vWorld.x * 0.9, 3.0)) * vnoise(vec2(vWorld.x * 0.23, 8.0)) + 0.5 * vnoise(vec2(vWorld.x * 3.3, 5.0));
+      float up = 1.0 - coverage(vWorld - vec2(0.0, hang)).x;
+      float turf = smoothstep(0.42, 0.62, up);
+      float blade = vnoise(vec2(vWorld.x * 3.6, vWorld.y * 0.6)) * 0.6 + vnoise(vec2(vWorld.x * 1.1, vWorld.y * 1.4)) * 0.4;
+      vec3 green = cap * mix(0.40, 1.45, blade) * mix(0.72, 1.0, smoothstep(0.5, 0.95, up));
+      col = mix(col, green, turf * 0.94);
+    }
   }
   col = mix(col, col * vec3(0.86, 0.88, 0.94), smoothstep(10.0, 260.0, below));
 
@@ -784,7 +834,7 @@ void main() {
     // what antialiases the outline.
     uint sm = isVoid(m) ? nearestSolid(c) : m;
     if (sm != 0u) {
-      col = mix(col, solidColour(sm, c, soft, depth, cov, grad), fill);
+      col = mix(col, solidColour(sm, c, soft, open, cov, grad), fill);
       if (fill > 0.5) lit = true;
     }
   }

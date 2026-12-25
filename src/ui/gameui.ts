@@ -9,7 +9,7 @@ import { TOOL } from '../sim/input';
 export const RADIAL_BOX = 300;
 export const RADIAL_RADIUS = 124;
 /** Degrees between slices, the first at -210. */
-export const RADIAL_STEP = 25;
+export const RADIAL_STEP = 24;
 
 export const TOOL_META = [
   { icon: ICONS.shovel, label: 'Dig', verb: 'DIG', tool: TOOL.SHOVEL },
@@ -18,12 +18,13 @@ export const TOOL_META = [
   { icon: 'keg', label: 'Keg', verb: 'KEG', tool: TOOL.KEG },
   { icon: ICONS.prop, label: 'Prop', verb: 'PROP', tool: TOOL.PROP },
   { icon: ICONS.rail, label: 'Rails', verb: 'RAILS', tool: TOOL.RAIL },
+  { icon: 'flint', label: 'Flint', verb: 'THROW', tool: TOOL.FLINT },
 ];
 
 /** Icon of a tool in the bar. Sprites are only cut once a page exists, hence a function. */
 const toolIcon = (i: number): string => {
   const ic = TOOL_META[i].icon;
-  return ic === 'loam' ? chunkIcon(CHUNK_KIND.LOAM) : ic === 'stick' ? gearIcon(3) : ic === 'keg' ? gearIcon(4) : ic;
+  return ic === 'loam' ? chunkIcon(CHUNK_KIND.LOAM) : ic === 'stick' ? gearIcon(3) : ic === 'keg' ? gearIcon(4) : ic === 'flint' ? gearIcon(7) : ic;
 };
 
 const BUILDING_ICON: Record<number, string> = {
@@ -34,7 +35,7 @@ const BUILDING_ICON: Record<number, string> = {
 type Help = 'keys' | 'mouse' | 'touch';
 const K = (...k: string[]): string => k.map((x) => `<kbd>${x}</kbd>`).join('');
 const CREW_KEYS: Array<[string, string]> = [
-  ['Pick a tool', `${K('1')} to ${K('6')}`],
+  ['Pick a tool', `${K('1')} to ${K('7')}`],
   ['Throw, or put down in the base', K('Q')],
   ['Build, Base', K('B', 'E')],
   ['In a window', `arrows, ${K('Enter')}`],

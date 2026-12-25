@@ -69,6 +69,74 @@ function drawParticle(g: CanvasRenderingContext2D, ox: number, oy: number): Rect
   return { x: ox + 44, y: oy + 44, w: 6, h: 6 };
 }
 
+/** Four crumbs of ground, lit from above, to be tinted; a drop; a spark; a leaf; a splinter. */
+function drawBits(g: CanvasRenderingContext2D, ox: number, oy: number, sprites: Record<string, Rect>): void {
+  const cell = (k: number): [number, number, Rect] => {
+    const x = ox + 4 + (k % 4) * 23;
+    const y = oy + 4 + (k >> 2) * 23;
+    return [x + 9, y + 9, { x, y, w: 18, h: 18 }];
+  };
+  const shape = (pts: number[][], cx: number, cy: number, fill: string | CanvasGradient): void => {
+    g.fillStyle = fill;
+    g.beginPath();
+    for (const [px_, py_] of pts) g.lineTo(cx + px_, cy + py_);
+    g.closePath();
+    g.fill();
+  };
+  const crumbs = [
+    [[-7, 1], [-4, -6], [2, -7], [7, -2], [5, 5], [-2, 7]],
+    [[-6, -3], [0, -7], [6, -4], [7, 3], [1, 6], [-6, 4]],
+    [[-7, -1], [-2, -5], [5, -5], [6, 1], [2, 6], [-5, 5]],
+    [[-5, -5], [3, -6], [7, 1], [3, 7], [-4, 5], [-7, 0]],
+  ];
+  crumbs.forEach((pts, k) => {
+    const [cx, cy, r] = cell(k);
+    const v = g.createLinearGradient(cx - 4, cy - 7, cx + 4, cy + 7);
+    v.addColorStop(0, '#ffffff');
+    v.addColorStop(0.45, '#c4c4c4');
+    v.addColorStop(1, '#5e5e5e');
+    shape(pts, cx, cy, v);
+    sprites[`crumb${k}`] = r;
+  });
+  {
+    const [cx, cy, r] = cell(4);
+    const v = g.createRadialGradient(cx, cy, 0, cx, cy, 9);
+    v.addColorStop(0, 'rgba(255,255,255,1)');
+    v.addColorStop(0.28, 'rgba(255,255,255,0.95)');
+    v.addColorStop(0.5, 'rgba(255,255,255,0.3)');
+    v.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = v;
+    g.fillRect(r.x, r.y, 18, 18);
+    sprites.spark = r;
+  }
+  {
+    // A drop, long along x: it is turned the way it flies.
+    const [cx, cy, r] = cell(5);
+    g.fillStyle = 'rgba(255,255,255,0.8)';
+    g.beginPath();
+    g.moveTo(cx - 8, cy);
+    g.quadraticCurveTo(cx + 2, cy - 5, cx + 7, cy - 1);
+    g.quadraticCurveTo(cx + 8, cy + 3, cx + 3, cy + 3.5);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.fillRect(cx + 2, cy - 2, 3, 2);
+    sprites.drop = r;
+  }
+  {
+    const [cx, cy, r] = cell(6);
+    shape([[-8, 0], [-2, -4], [4, -3], [8, 0], [3, 4], [-3, 3]], cx, cy, '#d8d8d8');
+    shape([[-8, 0], [-2, -4], [4, -3], [8, 0]], cx, cy, '#ffffff');
+    sprites.leaf = r;
+  }
+  {
+    const [cx, cy, r] = cell(7);
+    shape([[-8, -1], [5, -3], [8, 0], [6, 2], [-7, 2]], cx, cy, '#d0d0d0');
+    shape([[-8, -1], [5, -3], [8, 0], [-7, 0]], cx, cy, '#ffffff');
+    sprites.splinter = r;
+  }
+}
+
 /** A soft round blob, used for smoke and explosion puffs. */
 function drawPuff(g: CanvasRenderingContext2D, ox: number, oy: number): Rect {
   const cx = ox + 48;
@@ -169,6 +237,10 @@ function drawAtlas(): Atlas {
   {
     const [ox, oy] = next();
     sprites.puff = drawPuff(g, ox, oy);
+  }
+  {
+    const [ox, oy] = next();
+    drawBits(g, ox, oy, sprites);
   }
 
   // Workers: their own band below the small sprites, packed on shelves.

@@ -138,6 +138,18 @@ export class SpriteBatch {
     this.quad(rect, tl[0], tl[1], tr[0], tr[1], bl[0], bl[1], br[0], br[1], r, g, b, a);
   }
 
+  /** A sprite turned by `angle` about its middle, `w` by `h` world pixels large. */
+  turned(rect: Rect, cx: number, cy: number, w: number, h: number, angle: number, r = 255, g = 255, b = 255, a = 255): void {
+    if (this.count >= MAX_QUADS) return;
+    const c = Math.cos(angle) / 2;
+    const s = Math.sin(angle) / 2;
+    const ux = w * c;
+    const uy = w * s;
+    const vx = -h * s;
+    const vy = h * c;
+    this.quad(rect, cx - ux - vx, cy - uy - vy, cx + ux - vx, cy + uy - vy, cx - ux + vx, cy - uy + vy, cx + ux + vx, cy + uy + vy, r, g, b, a);
+  }
+
   private quad(rect: Rect, x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, r: number, g: number, b: number, a: number): void {
     const u0 = rect.x / this.atlas.canvas.width;
     const v0 = rect.y / this.atlas.canvas.height;

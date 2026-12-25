@@ -2,7 +2,9 @@ import { CHUNK_COUNT, GRID_H, GRID_W, MAX_ENTITIES, MAX_PLAYERS, MAX_TEAMS } fro
 import { CHUNK_KIND_COUNT } from '../data/materials';
 import { createWorld, type World, settlementState } from './world';
 
-const MAGIC = 0x554e4431; // "UND1"
+const MAGIC = 0x554e4432; // "UND2"
+/** Before there were flints: seven kinds of gear per team instead of eight. */
+const MAGIC_7 = 0x554e4431; // "UND1"
 
 /**
  * Full world serialisation, used for the desync resync path (PRD 6.4). The
@@ -147,7 +149,8 @@ export function serialize(w: World): Uint8Array {
 export function deserialize(data: Uint8Array): World {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let o = 0;
-  if (v.getUint32(o) !== MAGIC) throw new Error('bad snapshot');
+  const magic = v.getUint32(o);
+  if (magic !== MAGIC && magic !== MAGIC_7) throw new Error('bad snapshot');
   o += 4;
   const tick = v.getUint32(o);
   o += 4;
@@ -194,7 +197,15 @@ export function deserialize(data: Uint8Array): World {
 
   ri(w.gold, 4, true);
   ri(w.coins, 4, true);
-  for (const a of settlementState(w)) ri(a, a.BYTES_PER_ELEMENT as 1 | 4, false);
+  for (const a of settlementState(w)) {
+    if (magic === MAGIC_7 && (a === w.gear || a === w.queue)) {
+      for (let i = 0; i < a.length; i++) {
+        if ((i & 7) === 7) continue;
+        a[i] = v.getInt32(o);
+        o += 4;
+      }
+    } else ri(a, a.BYTES_PER_ELEMENT as 1 | 4, false);
+  }
   ri(w.kills, 4, true);
   ri(w.lorryStore, 4, true);
   ri(w.isBot, 1, false);

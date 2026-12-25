@@ -39,7 +39,7 @@ import { clearBore, glide, planBore, type Bore } from './bore';
 import { hurt } from './explode';
 import { aimsLoam, standing, stepLoam } from './loam';
 import { lorryAt, push } from './lorry';
-import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
+import { GEAR, findFlint, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { loadOf, roomFor, shoulder, unload } from './load';
 import { SKILL, XP, dug, gain, knows, newcomer } from './skill';
 import { powered, placeSite, supply, takeSupply } from './settle';
@@ -146,7 +146,7 @@ function wallNear(w: World, px: number, py: number, facing: number): number {
 /** Standing at a catapult with something for it: then up sets the arc instead of jumping. */
 export function aimsShot(w: World, id: number, inp: InputFrame): boolean {
   if (inp.dx !== 0 && stickDir(inp.dx) !== 0) return false;
-  if (w.ents.carry[id] < 0 && inp.sel !== TOOL.DYNAMITE && inp.sel !== TOOL.KEG) return false;
+  if (w.ents.carry[id] < 0 && inp.sel !== TOOL.DYNAMITE && inp.sel !== TOOL.KEG && inp.sel !== TOOL.FLINT) return false;
   return catapultAt(w, id) >= 0;
 }
 
@@ -500,6 +500,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       else if (inp.sel === TOOL.ELEVATOR) placeSite(w, id, EK.ELEVATOR);
       else if (inp.sel === TOOL.DYNAMITE) setCharge(w, id, GEAR.STICK, FUSE_TICKS, sx, sy);
       else if (inp.sel === TOOL.KEG) setCharge(w, id, GEAR.KEG, FUSE_TICKS, sx, sy);
+      else if (inp.sel === TOOL.FLINT) setCharge(w, id, GEAR.FLINT, 0, sx, sy);
       else if (inp.sel === TOOL.PROP) setProp(w, id);
       else if (inp.sel === TOOL.RAIL) layRails(w, id);
       else if (inp.sel === TOOL.LORRY) placeLorry(w, id);
@@ -685,6 +686,7 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
     }
   }
   dug(w, id, cells);
+  findFlint(w, id, material, cells);
   // Undermining a tree brings it down as surely as cutting it.
   fellAround(w, tx, ty);
   spoil(w, tx, ty);
@@ -714,6 +716,7 @@ function digBore(w: World, id: number, b: Bore): void {
   });
   if (m < 0) return;
   dug(w, id, cells);
+  findFlint(w, id, m, cells);
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
   fellAround(w, cx, cy);

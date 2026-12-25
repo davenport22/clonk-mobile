@@ -68,9 +68,10 @@ export const TOOL = {
   KEG: 7,
   PROP: 8,
   RAIL: 9,
+  FLINT: 10,
 };
 
-export const TOOL_COUNT = 10;
+export const TOOL_COUNT = 11;
 export const INPUT_BYTES = 12;
 
 export const NEUTRAL: InputFrame = { dx: 0, dy: 0, ax: 0, ay: 0, buttons: 0, sel: 0, cmd: 0, seq: 0, cx: 0, cy: 0 };

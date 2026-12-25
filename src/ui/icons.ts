@@ -51,4 +51,4 @@ export const sprite = (name: string): string => `<img class="i" src="${spriteUrl
 export const chunkIcon = (kind: number): string => sprite(`item${kind}`);
 /** A piece of gear, by GEAR id. */
 export const gearIcon = (g: number): string =>
-  [ '', ICONS.axe, ICONS.hammer, '', '', ICONS.prop, ICONS.rail ][g] || (g === 3 ? sprite('dyn0') : g === 4 ? sprite('keg0') : '');
+  [ '', ICONS.axe, ICONS.hammer, '', '', ICONS.prop, ICONS.rail ][g] || (g === 3 ? sprite('dyn0') : g === 4 ? sprite('keg0') : g === 7 ? sprite('flint') : '');
