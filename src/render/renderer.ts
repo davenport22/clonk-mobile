@@ -809,6 +809,8 @@ export class Renderer {
           const loaded = lorryLoad(w, i) > 0 ? 1 : 0;
           this.batch.named(`lorry${loaded}`, x, y - 1, e.facing[i] < 0 ? -1 : 1);
         } else if (kind === EK.ITEM) {
+          // What somebody carries is drawn with them.
+          if ((e.flags[i] & EF.CARRIED) !== 0) continue;
           this.batch.named(`item${e.item[i]}`, x, y, 1);
         } else if (kind === EK.DYNAMITE) {
           // The fuse blinks faster the closer it is to going off.
@@ -841,6 +843,9 @@ export class Renderer {
             g = 150;
             b = 140;
           }
+          // The load rides on the back, where it fits a tunnel, not over the head.
+          const load = e.carry[i];
+          if (load >= 0) this.batch.named(`item${e.item[load]}`, x - flip * 3.2, y - 1.4, flip);
           this.batch.named(`worker${e.team[i]}_${frame}`, x, y, flip, r, g, b);
           if (e.player[i] === view.localPlayer) {
             const tc = TEAM_COLORS_RGB[e.team[i]];

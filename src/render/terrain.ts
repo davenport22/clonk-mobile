@@ -265,17 +265,34 @@ uint votedMaterial(uint m, ivec2 c, out float margin) {
   return pick;
 }
 
-/** Smoothly interpolated solidity, so cell corners round off. */
-float coverage(vec2 w) {
-  vec2 p = w - 0.5;
-  ivec2 b = ivec2(floor(p));
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float s00 = solidF(b);
-  float s10 = solidF(b + ivec2(1, 0));
-  float s01 = solidF(b + ivec2(0, 1));
-  float s11 = solidF(b + ivec2(1, 1));
-  return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
+/**
+ * Smoothed solidity and its slope, from the nine cells round a point under a
+ * quadratic B-spline. Wide enough that a dug slant, one cell up for two along,
+ * comes out as a straight line and not as a flight of stairs.
+ */
+vec3 coverage(vec2 w) {
+  ivec2 b = ivec2(floor(w));
+  vec2 f = fract(w);
+  vec2 g = 1.0 - f;
+  vec3 wx = vec3(0.5 * g.x * g.x, 0.75 - (f.x - 0.5) * (f.x - 0.5), 0.5 * f.x * f.x);
+  vec3 wy = vec3(0.5 * g.y * g.y, 0.75 - (f.y - 0.5) * (f.y - 0.5), 0.5 * f.y * f.y);
+  vec3 dx = vec3(-g.x, 1.0 - 2.0 * f.x, f.x);
+  vec3 dy = vec3(-g.y, 1.0 - 2.0 * f.y, f.y);
+  vec3 r = vec3(0.0);
+  for (int k = 0; k < 3; k++) {
+    vec3 row = vec3(solidF(b + ivec2(-1, k - 1)), solidF(b + ivec2(0, k - 1)), solidF(b + ivec2(1, k - 1)));
+    float s = dot(row, wx);
+    r += vec3(s * wy[k], dot(row, dx) * wy[k], s * dy[k]);
+  }
+  return r;
+}
+
+/** How closely a column is roofed over at this height: 1 right under the roof, 0 four cells below. */
+float roofed(int x, int y) {
+  for (int k = 1; k <= 4; k++) {
+    if (!isAir(matAt(ivec2(x, y - k)))) return clamp(1.0 - (vWorld.y - float(y - k + 1)) / 4.0, 0.0, 1.0);
+  }
+  return 0.0;
 }
 
 
@@ -300,10 +317,8 @@ vec3 tunnelColour(ivec2 c) {
   occ /= 12.8;
   col *= 1.0 - 0.45 * occ;
   // The ceiling casts a soft shadow on the back wall below it.
-  float over = 0.0;
-  for (int k = 1; k <= 4; k++) {
-    if (!isAir(matAt(c + ivec2(0, -k)))) { over = 1.0 - float(k - 1) / 4.0; break; }
-  }
+  int side = int(floor(vWorld.x - 0.5));
+  float over = mix(roofed(side, c.y), roofed(side + 1, c.y), fract(vWorld.x - 0.5));
   return col * (1.0 - 0.25 * over);
 
 }
@@ -721,16 +736,9 @@ vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad)
   col *= 1.0 - 0.18 * sunShadow(c, surf);
 
   // Edges facing open space: lit from above, shadowed underneath.
-  int up = 9;
-  if (isAir(matAt(c + ivec2(0, -1)))) up = 1;
-  else if (isAir(matAt(c + ivec2(0, -2)))) up = 2;
-  int dn = 9;
-  if (isAir(matAt(c + ivec2(0, 1)))) dn = 1;
-  else if (isAir(matAt(c + ivec2(0, 2)))) dn = 2;
-  if (up == 1) col *= 1.16;
-  else if (up == 2) col *= 1.07;
-  if (dn == 1) col *= 0.78;
-  else if (dn == 2) col *= 0.9;
+  // Read off the smoothed outline, so the rim follows it and not the cells.
+  if (isAir(matAt(c + ivec2(0, -1))) || isAir(matAt(c + ivec2(0, -2)))) col *= 1.0 + 0.18 * (1.0 - coverage(vWorld - vec2(0.0, 1.4)).x);
+  if (isAir(matAt(c + ivec2(0, 1))) || isAir(matAt(c + ivec2(0, 2)))) col *= 1.0 - 0.24 * (1.0 - coverage(vWorld + vec2(0.0, 1.4)).x);
 
   // Daylight falls off with depth, gently: underground stays readable.
   col *= mix(1.0, 0.7, smoothstep(8.0, 200.0, below));
@@ -754,8 +762,9 @@ void main() {
   // this pixel is solid, so boundaries become smooth curves instead of the
   // stair-steps of the underlying cell grid - the difference between a tile map
   // and a landscape.
-  float cov = coverage(vWorld);
-  vec2 grad = vec2(coverage(vWorld + vec2(1.2, 0.0)) - cov, coverage(vWorld + vec2(0.0, 1.2)) - cov);
+  vec3 edge = coverage(vWorld);
+  float cov = edge.x;
+  vec2 grad = edge.yz;
   float fill = smoothstep(0.44, 0.56, cov);
 
   vec3 col;

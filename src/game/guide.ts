@@ -53,9 +53,9 @@ const SAY: Array<Record<Hands, string>> = [
     mouse: 'Walk to the tree with A and D',
   },
   {
-    touch: 'Hold Dig and lean towards the trunk',
-    keys: 'Fell it: stand beside the trunk, hold D',
-    mouse: 'Fell it: hold the left button towards the trunk',
+    touch: 'Fell it: face the trunk and double tap Dig',
+    keys: 'Fell it: face the trunk and double tap D',
+    mouse: 'Fell it: face the trunk and double click',
   },
   {
     touch: 'Walk over a log to pick it up, then carry it home',

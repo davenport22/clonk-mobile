@@ -33,6 +33,7 @@ import {
   placeLorry,
 } from './build';
 import { strike } from './animal';
+import { clearBore, glide, planBore, type Bore } from './bore';
 import { hurt } from './explode';
 import { aimsLoam, standing, stepLoam } from './loam';
 import { lorryAt, push } from './lorry';
@@ -70,10 +71,6 @@ const DIG_PROBE = 10;
 /** Work units per unit of material hardness. Set so that digging through earth
  *  advances at roughly walking speed. */
 const DIG_MULT = 8;
-
-/** How far ahead there may be ground for a digging worker to keep walking: the
- *  furthest a stroke can clear, and a little over. */
-const FOLLOW = DIG_PROBE + DIG_RADIUS + 2;
 
 const STICK_DEAD = 20;
 /** How far to either side a climbing worker reaches for a wall, in cells. */
@@ -136,35 +133,32 @@ function wallNear(w: World, px: number, py: number, facing: number): number {
   return 0;
 }
 
-/**
- * Whether a worker holding the shovel that way has ground ahead to dig, and so
- * walks on into its own tunnel. A tree or timber in the way is cut standing
- * still, and anything the shovel cannot take ends the walk.
- */
-function digsOn(w: World, id: number, px: number, py: number, dx: number, dy: number, inp: InputFrame): boolean {
-  if (treeInFront(w, px, py + HH, dx !== 0 ? dx : w.ents.facing[id], inp.ay) >= 0) return false;
-  const axe = dy === 0 && hasGear(w, id, GEAR.AXE);
-  // The whole front of the body counts, not only the middle: a crumb at the
-  // feet or over the head has to go before the tunnel is one to walk through.
-  const half = dx === 0 ? HW : HH;
-  let ground = false;
-  for (let s = -half; s <= half; s++) {
-    for (let r = 1; r <= FOLLOW; r++) {
-      const x = px + dx * (HW + r) + (dx === 0 ? s : 0);
-      const y = py + dy * (HH + r) + (dx === 0 ? 0 : s);
-      const m = at(w, x, y);
-      if (m === MAT.WOOD) {
-        if (axe && r <= DIG_PROBE) return false;
-        continue;
-      }
-      if (DIGGABLE[m] === 1) {
-        ground = true;
-        break;
-      }
-      if (SOLID[m] === 1) break;
-    }
+/** Somebody steered by hand, not a bot and not a worker on its own. */
+function byHand(w: World, id: number): boolean {
+  const p = w.ents.player[id];
+  return p >= 0 && w.playerEnt[p] === id && w.isBot[p] === 0;
+}
+
+/** Whether this player has told the worker to fell the tree it stands at. */
+function fells(w: World, id: number, inp: InputFrame): boolean {
+  if ((inp.buttons & BTN.CHOP) === 0 || inp.sel !== TOOL.SHOVEL || !byHand(w, id)) return false;
+  const e = w.ents;
+  return treeInFront(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0) >= 0;
+}
+
+/** How a worker steered by hand digs this tick, or null. Aim first, stick second, facing last. */
+function boring(w: World, id: number, inp: InputFrame): Bore | null {
+  if (inp.sel !== TOOL.SHOVEL || (inp.buttons & BTN.ACTION) === 0 || !byHand(w, id) || fells(w, id, inp)) return null;
+  const e = w.ents;
+  let dx = stickDir(inp.ax);
+  let dy = stickDir(inp.ay);
+  if (dx === 0 && dy === 0) {
+    dx = stickDir(inp.dx);
+    dy = stickDir(inp.dy);
   }
-  return ground;
+  if (dx === 0 && dy === 0) dx = e.facing[id];
+  const held = inWater(w, id) || elevatorAt(w, Fx.floor(e.x[id]), Fx.floor(e.y[id])) >= 0;
+  return planBore(w, id, dx, dy, held);
 }
 
 /**
@@ -256,28 +250,15 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   const px = Fx.floor(e.x[id]);
   const py = Fx.floor(e.y[id]);
 
-  // Holding the shovel is enough to drive a tunnel: with the legs left to
-  // themselves the worker follows its own digging. Down needs no help.
-  let follows = false;
-  // Walking and digging the same way: the shovel leads while there is ground,
-  // a tree is felled standing, and over open ground the legs just walk on.
-  if (steered && w.isBot[p] === 0 && sx !== 0 && sy === 0 && sx === aimX && inp.sel === TOOL.SHOVEL && (inp.buttons & BTN.ACTION) !== 0) {
-    const ay = stickDir(inp.ay);
-    if (treeInFront(w, px, py + HH, sx, inp.ay) >= 0) sx = 0;
-    else if (digsOn(w, id, px, py, sx, ay, inp)) {
-      follows = true;
-      if (ay < 0) sy = ay;
-    }
+  const human = byHand(w, id);
+  const bore = human ? boring(w, id, inp) : null;
+  if (human && fells(w, id, inp)) {
+    sx = 0;
+    sy = 0;
   }
-  if (sx === 0 && sy === 0 && steered && w.isBot[p] === 0 && inp.sel === TOOL.SHOVEL && (inp.buttons & BTN.ACTION) !== 0) {
-    const ay = stickDir(inp.ay);
-    const ahead = aimX === 0 && ay === 0 ? e.facing[id] : aimX;
-    if ((ahead !== 0 || ay < 0) && digsOn(w, id, px, py, ahead, ay, inp)) {
-      follows = true;
-      sx = ahead;
-      if (ay < 0) sy = ay;
-    }
-  }
+  // Pointed up with nothing left to dig: climb on out of the shaft.
+  const follows = human && bore === null && sx === 0 && sy === 0 && inp.sel === TOOL.SHOVEL && (inp.buttons & BTN.ACTION) !== 0 && aimX === 0 && stickDir(inp.ay) < 0;
+  if (follows) sy = -1;
 
   const wet = inWater(w, id);
   const wasWet = (e.flags[id] & EF.IN_WATER) !== 0;
@@ -298,12 +279,20 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   hazards(w, id, px, py);
   if (e.kind[id] !== EK.CLONK) return;
 
+  if (bore !== null) {
+    glide(w, id, bore, bore.vy === 0 && !wet);
+    setFlag(w, id, EF.IN_LIFT, false);
+    setFlag(w, id, EF.CLIMBING, false);
+    setFlag(w, id, EF.HANGING, false);
+    setFlag(w, id, EF.GROUNDED, grounded(w, id, HW, HH));
+    return;
+  }
+
   const lift = elevatorAt(w, px, py);
   let onGround = grounded(w, id, HW, HH);
   let climbing = false;
   let walking = false;
   let hanging = false;
-  const human = steered && w.isBot[p] === 0;
 
   if (lift >= 0 && !wet) {
     setFlag(w, id, EF.IN_LIFT, true);
@@ -397,6 +386,11 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
 /** One full clonk tick: movement, then the contextual action. */
 export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const e = w.ents;
+  const human = byHand(w, id);
+  const chops = fells(w, id, inp);
+  // Dig first, then move into what was dug.
+  const bore = boring(w, id, inp);
+  if (bore !== null) digBore(w, id, bore);
   moveClonk(w, id, inp);
 
   const sx = stickDir(inp.dx);
@@ -410,9 +404,8 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   if (throwEdge) throwCarried(w, id, sx, sy);
   if ((inp.buttons & BTN.TAKE) !== 0 && !takeSupply(w, id) && !hasGear(w, id, GEAR.STICK)) equip(w, id, GEAR.STICK);
   if ((inp.buttons & BTN.LADDER) !== 0) {
-    const pays = owner >= 0 && w.playerEnt[owner] === id && w.isBot[owner] === 0;
     const edge = (prevBtn & BTN.LADDER) === 0;
-    if ((pays && edge) || (w.tick & 3) === 0) layLadder(w, id, pays, edge);
+    if ((human && edge) || (w.tick & 3) === 0) layLadder(w, id, human, edge);
   }
 
   if (e.timer[id] > 0) e.timer[id]--;
@@ -425,6 +418,13 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
     // In the base with a building waiting, the same button hands out what it needs.
     if (actionEdge && takeSupply(w, id)) {
       e.aux[id] = 0;
+    } else if (chops) {
+      chopTree(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0);
+      setFlag(w, id, EF.DIGGING, true);
+    } else if (bore !== null) {
+      e.aux[id] = 0;
+      setFlag(w, id, EF.DIGGING, true);
+      swing(w, id, sx, sy, inp);
     } else if (actionHeld) {
       // Contextual, in order: hit whoever is in reach, chop the tree in
       // front, dig, and failing all three, throw what is being carried.
@@ -432,12 +432,13 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       const feet = Fx.floor(e.y[id]) + HH;
       if (
         !swing(w, id, sx, sy, inp) &&
-        !chopTree(w, Fx.floor(e.x[id]), feet, facing, inp.ay) &&
-        !dig(w, id, sx, sy, inp) &&
+        // A tree takes a double tap from somebody steered by hand (BTN.CHOP).
+        (human || !chopTree(w, Fx.floor(e.x[id]), feet, facing, inp.ay)) &&
+        !dig(w, id, sx, sy, inp, human) &&
         actionEdge &&
         // Only a person means it as a throw. A worker on its own that swings
         // at nothing must not fling away the gold it is bringing home.
-        owner >= 0 && w.playerEnt[owner] === id && w.isBot[owner] === 0 &&
+        human &&
         // Whoever aims has a throw button; a stroke at thin air is only that.
         inp.ax === 0 && inp.ay === 0
       ) {
@@ -498,8 +499,11 @@ export function crumb(w: World, cx: number, cy: number, dx: number, dy: number):
   return -1;
 }
 
-/** Returns true when there was something to dig. */
-function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boolean {
+/**
+ * One stroke of a worker on its own. Returns true when there was something to
+ * dig. Somebody steered by hand digs with bore.ts and only fells timber here.
+ */
+function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame, timber: boolean): boolean {
   const e = w.ents;
   const ax = stickDir(inp.ax);
   const ay = stickDir(inp.ay);
@@ -533,7 +537,7 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boo
       }
     }
   }
-  for (let r = 1; r <= DIG_PROBE && tx < 0; r++) {
+  for (let r = 1; r <= DIG_PROBE && tx < 0 && !timber; r++) {
     const qx = ox + dx * r;
     const qy = oy + dy * r;
     const m = at(w, qx, qy);
@@ -544,7 +548,7 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame): boo
       break;
     }
   }
-  if (tx < 0) {
+  if (tx < 0 && !timber) {
     const c = crumb(w, cx, cy, dx, dy);
     if (c >= 0) {
       tx = c % GRID_W;
@@ -635,15 +639,38 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
   }
   // Undermining a tree brings it down as surely as cutting it.
   fellAround(w, tx, ty);
+  spoil(w, tx, ty);
+  pushEvent(w, EV.DIG, tx, ty, material, w.ents.team[id]);
+}
+
+/** Turns what has been dug so far into chunks, as far as it goes. */
+function spoil(w: World, x: number, y: number): void {
   for (let k = 0; k < CHUNK_KIND_COUNT; k++) {
     const per = CELLS_PER_ITEM[k];
     if (per <= 0) continue;
     while (w.digRemainder[k] >= per) {
       w.digRemainder[k] -= per;
-      spawnChunk(w, tx, ty, k);
+      spawnChunk(w, x, y, k);
     }
   }
-  pushEvent(w, EV.DIG, tx, ty, material, w.ents.team[id]);
+}
+
+/** Clears the way for a worker digging by hand, with what comes of it. */
+function digBore(w: World, id: number, b: Bore): void {
+  const e = w.ents;
+  const m = clearBore(w, id, b, (took) => {
+    const yk = YIELD[took];
+    if (yk !== 255) w.digRemainder[yk]++;
+  });
+  if (m < 0) return;
+  const cx = Fx.floor(e.x[id]);
+  const cy = Fx.floor(e.y[id]);
+  fellAround(w, cx, cy);
+  spoil(w, cx, cy);
+  // Dust and the scrape of the blade at its edge, a few times a second.
+  if (w.tick % 7 !== 0) return;
+  const lean = (v: number): number => (v > 0 ? 6 : v < 0 ? -6 : 0);
+  pushEvent(w, EV.DIG, cx + lean(b.vx), cy + lean(b.vy), m, e.team[id]);
 }
 
 const fellStack: number[] = [];

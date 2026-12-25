@@ -44,6 +44,8 @@ export const BTN = {
   LADDER: 16,
   /** Take a chunk a building site needs out of the base. */
   TAKE: 32,
+  /** Fell the tree in front: a double tap of the shovel, never a plain hold. */
+  CHOP: 64,
 };
 
 /**

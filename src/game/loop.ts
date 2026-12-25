@@ -19,6 +19,7 @@ import { markAllChunks, setCell } from '../sim/grid';
 import { CMD, crewOf } from '../sim/crew';
 import { Controls } from '../input/controls';
 import type { Relay } from '../net/client';
+import { HH } from '../sim/clonk';
 import { Lockstep } from '../net/lockstep';
 import type { Bundle, ServerMsg } from '../net/protocol';
 import {
@@ -31,7 +32,8 @@ import { deserialize, serialize } from '../sim/snapshot';
 import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
 import { HOSE_ACT, hoseOffer } from '../sim/hose';
 import { gridOf, onLine, wired } from '../sim/wires';
-import { TOOL } from '../sim/input';
+import { BTN, TOOL } from '../sim/input';
+import { treeInFront } from '../sim/tree';
 import { HAZARD } from '../sim/hazard';
 import { SCENARIOS, goalsMet } from '../sim/scenario';
 import {
@@ -180,6 +182,7 @@ export class Game {
       this.renderer.camera.tactical = on;
       this.overlay.hint(on ? 'Tactical view' : 'Close view', 1200);
     };
+    this.controls.atTree = () => this.treeAt() >= 0;
     this.controls.onPause = () => this.togglePause();
     this.overlay.onPause = () => this.togglePause();
     this.controls.canOrder = () => crewOf(this.world, opts.you, []) > 1;
@@ -225,10 +228,10 @@ export class Game {
     if (opts.resume) this.overlay.hint('Welcome back. Everything is where you left it.', 3000);
     else if (!opts.guide) this.overlay.hint(
       !this.controls.desktop
-        ? 'Left thumb walks, push up to jump. Hold Dig and lean to dig or chop. Gold has to be blasted.'
+        ? 'Left thumb walks, push up to jump. Hold Dig and lean to dig, double tap it at a tree. Gold has to be blasted.'
         : this.controls.scheme === 'keys'
-          ? 'Arrows walk and jump. Hold D and steer with the arrows to dig or chop. Space uses the tool in hand. Gold has to be blasted.'
-          : 'A and D walk, W climbs. Hold the left button to dig or chop towards the cursor. Gold has to be blasted.',
+          ? 'Arrows walk and jump. Hold D and steer with the arrows to dig, double tap D at a tree. Space uses the tool in hand. Gold has to be blasted.'
+          : 'A and D walk, W climbs. Hold the left button to dig towards the cursor, double click at a tree. Gold has to be blasted.',
       8000,
     );
   }
@@ -338,6 +341,17 @@ export class Game {
     return this.controls;
   }
 
+  private atTrunk = 0;
+  private trunkHints = 0;
+
+  /** The tree the steered worker could fell where it stands, or -1. */
+  private treeAt(): number {
+    const w = this.world;
+    const id = w.playerEnt[this.opts.you];
+    if (id < 0) return -1;
+    return treeInFront(w, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]) + HH, w.ents.facing[id], 0);
+  }
+
   /** Development hook: read-only view of simulation state for assertions. */
   probe(): Record<string, number> {
     const w = this.world;
@@ -432,6 +446,14 @@ export class Game {
     this.controls.movePoint(dt);
     this.updateAim();
     const local = this.controls.read();
+    // Someone holding the shovel at a trunk may be waiting for it to fall.
+    const idle = (local.buttons & (BTN.ACTION | BTN.CHOP)) === BTN.ACTION && local.sel === TOOL.SHOVEL && this.controls.atTree();
+    this.atTrunk = idle ? this.atTrunk + dt : 0;
+    if (this.atTrunk > 0.8 && this.trunkHints < 3) {
+      this.trunkHints++;
+      this.atTrunk = -6;
+      this.overlay.hint(!this.controls.desktop ? 'Double tap Dig to fell the tree' : this.controls.scheme === 'keys' ? 'Double tap D to fell the tree' : 'Double click to fell the tree', 2600);
+    }
     if (this.opts.onSave && !resting) {
       this.saveTimer += dt;
       if (this.saveTimer > 20) this.save();
