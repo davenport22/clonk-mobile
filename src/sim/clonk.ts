@@ -27,7 +27,7 @@ import {
 } from '../data/materials';
 import { at, setCell } from './grid';
 import { BTN, TOOL, type InputFrame } from './input';
-import { columnSolid, grounded, inWater, moveX, moveY, setFlag, stepDown, stepLooseBody } from './physics';
+import { boxSolid, columnSolid, grounded, inWater, moveX, moveY, rowSolid, setFlag, stepDown, stepLooseBody } from './physics';
 import {
   elevatorAt,
   placeLorry,
@@ -45,6 +45,12 @@ export const HH = CLONK_H >> 1;
 
 const WALK = Fx.ratio(10, 10);
 const AIR = Fx.ratio(95, 100);
+/** What a steered worker gets up to after a second at a walk, which carries a jump further. */
+const RUN = Fx.ratio(140, 100);
+const RUN_GAIN = Fx.ratio(13, 1000);
+const HANG = Fx.ratio(6, 10);
+/** Air a body needs under its feet before it takes hold of a ceiling. */
+const HANG_DROP = 6;
 const SWIM_X = Fx.ratio(9, 10);
 const GRAV = Fx.ratio(22, 100);
 const MAX_FALL = Fx.of(6);
@@ -148,6 +154,68 @@ function digsOn(w: World, id: number, px: number, py: number, dx: number, dy: nu
  * world, so the client-side predictor can replay it against the confirmed
  * world state without side effects (see game/predict.ts).
  */
+/**
+ * Pace of somebody steered by hand: quickly up to a walk, slowly on to a run,
+ * and a run is kept through a jump. Workers on their own always walk, because
+ * their paths are measured in steps.
+ */
+function pace(vx: number, sx: number, onGround: boolean): number {
+  if (sx === 0) {
+    const brake = Fx.idiv(WALK, 3);
+    return Fx.abs(vx) <= brake ? 0 : vx - (vx < 0 ? -brake : brake);
+  }
+  const v = vx * sx;
+  const base = onGround ? WALK : AIR;
+  if (v < base) return sx * Math.min(base, v + (base >> 2));
+  return sx * Math.min(RUN, onGround ? v + RUN_GAIN : v);
+}
+
+/** Something overhead that hands can hold on to. Ice is too slick. */
+function ceiling(w: World, px: number, py: number): boolean {
+  for (let x = px - HW; x <= px + HW; x++) {
+    const m = at(w, x, py - HH - 1);
+    if (SOLID[m] === 1 && m !== MAT.ICE) return true;
+  }
+  return false;
+}
+
+/** Whether a worker takes hold of, or keeps hold of, the ceiling this tick. Hands reach two cells. */
+function hangs(w: World, id: number, px: number, py: number, sy: number, letGo: boolean): boolean {
+  if (sy > 0 || letGo) return false;
+  if ((w.ents.flags[id] & EF.HANGING) !== 0) return ceiling(w, px, py);
+  if (sy === 0) return false;
+  let up = 0;
+  while (up < 2 && !rowSolid(w, px - HW, px + HW, py - up - HH - 1)) up++;
+  if (!ceiling(w, px, py - up)) return false;
+  // In a low tunnel a jump is a jump, not a grip.
+  for (let y = py + HH + 1; y <= py + HH + HANG_DROP; y++) if (rowSolid(w, px - HW, px + HW, y)) return false;
+  if (up > 0) w.ents.y[id] = Fx.of(py - up);
+  return true;
+}
+
+/** Hand over hand along a ceiling, following it up and down. Where it ends, so does the way. */
+function hangAlong(w: World, id: number, sx: number): void {
+  const e = w.ents;
+  e.vx[id] = 0;
+  e.vy[id] = 0;
+  if (sx === 0) return;
+  const px = Fx.floor(e.x[id]);
+  const py = Fx.floor(e.y[id]);
+  const to = e.x[id] + sx * HANG;
+  const nx = Fx.floor(to);
+  if (nx === px) {
+    e.x[id] = to;
+    return;
+  }
+  for (let k = 0; k <= 6; k++) {
+    const y = py + ((k & 1) === 0 ? -(k >> 1) : (k + 1) >> 1);
+    if (boxSolid(w, nx, y, HW, HH) || !ceiling(w, nx, y)) continue;
+    e.x[id] = to;
+    if (y !== py) e.y[id] = Fx.of(y);
+    return;
+  }
+}
+
 export function moveClonk(w: World, id: number, inp: InputFrame): void {
   if (aimsLoam(inp)) inp = standing(inp);
   const e = w.ents;
@@ -206,6 +274,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   let onGround = grounded(w, id, HW, HH);
   let climbing = false;
   let walking = false;
+  let hanging = false;
+  const human = steered && w.isBot[p] === 0;
 
   if (lift >= 0 && !wet) {
     setFlag(w, id, EF.IN_LIFT, true);
@@ -229,6 +299,10 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     onGround = false;
     e.vx[id] = sx * LADDER_SPEED;
     e.vy[id] = sy * LADDER_SPEED;
+  } else if (human && !onGround && !follows && hangs(w, id, px, py, sy, (inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0)) {
+    setFlag(w, id, EF.IN_LIFT, false);
+    hanging = true;
+    hangAlong(w, id, sx);
   } else {
     setFlag(w, id, EF.IN_LIFT, false);
     // Holding up is enough to climb: with no sideways push the worker reaches
@@ -238,16 +312,16 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (sx === 0 && sy < 0) cling = wallNear(w, px, py, e.facing[id]);
     const wall = cling !== 0 && columnSolid(w, px + cling * (HW + 1), py - HH + 1, py + HH - 1);
 
-    if (sx !== 0) e.vx[id] = sx * (onGround ? WALK : AIR);
+    if (sx !== 0) e.vx[id] = human ? pace(e.vx[id], sx, onGround) : sx * (onGround ? WALK : AIR);
     else if (cling !== 0) e.vx[id] = cling * AIR;
-    else if (onGround) e.vx[id] = 0;
+    else if (onGround) e.vx[id] = human ? pace(e.vx[id], 0, true) : 0;
 
     // Shoving a lorry: no button, you just lean on it.
     if (sx !== 0 && onGround) {
       const lorry = lorryAt(w, px, py, HW, HH);
       if (lorry >= 0 && (Fx.floor(e.x[lorry]) - px) * sx > 0) {
         push(w, lorry, sx);
-        e.vx[id] = Fx.mul(e.vx[id], Fx.ratio(62, 100));
+        e.vx[id] = sx * Fx.mul(WALK, Fx.ratio(62, 100));
       }
     }
 
@@ -275,17 +349,20 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     }
   }
   setFlag(w, id, EF.CLIMBING, climbing);
+  setFlag(w, id, EF.HANGING, hanging);
 
   moveX(w, id, HW, HH, onGround ? 2 : 0);
   if (walking) stepDown(w, id, HW, HH, 3);
   const impact = e.vy[id];
+  const rolls = Fx.abs(e.vx[id]) * 2 >= WALK;
   const hitY = moveY(w, id, HW, HH);
   onGround = grounded(w, id, HW, HH);
   setFlag(w, id, EF.GROUNDED, onGround);
 
   // Landing hard hurts, which is what makes a deep shaft worth an elevator.
   if (hitY === 1 && impact > FALL_HURT_SPEED && !wet) {
-    hurt(w, id, Fx.idiv((impact - FALL_HURT_SPEED) * 5, 65536), 255);
+    // Going sideways it is rolled off, which takes half the blow.
+    hurt(w, id, Fx.idiv((impact - FALL_HURT_SPEED) * 5, rolls ? 131072 : 65536), 255);
   }
 }
 

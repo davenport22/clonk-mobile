@@ -50,6 +50,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
   keys: [
     ['Walk', K('←', '→')],
     ['Jump, climb; climb down', K('↑', '↓')],
+    ['Hang from a ceiling; let go', K('↑', '↓')],
     ['Hold to dig on that way, or chop', K('W', 'A', 'S', 'D')],
     ['Use the tool in hand', K('Space')],
     ['Loam bridge', `hold ${K('Space')}, turn with ${K('↑', '↓')}, let go`],
@@ -58,6 +59,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
   mouse: [
     ['Walk', K('A', 'D')],
     ['Jump, climb; climb down', K('W', 'S')],
+    ['Hang from a ceiling; let go', K('W', 'S')],
     ['Dig, chop, use', 'hold left click'],
     ['Loam bridge', 'hold left click, aim, let go'],
     ...CREW_KEYS.map(([a, b]): [string, string] => (a === 'Send crew to a spot' ? [a, `right click or ${K('T')}`] : [a, b])),
@@ -65,6 +67,7 @@ const HELP: Record<Help, Array<[string, string]>> = {
   touch: [
     ['Walk', 'left thumb, anywhere on the left'],
     ['Jump, climb', 'push the thumb up'],
+    ['Hang from a ceiling', 'push up under it, down lets go'],
     ['Dig or chop', 'hold Dig, lean where to go'],
     ['Loam bridge', 'hold Loam, lean where to, let go'],
     ['Change tool', 'hold Tools, slide, let go'],
