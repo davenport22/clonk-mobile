@@ -186,6 +186,8 @@ export class Renderer {
           this.particles.burst(x, y, 4, 26, 0.6, 2, PALETTE[MAT.LEAVES], 90);
       } else if (type === EV.DEPOSIT) {
         this.particles.burst(x, y - 12, 16, 48, 1.0, 2.5, GOLD_RGB, -22);
+      } else if (type === EV.RANK || type === EV.LEARN) {
+        this.particles.burst(x, y - 6, 22, 46, 1.0, 2.4, GOLD_RGB, -14);
       } else if (type === EV.MEAL) {
         this.particles.burst(x, y, 10, 34, 0.7, 2.4, PALETTE[MAT.WATER], 80);
       } else if (type === EV.BUILD) {
@@ -844,8 +846,9 @@ export class Renderer {
             b = 140;
           }
           // The load rides on the back, where it fits a tunnel, not over the head.
-          const load = e.carry[i];
-          if (load >= 0) this.batch.named(`item${e.item[load]}`, x - flip * 3.2, y - 1.4, flip);
+          for (let load = e.carry[i], k = 0; load >= 0 && k < 3; load = e.carry[load], k++) {
+            this.batch.named(`item${e.item[load]}`, x - flip * (k === 1 ? 4.4 : 3.2), y - 1.4 - (k === 2 ? 4.6 : k * 2.6), flip);
+          }
           this.batch.named(`worker${e.team[i]}_${frame}`, x, y, flip, r, g, b);
           if (e.player[i] === view.localPlayer) {
             const tc = TEAM_COLORS_RGB[e.team[i]];

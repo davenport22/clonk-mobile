@@ -468,6 +468,7 @@ export class Controls {
         else this.ui.hint('Hire someone first, then you can send them', 2200);
       }
       if (k === 'e') this.ui.togglePanel('base');
+      if (k === 'k') this.ui.togglePanel('skills');
       if (k === 'b') this.ui.togglePanel('build');
       if (k === '?' || k === 'f1') this.ui.toggleKeys();
       if (k === 'f') void toggleFullscreen();

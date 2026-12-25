@@ -38,6 +38,8 @@ import { hurt } from './explode';
 import { aimsLoam, standing, stepLoam } from './loam';
 import { lorryAt, push } from './lorry';
 import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
+import { loadOf, roomFor, shoulder, unload } from './load';
+import { SKILL, XP, dug, gain, knows, newcomer } from './skill';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree, treeInFront } from './tree';
 import { EF, EK, EV, addStock, atHome, despawn, pushEvent, spawn, teamStock, type World } from './world';
@@ -50,6 +52,8 @@ const AIR = Fx.ratio(95, 100);
 /** What a steered worker gets up to after a second at a walk, which carries a jump further. */
 const RUN = Fx.ratio(140, 100);
 const RUN_GAIN = Fx.ratio(13, 1000);
+/** What a runner gets up to. */
+const SPRINT = Fx.ratio(180, 100);
 const HANG = Fx.ratio(6, 10);
 /** Air a body needs under its feet before it takes hold of a ceiling. */
 const HANG_DROP = 6;
@@ -58,6 +62,10 @@ const GRAV = Fx.ratio(22, 100);
 const MAX_FALL = Fx.of(6);
 const JUMP = Fx.ratio(-38, 10);
 const CLIMB = Fx.ratio(-8, 10);
+/** Rows of wall anybody gets up; higher takes a climber. */
+const SCRAMBLE = 22;
+/** A lip this close overhead is in reach of anybody. */
+const LIP = 14;
 const SWIM_UP = Fx.ratio(-11, 10);
 const WATER_GRAV = Fx.ratio(6, 100);
 const MAX_SINK = Fx.of(1);
@@ -171,7 +179,7 @@ function boring(w: World, id: number, inp: InputFrame): Bore | null {
  * and a run is kept through a jump. Workers on their own always walk, because
  * their paths are measured in steps.
  */
-function pace(vx: number, sx: number, onGround: boolean): number {
+function pace(vx: number, sx: number, onGround: boolean, top: number): number {
   if (sx === 0) {
     const brake = Fx.idiv(WALK, 3);
     return Fx.abs(vx) <= brake ? 0 : vx - (vx < 0 ? -brake : brake);
@@ -179,7 +187,20 @@ function pace(vx: number, sx: number, onGround: boolean): number {
   const v = vx * sx;
   const base = onGround ? WALK : AIR;
   if (v < base) return sx * Math.min(base, v + (base >> 2));
-  return sx * Math.min(RUN, onGround ? v + RUN_GAIN : v);
+  return sx * Math.min(top, onGround ? v + RUN_GAIN : v);
+}
+
+/**
+ * How a wall takes somebody steered by hand who never learned to climb: up it
+ * for about twice their own height, or over a lip in reach. 1 goes on up, 0
+ * holds on, -1 finds no hold. Workers on their own climb as they always did.
+ */
+function scramble(w: World, px: number, py: number, side: number): number {
+  let drop = 0;
+  while (drop <= SCRAMBLE + 2 && !rowSolid(w, px - HW, px + HW, py + HH + 1 + drop)) drop++;
+  if (drop <= SCRAMBLE) return 1;
+  for (let k = 0; k <= LIP; k++) if (SOLID[at(w, px + side * (HW + 1), py - HH - k)] !== 1) return 1;
+  return drop <= SCRAMBLE + 2 ? 0 : -1;
 }
 
 /** Something overhead that hands can hold on to. Ice is too slick. */
@@ -270,7 +291,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   const nose = at(w, px, py - HH + 1);
   const headUnder = LIQUID[nose] === 1 || nose === MAT.GAS;
   if (headUnder) {
-    if (e.breath[id] > 0) e.breath[id]--;
+    if (e.breath[id] > 0) e.breath[id] -= knows(w, id, SKILL.LUNGS) ? w.tick & 1 : 1;
     else if ((w.tick & 7) === 0) hurt(w, id, 4, 255);
   } else if (e.breath[id] < MAX_BREATH) {
     e.breath[id] += 3;
@@ -316,7 +337,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     onGround = false;
     e.vx[id] = sx * LADDER_SPEED;
     e.vy[id] = sy * (human ? RUNG_SPEED : LADDER_SPEED);
-  } else if (human && !onGround && !follows && hangs(w, id, px, py, sy, (inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0)) {
+  } else if (human && knows(w, id, SKILL.HANG) && !onGround && !follows && hangs(w, id, px, py, sy, (inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0)) {
     setFlag(w, id, EF.IN_LIFT, false);
     hanging = true;
     hangAlong(w, id, sx);
@@ -329,9 +350,9 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (sx === 0 && sy < 0) cling = wallNear(w, px, py, e.facing[id]);
     const wall = cling !== 0 && columnSolid(w, px + cling * (HW + 1), py - HH + 1, py + HH - 1);
 
-    if (sx !== 0) e.vx[id] = human ? pace(e.vx[id], sx, onGround) : sx * (onGround ? WALK : AIR);
+    if (sx !== 0) e.vx[id] = human ? pace(e.vx[id], sx, onGround, knows(w, id, SKILL.RUN) ? SPRINT : RUN) : sx * (onGround ? WALK : AIR);
     else if (cling !== 0) e.vx[id] = cling * AIR;
-    else if (onGround) e.vx[id] = human ? pace(e.vx[id], 0, true) : 0;
+    else if (onGround) e.vx[id] = human ? pace(e.vx[id], 0, true, RUN) : 0;
 
     // Shoving a lorry: no button, you just lean on it.
     if (sx !== 0 && onGround) {
@@ -342,10 +363,12 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
       }
     }
 
-    if (wall && sy < 0) {
+    const grip = !wall || sy >= 0 ? -1 : !human || knows(w, id, SKILL.CLIMB) ? 1 : scramble(w, px, py, cling);
+    if (grip >= 0) {
       climbing = true;
       onGround = false;
-      e.vy[id] = CLIMB;
+      e.vy[id] = grip * CLIMB;
+      if (grip === 0 && (w.tick & 63) === 0) pushEvent(w, EV.DENY, px, py, 9, p);
     } else if (onGround && e.vy[id] >= 0) {
       // Standing is standing: pulling a body into the floor every tick only
       // makes it sink a fraction and snap back, which reads as trembling.
@@ -419,7 +442,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
     if (actionEdge && takeSupply(w, id)) {
       e.aux[id] = 0;
     } else if (chops) {
-      chopTree(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0);
+      chopTree(w, id, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0);
       setFlag(w, id, EF.DIGGING, true);
     } else if (bore !== null) {
       e.aux[id] = 0;
@@ -433,7 +456,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       if (
         !swing(w, id, sx, sy, inp) &&
         // A tree takes a double tap from somebody steered by hand (BTN.CHOP).
-        (human || !chopTree(w, Fx.floor(e.x[id]), feet, facing, inp.ay)) &&
+        (human || !chopTree(w, id, Fx.floor(e.x[id]), feet, facing, inp.ay)) &&
         !dig(w, id, sx, sy, inp, human) &&
         actionEdge &&
         // Only a person means it as a throw. A worker on its own that swings
@@ -563,7 +586,7 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame, timb
   }
 
   setFlag(w, id, EF.DIGGING, true);
-  e.aux[id] += DIG_RATE;
+  e.aux[id] += knows(w, id, SKILL.DIG) ? DIG_RATE + 1 : DIG_RATE;
   if (e.aux[id] < DIG_COST[tm] * DIG_MULT) return true;
   e.aux[id] = 0;
   carve(w, id, tx, ty, tm);
@@ -607,6 +630,7 @@ function swing(w: World, id: number, sx: number, sy: number, inp: InputFrame): b
     e.vx[i] += dx * Fx.of(2);
     e.vy[i] -= Fx.of(1);
     pushEvent(w, EV.HIT, Fx.floor(e.x[i]), Fx.floor(e.y[i]), SHOVEL_DAMAGE, team);
+    gain(w, id, XP.BLOW);
     hurt(w, i, SHOVEL_DAMAGE, team);
     return true;
   }
@@ -624,6 +648,7 @@ function swing(w: World, id: number, sx: number, sy: number, inp: InputFrame): b
 }
 
 function carve(w: World, id: number, tx: number, ty: number, material: number): void {
+  let cells = 0;
   for (let dy = -DIG_RADIUS; dy <= DIG_RADIUS; dy++) {
     for (let dx = -DIG_RADIUS; dx <= DIG_RADIUS; dx++) {
       if (dx * dx + dy * dy > DIG_RADIUS_SQ) continue;
@@ -633,10 +658,12 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
       // The axe takes only wood, the shovel only ground.
       if (DIGGABLE[m] !== 1 || (m === MAT.WOOD) !== (material === MAT.WOOD)) continue;
       setCell(w, x, y, MAT.SKY);
+      cells++;
       const yk = YIELD[m];
       if (yk !== 255) w.digRemainder[yk]++;
     }
   }
+  dug(w, id, cells);
   // Undermining a tree brings it down as surely as cutting it.
   fellAround(w, tx, ty);
   spoil(w, tx, ty);
@@ -658,11 +685,14 @@ function spoil(w: World, x: number, y: number): void {
 /** Clears the way for a worker digging by hand, with what comes of it. */
 function digBore(w: World, id: number, b: Bore): void {
   const e = w.ents;
+  let cells = 0;
   const m = clearBore(w, id, b, (took) => {
+    cells++;
     const yk = YIELD[took];
     if (yk !== 255) w.digRemainder[yk]++;
   });
   if (m < 0) return;
+  dug(w, id, cells);
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
   fellAround(w, cx, cy);
@@ -742,7 +772,7 @@ export function spawnChunk(w: World, x: number, y: number, kind: number): number
 
 function pickup(w: World, id: number): void {
   const e = w.ents;
-  if (e.carry[id] >= 0) return;
+  if (loadOf(w, id) >= roomFor(w, id)) return;
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
   for (let i = 0; i < w.entCount; i++) {
@@ -754,10 +784,7 @@ function pickup(w: World, id: number): void {
     const dx = Fx.floor(e.x[i]) - cx;
     const dy = Fx.floor(e.y[i]) - cy;
     if (dx > 9 || dx < -9 || dy > 11 || dy < -11) continue;
-    e.carry[id] = i;
-    setFlag(w, i, EF.CARRIED, true);
-    e.vx[i] = 0;
-    e.vy[i] = 0;
+    shoulder(w, id, i);
     pushEvent(w, EV.PICKUP, cx, cy, e.item[i], e.team[id]);
     return;
   }
@@ -765,8 +792,10 @@ function pickup(w: World, id: number): void {
 
 function deposit(w: World, id: number): void {
   const e = w.ents;
-  const item = e.carry[id];
-  if (item < 0 || e.aux[item] === 1) return;
+  // Not what is on its way out to a building site.
+  let item = e.carry[id];
+  while (item >= 0 && e.aux[item] === 1) item = e.carry[item];
+  if (item < 0) return;
   const team = e.team[id];
   const flag = w.teamFlag[team];
   if (flag < 0) return;
@@ -777,21 +806,21 @@ function deposit(w: World, id: number): void {
   if (kind === CHUNK_KIND.GOLD) w.gold[team] += 1;
   addStock(w, team, kind, 1);
   pushEvent(w, EV.DEPOSIT, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]), kind, team);
+  unload(w, id, item);
   despawn(w, item);
-  e.carry[id] = -1;
+  gain(w, id, kind === CHUNK_KIND.GOLD ? XP.GOLD : XP.CHUNK);
 }
 
 function throwCarried(w: World, id: number, sx: number, sy: number): void {
   const e = w.ents;
   const item = e.carry[id];
   if (item < 0) return;
-  setFlag(w, item, EF.CARRIED, false);
+  unload(w, id, item);
   setFlag(w, item, EF.THROWN, true);
   e.aux2[item] = id + 1;
   const dir = sx !== 0 ? sx : e.facing[id];
   e.vx[item] = dir * Fx.of(3);
   e.vy[item] = sy > 0 ? Fx.of(1) : -Fx.of(2);
-  e.carry[id] = -1;
   pushEvent(w, EV.DROP, Fx.floor(e.x[item]), Fx.floor(e.y[item]), e.item[item], e.team[id]);
 }
 
@@ -799,6 +828,7 @@ function throwCarried(w: World, id: number, sx: number, sy: number): void {
 export function resetClonk(w: World, id: number): void {
   w.ents.hp[id] = CLONK_HP;
   w.ents.breath[id] = MAX_BREATH;
+  newcomer(w, id);
   for (let k = 0; k < PACK; k++) w.pack[id * PACK + k] = GEAR.NONE;
   giveGear(w, id, GEAR.AXE);
   giveGear(w, id, GEAR.HAMMER);
@@ -806,12 +836,12 @@ export function resetClonk(w: World, id: number): void {
 
 function carryFollow(w: World, id: number): void {
   const e = w.ents;
-  const item = e.carry[id];
-  if (item < 0) return;
-  e.x[item] = e.x[id] + e.facing[id] * Fx.of(2);
-  e.y[item] = e.y[id] - Fx.of(HH + 3);
-  e.vx[item] = 0;
-  e.vy[item] = 0;
+  for (let item = e.carry[id]; item >= 0; item = e.carry[item]) {
+    e.x[item] = e.x[id] + e.facing[id] * Fx.of(2);
+    e.y[item] = e.y[id] - Fx.of(HH + 3);
+    e.vx[item] = 0;
+    e.vy[item] = 0;
+  }
 }
 
 /**

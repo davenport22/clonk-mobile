@@ -93,6 +93,9 @@ export const EV = {
   BOLT: 28,
   /** Somebody ate: how much it mended, and which player. */
   MEAL: 29,
+  /** A worker rose to rank a, and one learned skill a; b is the player. */
+  RANK: 30,
+  LEARN: 31,
 };
 
 export interface Entities {
