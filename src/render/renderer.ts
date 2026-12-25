@@ -76,6 +76,10 @@ export class Renderer {
   private shownY = new Float32Array(MAX_ENTITIES);
   private stepOff = new Float32Array(MAX_ENTITIES);
   private prevY = new Float32Array(MAX_ENTITIES);
+  /** Fastest fall since a worker left the ground, when it landed, and whether it rolls. */
+  private fallV = new Float32Array(MAX_ENTITIES);
+  private landT = new Float32Array(MAX_ENTITIES).fill(-1);
+  private landRoll = new Uint8Array(MAX_ENTITIES);
   private hasPrev = new Uint8Array(MAX_ENTITIES);
   private surface = new Int32Array(GRID_W);
   private lights: Light[] = [];
@@ -478,8 +482,29 @@ export class Renderer {
     if ((flags & EF.IN_WATER) !== 0) return pick(WF.SWIM, WN.SWIM, t * 1.3);
     if ((flags & EF.DIGGING) !== 0) return pick(WF.DIG, WN.DIG, t * 2.1);
     if ((flags & EF.CLIMBING) !== 0) return pick(WF.CLIMB, WN.CLIMB, y / 9);
+    if ((flags & EF.HANGING) !== 0) return pick(WF.HANG, WN.HANG, (x * (e.facing[id] < 0 ? -1 : 1)) / 11);
     if ((flags & EF.IN_LIFT) !== 0) return pick(WF.IDLE, WN.IDLE, t * 0.4);
-    if ((flags & EF.GROUNDED) === 0) return e.vy[id] < 0 ? WF.JUMP : WF.FALL;
+    if ((flags & EF.GROUNDED) === 0) {
+      this.fallV[id] = Math.max(this.fallV[id], e.vy[id] / Fx.ONE);
+      this.landT[id] = -1;
+      return e.vy[id] < 0 ? WF.JUMP : WF.FALL;
+    }
+    if (this.fallV[id] > 0) {
+      // Just touched down: a hop needs nothing, a real drop shows.
+      if (this.fallV[id] > 2.3) {
+        this.landT[id] = this.time;
+        this.landRoll[id] = this.fallV[id] > 3.2 && Fx.abs(e.vx[id]) > Fx.ONE / 2 ? 1 : 0;
+        this.particles.burst(x, y + 6, this.landRoll[id] ? 9 : 5, 26, 0.45, 2.2, PALETTE[MAT.EARTH], 60);
+      }
+      this.fallV[id] = 0;
+    }
+    if (this.landT[id] >= 0) {
+      const since = this.time - this.landT[id];
+      if (this.landRoll[id] === 1 && since < 0.4) return WF.ROLL + Math.floor((since / 0.4) * WN.ROLL);
+      // A walk cuts the squat short: legs must not slide along in a crouch.
+      if (this.landRoll[id] === 0 && since < 0.24 && Fx.abs(e.vx[id]) < Fx.ONE / 2) return WF.LAND + Math.floor((since / 0.24) * WN.LAND);
+      this.landT[id] = -1;
+    }
     if (Fx.abs(e.vx[id]) > 8192) return pick(WF.WALK, WN.WALK, (x * (e.facing[id] < 0 ? -1 : 1)) / 13);
     return pick(WF.IDLE, WN.IDLE, t * 0.4);
   }

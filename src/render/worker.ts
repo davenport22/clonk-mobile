@@ -20,9 +20,9 @@ export const WS = 6;
 export const WCELL = 128;
 
 /** Worker animation: the first frame of each cycle, and how many it has. */
-export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34 };
-export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6 };
-export const WORKER_FRAMES = 40;
+export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34, HANG: 40, LAND: 46, ROLL: 50 };
+export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6, HANG: 6, LAND: 4, ROLL: 8 };
+export const WORKER_FRAMES = 58;
 
 /** Half the collision box height, world px: the feet sit this far below centre. */
 const HALF_H = 5.5;
@@ -59,6 +59,10 @@ interface Pose {
   ta?: number;
   /** Body rotated towards horizontal for swimming, radians. */
   roll?: number;
+  /** Height of the point the body turns about, world px above the feet. */
+  pivot?: number;
+  /** Arm length against the usual, for arms at full stretch. */
+  reach?: number;
   /** Eyes shut. */
   blink?: boolean;
   /** How far the scarf's tail lifts, 0 hanging to 1 streaming. */
@@ -77,7 +81,7 @@ function mix(a: Pose, b: Pose, t: number): Pose {
     bob: m(a.bob, b.bob), lean: m(a.lean, b.lean), head: m(a.head, b.head),
     hipF: m(a.hipF, b.hipF), kneeF: m(a.kneeF, b.kneeF), hipB: m(a.hipB, b.hipB), kneeB: m(a.kneeB, b.kneeB),
     shF: m(a.shF, b.shF), elF: m(a.elF, b.elF), shB: m(a.shB, b.shB), elB: m(a.elB, b.elB),
-    tool: a.tool, ta: m(a.ta, b.ta), roll: m(a.roll, b.roll), wind: m(a.wind, b.wind),
+    tool: a.tool, reach: a.reach, ta: m(a.ta, b.ta), roll: m(a.roll, b.roll), wind: m(a.wind, b.wind),
   };
 }
 
@@ -136,6 +140,19 @@ cycle(WF.CLIMB, WN.CLIMB, [[0, reachF], [0.5, reachB]]);
 const strokeF: Pose = { bob: 0, lean: 0, hipF: 22 * D, kneeF: 0, hipB: -22 * D, kneeB: -34 * D, shF: 160 * D, elF: 170 * D, shB: 20 * D, elB: 30 * D, head: -34 * D, roll: 55 * D, wind: 0.4 };
 const strokeB: Pose = { ...strokeF, hipF: -22 * D, kneeF: -34 * D, hipB: 22 * D, kneeB: 0, shF: 40 * D, elF: 60 * D, shB: 140 * D, elB: 160 * D, wind: 0.7 };
 cycle(WF.SWIM, WN.SWIM, [[0, strokeF], [0.5, strokeB]]);
+
+// Hanging: one hand holds while the other reaches on, legs swinging behind.
+const gripF: Pose = { bob: 3, reach: 1.5, lean: 5 * D, hipF: 24 * D, kneeF: -14 * D, hipB: -8 * D, kneeB: -40 * D, shF: 148 * D, elF: 172 * D, shB: 214 * D, elB: 190 * D, head: -16 * D, wind: 0.2 };
+const gripB: Pose = { ...gripF, lean: -5 * D, hipF: -8 * D, kneeF: -40 * D, hipB: 24 * D, kneeB: -14 * D, shF: 206 * D, elF: 188 * D, shB: 150 * D, elB: 174 * D, wind: 0.45 };
+cycle(WF.HANG, WN.HANG, [[0, gripF], [0.5, gripB]]);
+
+// Landing: down into the knees, and up again.
+const squat: Pose = { bob: 2.1, lean: 30 * D, hipF: 92 * D, kneeF: -38 * D, hipB: 56 * D, kneeB: -74 * D, shF: 40 * D, elF: 70 * D, shB: -46 * D, elB: -20 * D, head: 4 * D, wind: 1.2 };
+for (let f = 0; f < WN.LAND; f++) POSES[WF.LAND + f] = mix(squat, POSES[WF.IDLE], (f * f) / (WN.LAND * WN.LAND));
+
+// Rolling off a fall: tucked up, once head over heels.
+const tuck: Pose = { bob: 1.7, lean: 46 * D, hipF: 118 * D, kneeF: -30 * D, hipB: 104 * D, kneeB: -44 * D, shF: 62 * D, elF: 104 * D, shB: 48 * D, elB: 96 * D, head: 26 * D, wind: 0.6 };
+for (let f = 0; f < WN.ROLL; f++) POSES[WF.ROLL + f] = { ...tuck, pivot: 5.4, roll: ((f + 0.5) / WN.ROLL) * TAU };
 
 // --- palette ----------------------------------------------------------------
 
@@ -206,9 +223,10 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
   g.save();
   if (pose.roll) {
     // Swim: pivot about the hips and tip forward.
-    g.translate(0, -(THIGH + SHIN) * 0.6);
+    const up = pose.pivot ?? (THIGH + SHIN) * 0.6;
+    g.translate(0, -up);
     g.rotate(pose.roll);
-    g.translate(0, (THIGH + SHIN) * 0.6);
+    g.translate(0, up);
   }
 
   const hip: V = [0, -(THIGH + SHIN + FOOT_H) + pose.bob];
@@ -230,8 +248,8 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
 
   const arm = (shA: number, elA: number, front: boolean): { hand: V; elbow: V } => {
     const s: V = [sh[0] + (front ? 0.25 : -0.25), sh[1] + 0.35];
-    const elbow = along(s, shA, UPPER_ARM);
-    const hand = along(elbow, elA, FOREARM);
+    const elbow = along(s, shA, UPPER_ARM * (pose.reach ?? 1));
+    const hand = along(elbow, elA, FOREARM * (pose.reach ?? 1));
     const l = front ? jacketLight : jacketDark;
     const d = front ? jacket : shade(jacketDark, 0.75);
     capsule(g, s, elbow, 1.6, l, d);
@@ -426,12 +444,35 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
   g.restore();
 }
 
+/** Half width and half height of each frame, the same for every team. */
+const extents: Array<[number, number]> = [];
+
+/** How far from the middle anything is drawn, plus a margin for the outline. */
+function extentOf(g: CanvasRenderingContext2D, margin: number): [number, number] {
+  const px = g.getImageData(0, 0, WCELL, WCELL).data;
+  let hw = 0;
+  let hh = 0;
+  for (let y = 0; y < WCELL; y++) {
+    for (let x = 0; x < WCELL; x++) {
+      if (px[(y * WCELL + x) * 4 + 3] === 0) continue;
+      hw = Math.max(hw, Math.abs(x + 0.5 - WCELL / 2) + 0.5);
+      hh = Math.max(hh, Math.abs(y + 0.5 - WCELL / 2) + 0.5);
+    }
+  }
+  return [Math.min(WCELL / 2, hw + margin), Math.min(WCELL / 2, hh + margin)];
+}
+
 /**
- * Renders one worker frame into the atlas at (ox, oy): the figure is drawn
+ * Renders one worker frame into the atlas, wherever place() finds room for it: the figure is drawn
  * once to a scratch canvas, then stamped onto the atlas over a dark, slightly
  * grown copy of its own silhouette, which is the outline.
  */
-export function drawWorker(g: CanvasRenderingContext2D, ox: number, oy: number, team: string, frame: number): Rect {
+export function drawWorker(
+  g: CanvasRenderingContext2D,
+  team: string,
+  frame: number,
+  place: (w: number, h: number) => [number, number],
+): Rect {
   const scratch = document.createElement('canvas');
   scratch.width = WCELL;
   scratch.height = WCELL;
@@ -454,10 +495,16 @@ export function drawWorker(g: CanvasRenderingContext2D, ox: number, oy: number, 
   t.fillRect(0, 0, WCELL, WCELL);
 
   const r = 2;
+  // Only the drawn part goes into the atlas, cut evenly on both sides so the
+  // middle of the rect stays the middle of the body.
+  const [hw, hh] = (extents[frame] ??= extentOf(t, r + 1));
+  const [ox, oy] = place(hw * 2, hh * 2);
+  const sx = WCELL / 2 - hw;
+  const sy = WCELL / 2 - hh;
   for (let k = 0; k < 12; k++) {
     const a = (k / 12) * Math.PI * 2;
-    g.drawImage(sil, ox + Math.round(Math.cos(a) * r), oy + Math.round(Math.sin(a) * r));
+    g.drawImage(sil, sx, sy, hw * 2, hh * 2, ox + Math.round(Math.cos(a) * r), oy + Math.round(Math.sin(a) * r), hw * 2, hh * 2);
   }
-  g.drawImage(scratch, ox, oy);
-  return { x: ox, y: oy, w: WCELL, h: WCELL, s: WS };
+  g.drawImage(scratch, sx, sy, hw * 2, hh * 2, ox, oy, hw * 2, hh * 2);
+  return { x: ox, y: oy, w: hw * 2, h: hh * 2, s: WS };
 }

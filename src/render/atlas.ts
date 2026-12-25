@@ -1,5 +1,5 @@
 import { objectSpecs, packObjects } from './objects';
-import { WORKER_FRAMES, WCELL, drawWorker } from './worker';
+import { WORKER_FRAMES, drawWorker } from './worker';
 /**
  * Procedurally drawn sprite atlas, in the Clonk visual idiom: a small
  * big-headed figure in a coloured jumper with a hat, timber-and-stone
@@ -170,17 +170,24 @@ function drawAtlas(): Atlas {
     sprites.puff = drawPuff(g, ox, oy);
   }
 
-  // Workers: their own band of larger cells below the small sprites.
+  // Workers: their own band below the small sprites, packed on shelves.
   g.imageSmoothingEnabled = true;
-  let k = 0;
-  for (let t = 0; t < 4; t++) {
-    for (let f = 0; f < WORKER_FRAMES; f++) {
-      const per = ATLAS_SIZE / WCELL;
-      const ox = (k % per) * WCELL;
-      const oy = WORKER_Y + Math.floor(k / per) * WCELL;
-      sprites[`worker${t}_${f}`] = drawWorker(g, ox, oy, TEAM_COLORS[t], f);
-      k++;
+  let wx = 0;
+  let wy = WORKER_Y;
+  let shelf = 0;
+  const place = (w: number, h: number): [number, number] => {
+    if (wx + w > ATLAS_SIZE) {
+      wx = 0;
+      wy += shelf;
+      shelf = 0;
     }
+    wx += w;
+    shelf = Math.max(shelf, h);
+    if (wy + shelf > OBJECT_Y) throw new Error('the workers have outgrown their band of the atlas');
+    return [wx - w, wy];
+  };
+  for (let f = 0; f < WORKER_FRAMES; f++) {
+    for (let t = 0; t < 4; t++) sprites[`worker${t}_${f}`] = drawWorker(g, TEAM_COLORS[t], f, place);
   }
 
   Object.assign(sprites, packObjects(g, ATLAS_SIZE, OBJECT_Y, objectSpecs(TEAM_COLORS)));

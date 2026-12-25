@@ -411,7 +411,7 @@ src/fx/        Q16.16 fixed point. Imports nothing. The audited exception to the
 src/data/      Tunables and material tables. Imports nothing.
 src/sim/       The simulation. Imports only fx and data. No floats, no clocks, no randomness.
   grid.ts        material grid, falling material, water flow, structural collapse
-  clonk.ts       movement, digging, carrying, depositing
+  clonk.ts       movement (walk, run-up, climb, hang, roll), digging, carrying, depositing
   physics.ts     AABB against the grid
   gen.ts         seeded island generator
   sim.ts         tick orchestration and win conditions
