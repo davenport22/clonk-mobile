@@ -168,7 +168,7 @@ export class App {
           <button class="${saves.length || fresher ? '' : 'primary'}" id="settle">${ICONS.shovel}${saves.length ? 'New quiet valley' : 'Play in peace'}</button>
           <button id="solo">${ICONS.axe}Play against a rival</button>
           <h2>Scenarios</h2>
-          <div id="scen">${SCENARIOS.map((c, i) => (i === 0 ? '' : `<button data-s="${i}">${sprite(['', 'pump', 'lorry1', 'rotor0'][i] ?? 'item2')}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`)).join('')}${fresher ? '' : first}</div>
+          <div id="scen">${SCENARIOS.map((c, i) => (i === 0 ? '' : `<button data-s="${i}">${sprite(['', 'pump', 'lorry1', 'rotor0', 'hare0', 'fish0', 'item6'][i] ?? 'item2')}<span><b>${c.name}</b><small>${c.blurb}</small></span></button>`)).join('')}${fresher ? '' : first}</div>
           <details ${prefillCode || error ? 'open' : ''}>
             <summary>Play with friends</summary>
             <input id="name" placeholder="Your name" aria-label="Your name" maxlength="16" value="${escapeHtml(this.name)}" />

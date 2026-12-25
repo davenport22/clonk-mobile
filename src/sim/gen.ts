@@ -1,5 +1,6 @@
 import * as Fx from '../fx/fx';
 import { GRID_H, GRID_W, HUT_W, LAND_LEVEL, SEA_LEVEL } from '../data/config';
+import { CLIMATE, climateOf } from './climate';
 import { MAT } from '../data/materials';
 import { createMap, plugChunks, veinChunks, zoomMap } from './mapgen';
 import { Rng } from './rng';
@@ -105,10 +106,10 @@ function tree(w: World, rng: Rng, bx: number, by: number, size: number): void {
 }
 
 /** Scatters a forest across the level, dry parts of the island. */
-function forest(w: World, rng: Rng, surface: Int32Array): void {
+function forest(w: World, rng: Rng, surface: Int32Array, tries: number): void {
   const MIN_GAP = 26;
   const planted: number[] = [];
-  for (let attempt = 0; attempt < 110; attempt++) {
+  for (let attempt = 0; attempt < tries; attempt++) {
     const x = rng.range(30, GRID_W - 30);
     const sy = surface[x];
     if (sy >= SEA_LEVEL - 10) continue;
@@ -187,11 +188,31 @@ function foundation(w: World, sp: Spawn): void {
   }
 }
 
+/** How hard the generator tries to plant a tree, by climate. */
+const FOREST = [110, 12, 110, 22];
+
+/** A base on a dune would lose the ground beside it, so there the dune ends. */
+function firmGround(w: World, sp: Spawn): void {
+  for (let y = sp.y; y < sp.y + 40; y++) {
+    for (let x = sp.x - 44; x <= sp.x + 44; x++) if (w.mat[y * GRID_W + x] === MAT.SAND) w.mat[y * GRID_W + x] = MAT.EARTH;
+  }
+}
+
+/** A lid of ice on open water, thick enough to carry a crew. */
+function freezeSea(w: World): void {
+  for (let x = 0; x < GRID_W; x++) {
+    let y = 0;
+    while (y < GRID_H && w.mat[y * GRID_W + x] === MAT.SKY) y++;
+    for (let k = 0; k < 9 && w.mat[(y + k) * GRID_W + x] === MAT.WATER; k++) w.mat[(y + k) * GRID_W + x] = MAT.ICE;
+  }
+}
+
 export function generate(w: World, teamCount: number): GenResult {
   const rng = new Rng(w.seed ^ 0x5bf03635);
-  zoomMap(w, createMap(rng), rng.int(1 << 30));
+  const climate = climateOf(w);
+  zoomMap(w, createMap(rng, climate), rng.int(1 << 30));
   const surface = surfaceOf(w);
-  forest(w, rng, surface);
+  forest(w, rng, surface, FOREST[climate]);
 
   const spawns: Spawn[] = [];
   const half = GRID_W >> 1;
@@ -199,6 +220,7 @@ export function generate(w: World, teamCount: number): GenResult {
   for (let t = 0; t < teamCount; t++) {
     const target = teamCount > 1 ? 200 + spread * t : half;
     const sp = findSpawn(w, surface, target);
+    if (climate === CLIMATE.DESERT) firmGround(w, sp);
     prepareSpawn(w, surface, sp);
     spawns.push(sp);
     // A pair of trees within sight of the base: the first foundry costs wood,
@@ -223,7 +245,11 @@ export function generate(w: World, teamCount: number): GenResult {
     foundation(w, sp);
   }
 
-  snowCaps(w, surface, spawns);
+  if (climate === CLIMATE.VALE) snowCaps(w, surface, spawns, LAND_LEVEL - 34, 16);
+  else if (climate === CLIMATE.FROST) {
+    snowCaps(w, surface, spawns, SEA_LEVEL, 7);
+    freezeSea(w);
+  }
   return { spawns, surface };
 }
 
@@ -234,8 +260,7 @@ export function generate(w: World, teamCount: number): GenResult {
  * leaves the rest of the island exactly as it was. Spawns are kept clear:
  * a base is built on earth.
  */
-function snowCaps(w: World, surface: Int32Array, spawns: Spawn[]): void {
-  const line = LAND_LEVEL - 34;
+function snowCaps(w: World, surface: Int32Array, spawns: Spawn[], line: number, most: number): void {
   for (let x = 0; x < GRID_W; x++) {
     const s = surface[x];
     if (s >= line) continue;
@@ -250,7 +275,7 @@ function snowCaps(w: World, surface: Int32Array, spawns: Spawn[]): void {
     const h0 = (Math.imul(k0, 2654435761) >>> 28) & 3;
     const h1 = (Math.imul(k0 + 1, 2654435761) >>> 28) & 3;
     const wobble = (h0 * (8 - f) + h1 * f) >> 3;
-    const depth = Fx.clamp(((line - s) >> 1) + 3 + wobble, 3, 16);
+    const depth = Fx.clamp(((line - s) >> 1) + 3 + wobble, 3, most);
     for (let y = s, n = 0; y < GRID_H && n < depth + 3; y++) {
       const i = y * GRID_W + x;
       const m = w.mat[i];

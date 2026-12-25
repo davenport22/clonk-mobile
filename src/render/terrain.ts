@@ -1,6 +1,7 @@
 import { CHUNK, CHUNKS_X, CHUNK_COUNT, GRID_H, GRID_W, SEA_LEVEL } from '../data/config';
 import { MAT, MAT_COUNT, PALETTE } from '../data/materials';
 import type { World } from '../sim/world';
+import { climateOf } from '../sim/climate';
 import { program, uniforms } from './gl';
 
 export const MAX_LIGHTS = 16;
@@ -53,6 +54,8 @@ uniform usampler2D uSurf;
 uniform vec3 uPalette[${MAT_COUNT}];
 uniform float uTime;
 uniform float uRain;
+/** Kind of country (sim/climate.ts): 0 valley, 1 desert, 2 frost, 3 fire. */
+uniform int uClimate;
 uniform vec2 uGrid;
 uniform vec2 uCam;
 uniform vec2 uView;
@@ -370,6 +373,20 @@ vec3 sky(vec2 world, vec2 screen) {
   float h = clamp(screen.y, 0.0, 1.0);
   vec3 zenith = vec3(0.30, 0.52, 0.84);
   vec3 horizon = vec3(0.76, 0.85, 0.93);
+  vec3 near1 = vec3(0.33, 0.52, 0.47);
+  vec3 near2 = vec3(0.27, 0.49, 0.30);
+  vec3 cloudTint = vec3(1.0);
+  if (uClimate == 1) {
+    zenith = vec3(0.33, 0.58, 0.85); horizon = vec3(0.98, 0.88, 0.69);
+    near1 = vec3(0.80, 0.60, 0.38); near2 = vec3(0.86, 0.65, 0.36);
+  } else if (uClimate == 2) {
+    zenith = vec3(0.44, 0.62, 0.84); horizon = vec3(0.90, 0.94, 0.98);
+    near1 = vec3(0.60, 0.72, 0.82); near2 = vec3(0.72, 0.82, 0.90);
+  } else if (uClimate == 3) {
+    zenith = vec3(0.36, 0.27, 0.38); horizon = vec3(0.97, 0.62, 0.38);
+    near1 = vec3(0.42, 0.27, 0.27); near2 = vec3(0.30, 0.20, 0.20);
+    cloudTint = vec3(0.72, 0.52, 0.50);
+  }
   vec3 col = mix(zenith, horizon, pow(h, 1.6));
 
   vec2 sunScreen = vec2(0.78, 0.12);
@@ -410,7 +427,7 @@ vec3 sky(vec2 world, vec2 screen) {
       }
     }
     vec3 cloud = mix(vec3(0.74, 0.82, 0.92), vec3(1.0, 0.995, 0.97), lightC);
-    col = mix(col, cloud, body * (row == 0 ? 0.8 : 0.96) * (1.0 - smoothstep(0.45, 0.8, h)));
+    col = mix(col, cloud * cloudTint, (uClimate == 1 ? 0.45 : 1.0) * body * (row == 0 ? 0.8 : 0.96) * (1.0 - smoothstep(0.45, 0.8, h)));
   }
 
   // Distant ranges, two layers. Each is drawn in its own parallax space so it
@@ -426,7 +443,7 @@ vec3 sky(vec2 world, vec2 screen) {
     // Crags on the far range, treetops on the hills.
     float crag = L == 0 ? abs(vnoise(vec2(lp.x * 0.05, 3.0)) - 0.5) * 22.0 + abs(vnoise(vec2(lp.x * 0.16, 9.0)) - 0.5) * 7.0 : 0.0;
     float fir = 0.0;
-    if (L > 0) {
+    if (L > 0 && uClimate != 1 && uClimate != 3) {
       float pitch = L == 1 ? 4.0 : 7.0;
       float u = lp.x / pitch;
       float hgt = hash1(ivec2(int(floor(u)), 40 + L));
@@ -442,9 +459,14 @@ vec3 sky(vec2 world, vec2 screen) {
         col0 = mix(vec3(0.42, 0.50, 0.66), vec3(0.62, 0.68, 0.78), smoothstep(-0.10, 0.12, face));
         float line = 14.0 + 60.0 * (r - 0.45) + 16.0 * vnoise(vec2(lp.x * 0.09, 17.0));
         float snow = smoothstep(line, line - 5.0, under);
-        col0 = mix(col0, mix(vec3(0.80, 0.87, 0.97), vec3(1.0, 0.99, 0.97), smoothstep(-0.08, 0.08, face)), snow);
+        if (uClimate == 1) col0 = mix(vec3(0.70, 0.50, 0.40), vec3(0.88, 0.70, 0.52), smoothstep(-0.10, 0.12, face)) * (0.94 + 0.10 * step(0.5, fract(under * 0.07)));
+        else if (uClimate == 3) {
+          // Glowing runs down the flanks.
+          float run = smoothstep(0.035, 0.0, abs(vnoise(vec2(lp.x * 0.06, under * 0.012)) - 0.5)) * smoothstep(120.0, 0.0, under);
+          col0 = mix(mix(vec3(0.34, 0.24, 0.30), vec3(0.50, 0.34, 0.34), smoothstep(-0.10, 0.12, face)), vec3(1.5, 0.55, 0.16), run);
+        } else col0 = mix(col0, mix(vec3(0.80, 0.87, 0.97), vec3(1.0, 0.99, 0.97), smoothstep(-0.08, 0.08, face)), snow);
       } else {
-        vec3 far = L == 1 ? vec3(0.33, 0.52, 0.47) : vec3(0.27, 0.49, 0.30);
+        vec3 far = L == 1 ? near1 : near2;
         col0 = far * (0.86 + 0.28 * vnoise(lp * vec2(0.10, 0.16)));
         col0 = mix(col0, far * 1.45, 0.4 * smoothstep(10.0, 60.0, under));
       }
@@ -539,7 +561,7 @@ bool grassy(uint m) { return m == 1u || m == 9u || m == 13u; }
  * Returns alpha in w.
  */
 vec4 grassBlade(ivec2 c, float surf) {
-  if (float(c.y) > surf + 3.0) return vec4(0.0);
+  if (uClimate == 1 || uClimate == 2 || float(c.y) > surf + 3.0) return vec4(0.0);
   int g = -1;
   for (int k = 1; k <= 3; k++) {
     uint m = matAt(c + ivec2(0, k));
@@ -555,6 +577,7 @@ vec4 grassBlade(ivec2 c, float surf) {
   float body = abs(fract(gx) - 0.5) * 2.0;
   float a = smoothstep(0.0, 0.25, 1.0 - above / hgt - body * 0.9);
   vec3 col = mix(vec3(0.27, 0.50, 0.17), vec3(0.66, 0.82, 0.32), clamp(above / hgt, 0.0, 1.0)) * (0.9 + 0.2 * r);
+  if (uClimate == 3) return vec4(mix(vec3(0.34, 0.27, 0.20), vec3(0.66, 0.47, 0.28), clamp(above / hgt, 0.0, 1.0)) * (0.9 + 0.2 * r), a);
   // Now and then a flower.
   if (r > 0.955 && above > hgt - 1.1) { col = hash1(ivec2(int(floor(gx)), 5)) > 0.5 ? vec3(1.0, 0.93, 0.55) : vec3(1.0, 0.72, 0.74); a = 1.0 - smoothstep(0.55, 0.75, body); }
   return vec4(col, a);
@@ -676,9 +699,10 @@ vec3 solidColour(uint m, ivec2 c, float surf, float depth, float cov, vec2 grad)
   if (grassy(m)) {
     float humus = 1.0 - smoothstep(2.0, 9.0 + 3.0 * vnoise(vWorld * 0.08), below);
     col = mix(col, col * vec3(0.62, 0.55, 0.48), humus * 0.8);
-    // A green cap where the soil meets daylight.
-    if (isVoid(matAt(c + ivec2(0, -1))) && below < 3.0) col = mix(col, vec3(0.30, 0.50, 0.17), 0.85);
-    else if (isVoid(matAt(c + ivec2(0, -2))) && below < 4.0) col = mix(col, vec3(0.26, 0.38, 0.15), 0.45);
+    // A green cap where the soil meets daylight, or what grows there instead.
+    vec3 cap = uClimate == 1 ? vec3(0.80, 0.66, 0.40) : uClimate == 3 ? vec3(0.42, 0.33, 0.24) : vec3(0.30, 0.50, 0.17);
+    if (isVoid(matAt(c + ivec2(0, -1))) && below < 3.0) col = mix(col, cap, 0.85);
+    else if (isVoid(matAt(c + ivec2(0, -2))) && below < 4.0) col = mix(col, cap * 0.78, 0.45);
   }
   col = mix(col, col * vec3(0.86, 0.88, 0.94), smoothstep(10.0, 260.0, below));
 
@@ -804,7 +828,21 @@ void main() {
   }
 
   // Rain: the light goes grey, and streaks fall wherever there is open sky.
-  if (uRain > 0.01) {
+  if (uRain > 0.01 && uClimate == 2) {
+    // Snow: flakes of two sizes drifting down, and a softer light.
+    float open = 1.0 - smoothstep(0.0, 30.0, float(c.y) - surf);
+    col = mix(col, vec3(0.84, 0.88, 0.94), 0.16 * uRain * open);
+    if (isVoid(m) && float(c.y) < surf + 2.0) {
+      for (int k = 0; k < 2; k++) {
+        float size = k == 0 ? 7.0 : 11.0;
+        vec2 f = vec2(vWorld.x + sin(uTime * 0.7 + vWorld.y * 0.05) * 3.0, vWorld.y - uTime * (k == 0 ? 17.0 : 26.0)) / size;
+        ivec2 id = ivec2(floor(f));
+        vec2 at0 = vec2(0.2 + 0.6 * hash1(id), 0.2 + 0.6 * hash1(id + ivec2(31, 7)));
+        float d = length((fract(f) - at0) * size);
+        col = mix(col, vec3(1.0), step(0.45, hash1(id + ivec2(5, 71))) * smoothstep(k == 0 ? 0.8 : 1.15, 0.2, d) * uRain);
+      }
+    }
+  } else if (uRain > 0.01) {
     float open = 1.0 - smoothstep(0.0, 30.0, float(c.y) - surf);
     float grey = dot(col, vec3(0.3, 0.59, 0.11));
     col = mix(col, vec3(grey) * vec3(0.72, 0.78, 0.86), 0.5 * uRain * open);
@@ -878,6 +916,7 @@ export class TerrainRenderer {
       'uPalette',
       'uTime',
       'uRain',
+      'uClimate',
       'uGrid',
       'uSea',
       'uLights',
@@ -997,7 +1036,10 @@ export class TerrainRenderer {
    * dug state, and the background from round start is still the right one -
    * every client generated it from the same seed.
    */
+  private climate = 0;
+
   reset(w: World, surface: Int32Array): void {
+    this.climate = climateOf(w);
     const gl = this.gl;
     if (!this.bgCaptured) {
       this.bgCaptured = true;
@@ -1074,6 +1116,7 @@ export class TerrainRenderer {
     gl.uniform2f(this.u.uView, viewW, viewH);
     gl.uniform1f(this.u.uTime, time);
     gl.uniform1f(this.u.uRain, rain);
+    gl.uniform1i(this.u.uClimate, this.climate);
 
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {

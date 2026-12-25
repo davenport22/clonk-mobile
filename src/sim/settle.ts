@@ -4,6 +4,7 @@ import {
   PUMP_H, PUMP_W,  TURBINE_H, TURBINE_W,
 } from '../data/config';
 import { CHUNK_KIND, CHUNK_KIND_COUNT, DIGGABLE, LIQUID, MAT, SOLID } from '../data/materials';
+import { CLIMATE, climateOf } from './climate';
 import { hosed, pumpThrough, stepHose } from './hose';
 import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, PUMP_COST, TURBINE_COST, type Cost } from './costs';
 import { GEAR, hasGear, stepBench } from './gear';
@@ -361,6 +362,8 @@ const SHOWER = 1200;
 
 /** Showers come round every three minutes or so, at a moment that differs each time. */
 export function raining(w: World): boolean {
+  const climate = climateOf(w);
+  if (climate === CLIMATE.DESERT || climate === CLIMATE.FIRE) return false;
   const k = Fx.idiv(w.tick, SKY_CYCLE);
   const start = 1800 + (hash2(k, 11, w.seed) % (SKY_CYCLE - SHOWER - 1800));
   const t = w.tick - k * SKY_CYCLE;
@@ -374,7 +377,18 @@ function skyfall(w: World, x: number): number {
   return y;
 }
 
+/** Snow settles where it falls, up to a depth, and leaves a base its doorstep. */
+function snowOn(w: World, x: number, y: number): void {
+  if (y < 2 || SOLID[at(w, x, y)] === 0) return;
+  let deep = 0;
+  while (at(w, x, y + deep) === MAT.SNOW) deep++;
+  if (deep >= 9) return;
+  for (let t = 0; t < w.teamCount; t++) if (Math.abs(Fx.floor(w.ents.x[w.teamFlag[t]]) - x) < 40) return;
+  setCell(w, x, y - 1, MAT.SNOW);
+}
+
 function stepRain(w: World): void {
+  const snow = climateOf(w) === CLIMATE.FROST;
   for (let k = 0; k < 6; k++) {
     const x = hash2(w.tick, k + 21, w.seed) % GRID_W;
     const y = skyfall(w, x);
@@ -383,6 +397,7 @@ function stepRain(w: World): void {
     else if (m === MAT.LAVA) setCell(w, x, y, MAT.ROCK);
     // A drop in six stays: enough to fill a shaft left open for an hour's
     // rain, not enough to drown a base in one shower.
+    else if (snow) snowOn(w, x, y);
     else if (k === 0 && y > 1 && y > LAND_LEVEL - 34 && SOLID[m] === 1) setCell(w, x, y - 1, MAT.WATER);
   }
 }

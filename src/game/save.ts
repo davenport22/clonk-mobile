@@ -8,7 +8,7 @@ const PREFIX = 'undermine.save.';
 const VERSION = 1;
 
 export interface SaveInfo {
-  /** 's0'..'s3' for scenarios, 'rival' for a round, 'first' for the first steps. */
+  /** 's0'..'s6' for scenarios, 'rival' for a round, 'first' for the first steps. */
   slot: string;
   name: string;
   scenario: number;

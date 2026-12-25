@@ -16,7 +16,7 @@ import { GEAR } from "../sim/gear";
 import { hasLoam, loamCells } from "../sim/loam";
 import { SPECIES } from "../sim/animal";
 import { HOSE, hoseEnd, hoseHeldEnd, hoseHolder } from "../sim/hose";
-import { HAZARD } from "../sim/hazard";
+import { BOMB_WARN, HAZARD } from "../sim/hazard";
 import { costOf, lacks, powered, raining, wind } from "../sim/settle";
 
 /** Shovel stroke: drive in, lever, pull back, lever. */
@@ -549,6 +549,24 @@ export class Renderer {
     }
   }
 
+  /** Lava on its way down from the fire mountain, trailing sparks. */
+  private drawBombs(w: World): void {
+    const e = w.ents;
+    for (let i = 0; i < w.entCount; i++) {
+      if (e.kind[i] !== EK.HAZARD || e.aux[i] !== HAZARD.BOMB) continue;
+      const t = e.timer[i];
+      if (t > BOMB_WARN * 0.6) continue;
+      const lean = Fx.floor(e.x[i]) < GRID_W / 2 ? 1 : -1;
+      const x = Fx.floor(e.x[i]) + lean * t * 1.6;
+      const y = Fx.floor(e.y[i]) - t * 5;
+      const dot = this.batch.atlas.sprites.particle;
+      this.batch.pushWorld(dot, x, y, 9, 9, 150, 40, 14);
+      this.batch.pushWorld(dot, x, y, 6.5, 6.5, 255, 120, 30);
+      this.batch.pushWorld(dot, x, y, 3.5, 3.5, 255, 232, 150);
+      this.particles.burst(x, y, 2, 14, 0.6, 3, EMBER, 20);
+    }
+  }
+
   /** A few birds going over in fair weather. Only to look at: the simulation knows nothing of them. */
   private drawBirds(w: World): void {
     if (this.rain > 0.3) return;
@@ -666,6 +684,7 @@ export class Renderer {
     const wave = ((this.time * 4) | 0) & 1;
 
     this.drawBirds(w);
+    this.drawBombs(w);
     this.drawShadows(w, view);
 
     // Two passes: scenery first, then clonks and live charges on top. A player

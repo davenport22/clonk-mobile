@@ -608,6 +608,7 @@ export class Game {
       } else if (type === EV.WARN) {
         this.sfx.clang();
         if (ev[i + 3] === HAZARD.ROOF) this.overlay.hint('The roof creaks. Prop it or get out.', 2500);
+        if (ev[i + 3] === HAZARD.BOMB) this.overlay.hint('The mountain spits. Watch the sky.', 2500);
       } else if (type === EV.CAVE || type === EV.BOLT) {
         this.sfx.explode();
       } else if (type === EV.TRADE) {
