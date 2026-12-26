@@ -3,6 +3,7 @@ import {
   CLONK_H,
   CLONK_W,
   CLONK_HP,
+  HEAL_PER_COIN,
   SHOVEL_COOLDOWN,
   SHOVEL_DAMAGE,
   SHOVEL_REACH,
@@ -33,6 +34,7 @@ import {
   placeLorry,
 } from './build';
 import { pelt, strike } from './animal';
+import { beatFire } from './burn';
 import { boatUnder, deckOf, sail } from './boat';
 import { catapultAt, fling, wound } from './catapult';
 import { clearBore, glide, planBore, type Bore } from './bore';
@@ -150,6 +152,14 @@ export function aimsShot(w: World, id: number, inp: InputFrame): boolean {
   if (inp.dx !== 0 && stickDir(inp.dx) !== 0) return false;
   if (w.ents.carry[id] < 0 && inp.sel !== TOOL.DYNAMITE && inp.sel !== TOOL.KEG && inp.sel !== TOOL.FLINT) return false;
   return catapultAt(w, id) >= 0;
+}
+
+/** Before the door of the own base, with nothing in tow. */
+export function atDoor(w: World, id: number): boolean {
+  const e = w.ents;
+  const x = Fx.floor(e.x[id]);
+  if (dragged(w, id) >= 0 || !atHome(w, e.team[id], x, Fx.floor(e.y[id]))) return false;
+  return Fx.abs(x - Fx.floor(e.x[w.teamFlag[e.team[id]]])) <= 7;
 }
 
 /** Afloat, or with the head under: both arms are busy then. Wading is not swimming. */
@@ -281,6 +291,17 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
 
   let sx = stickDir(inp.dx);
   let sy = stickDir(inp.dy);
+  if ((e.flags[id] & EF.INSIDE) !== 0) {
+    const stays = byHand(w, id) && sx === 0 && sy <= 0 && !(sy < 0 && prevDy > -STICK_DEAD) && (inp.buttons & (BTN.JUMP | BTN.ACTION) & ~prevBtn) === 0;
+    e.vx[id] = 0;
+    e.vy[id] = 0;
+    e.breath[id] = MAX_BREATH;
+    if (stays) return;
+    setFlag(w, id, EF.INSIDE, false);
+    pushEvent(w, EV.ENTER, Fx.floor(e.x[id]), Fx.floor(e.y[id]), 0, p);
+    // The same press must not make it jump as well.
+    if (sy < 0) return;
+  }
   // A player who is aiming faces where they aim; otherwise they face the way
   // they walk. Digging reads the same rule, so the shovel lands where the
   // crosshair is rather than where the legs are going.
@@ -423,6 +444,14 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
       (sy < 0 && !follows && !(human && aimsShot(w, id, inp)) && prevDy > -STICK_DEAD) ||
       ((inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0);
     if (grounded(w, id, HW, HH) && jumpEdge) {
+      // Up at the door of the base goes in, standing still. On the run it is a jump.
+      if (human && sx === 0 && sy < 0 && (inp.buttons & BTN.JUMP) === 0 && atDoor(w, id)) {
+        setFlag(w, id, EF.INSIDE, true);
+        e.vx[id] = 0;
+        e.vy[id] = 0;
+        pushEvent(w, EV.ENTER, px, py, 1, p);
+        return;
+      }
       // No great leaps with a tree in tow.
       e.vy[id] = human && dragged(w, id) >= 0 ? HOP : JUMP;
       onGround = false;
@@ -457,6 +486,22 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const bore = boring(w, id, inp);
   if (bore !== null) digBore(w, id, bore);
   moveClonk(w, id, inp);
+  if ((e.flags[id] & EF.INSIDE) !== 0) {
+    // Whatever is brought along is put down, and a coin buys a good rest.
+    if (e.carry[id] >= 0) deposit(w, id);
+    if (e.hp[id] < CLONK_HP && w.tick % 20 === 0) {
+      if (w.coins[e.team[id]] > 0) {
+        w.coins[e.team[id]]--;
+        e.hp[id] = Math.min(CLONK_HP, e.hp[id] + HEAL_PER_COIN);
+        pushEvent(w, EV.HEAL, Fx.floor(e.x[id]), Fx.floor(e.y[id]), HEAL_PER_COIN, e.player[id]);
+      } else if (w.tick % 60 === 0) e.hp[id]++;
+    }
+    setFlag(w, id, EF.DIGGING, false);
+    e.pbtn[id] = inp.buttons;
+    e.pdy[id] = inp.dy;
+    carryFollow(w, id);
+    return;
+  }
 
   const sx = stickDir(inp.dx);
   const sy = stickDir(inp.dy);
@@ -481,7 +526,10 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
 
   if (inp.sel === TOOL.SHOVEL) {
     // In the base with a building waiting, the same button hands out what it needs.
-    if (actionEdge && takeSupply(w, id)) {
+    if (actionHeld && human && beatFire(w, id)) {
+      e.aux[id] = 0;
+      setFlag(w, id, EF.DIGGING, true);
+    } else if (actionEdge && takeSupply(w, id)) {
       e.aux[id] = 0;
     } else if (chops) {
       chopTree(w, id, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0);

@@ -167,6 +167,7 @@ export class Game {
   private predicted: Predicted = { x: 0, y: 0, valid: false };
   private wakeLock: WakeLockSentinelLike | null = null;
   /** Materials whose use has been explained. */
+  private insideHints = 0;
   private told = new Set<number>();
   private goldPaid = false;
   private towHints = 0;
@@ -721,9 +722,27 @@ export class Game {
         if (type === EV.UNLOAD) this.sfx.deposit();
         else this.sfx.load();
       } else if (type === EV.WARN) {
-        this.sfx.clang();
+        if (ev[i + 3] === HAZARD.QUAKE) {
+          this.sfx.timber();
+          this.overlay.hint('The ground rumbles. Get out from under bare roofs, or prop them.', 3500);
+        } else this.sfx.clang();
         if (ev[i + 3] === HAZARD.ROOF) this.overlay.hint('The roof creaks. Prop it or get out.', 2500);
         if (ev[i + 3] === HAZARD.BOMB) this.overlay.hint('The mountain spits. Watch the sky.', 2500);
+      } else if (type === EV.QUAKE) {
+        this.sfx.timber();
+      } else if (type === EV.BURN) {
+        this.sfx.wreck();
+        if (ev[i + 4] === this.world.playerTeam[this.opts.you]) this.overlay.hint(`${BUILDING_NAMES[ev[i + 3]]} on fire! ${this.controls.desktop ? 'Hold D' : 'Hold Dig'} beside it to beat out the flames`, 6000);
+      } else if (type === EV.QUENCH) {
+        this.sfx.splash();
+      } else if (type === EV.HEAL) {
+        this.sfx.deposit();
+      } else if (type === EV.ENTER) {
+        this.sfx.load();
+        if (ev[i + 3] === 1 && ev[i + 4] === this.opts.you && this.insideHints < 2) {
+          this.insideHints++;
+          this.overlay.hint('You are inside. Goods are put away, and a coin heals 20. Step sideways to leave.', 4500);
+        }
       } else if (type === EV.CAVE || type === EV.BOLT) {
         this.sfx.explode();
       } else if (type === EV.RANK) {

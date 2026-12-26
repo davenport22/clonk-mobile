@@ -1,3 +1,4 @@
+import { stepFires } from './burn';
 import { buryFinds, stepFind } from './finds';
 import { stepSawmill, stepTrunk } from './trunk';
 import * as Fx from '../fx/fx';
@@ -157,6 +158,7 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
     respawnPlayers(w);
     stepWorld(w);
     if (w.mode === MODE.SETTLE && w.tick % 150 === 0) stockAnimals(w, 3, UNSEEN);
+    stepFires(w);
     stepHazards(w);
   }
 

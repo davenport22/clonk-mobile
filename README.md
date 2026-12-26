@@ -390,6 +390,13 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   standing. An explosion sets it alight, and it chars and burns down without leaving wood.
 - **Things in the ground.** Flints, gold nuggets and a few chests of coins lie buried
   where they can be seen (`src/sim/finds.ts`). Dig one free and it is yours.
+- **The base is a house.** Up at its door goes in: goods are put away, nothing can hit you,
+  and a coin heals 20. Stepping aside or down goes out again.
+- **Buildings burn.** Blasts and flames set wooden buildings alight (`src/sim/burn.ts`). Beat
+  the fire out with the dig key beside them, or in half a minute they come down and half
+  the material lies about. A powder house explodes.
+- **Earthquakes**, when dangers are on: a rumble first, then loose earth falls from every
+  roof without props.
 - **Swimming takes both arms.** Afloat nobody digs, chops or saws. Wading is fine.
 - **Hares can be hunted.** Anything thrown brings one down (`src/sim/animal.ts`). It lies
   there for a minute and a half and heals the first hurt worker who walks over it.

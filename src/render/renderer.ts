@@ -1,3 +1,5 @@
+import { SIZE } from '../sim/settle';
+import { BURNS } from '../sim/explode';
 import { FIND } from '../sim/finds';
 import { dragged, onSaw, trunkAt, trunkLength } from '../sim/trunk';
 import * as Fx from "../fx/fx";
@@ -286,8 +288,17 @@ export class Renderer {
           this.particles.spawn(x, y, Math.cos(ang) * 26, Math.sin(ang) * 26, 0.45, 2.2, tc, 0, BIT.SPARK);
         }
       } else if (type === EV.WARN) {
-        if (a === HAZARD.ROOF) this.particles.burst(x + (Math.random() - 0.5) * 16, y + 1, 5, 12, 1.1, 2, PALETTE[MAT.EARTH], 130);
+        if (a === HAZARD.QUAKE) this.shake = Math.max(this.shake, 1.2);
+        else if (a === HAZARD.ROOF) this.particles.burst(x + (Math.random() - 0.5) * 16, y + 1, 5, 12, 1.1, 2, PALETTE[MAT.EARTH], 130);
         else this.particles.burst(x, y - 4, 6, 30, 0.35, 1.8, BOLT_RGB, -60, BIT.SPARK);
+      } else if (type === EV.QUAKE) {
+        const far = Math.abs(x - this.camera.x - this.camera.viewW / 2);
+        if (far < a + 120) this.shake = Math.max(this.shake, far < a ? 5 : 2.5);
+        for (let k = 0; k < 5; k++) this.particles.burst(x + (Math.random() - 0.5) * 2 * a, this.camera.y + Math.random() * this.camera.viewH, 2, 8, 1.1, 2, PALETTE[MAT.EARTH], 120);
+      } else if (type === EV.HEAL) {
+        this.particles.burst(x, y - 8, 9, 18, 0.9, 2.2, [130, 214, 96], -26, BIT.SPARK);
+      } else if (type === EV.QUENCH) {
+        this.particles.burst(x, y - 6, 26, 26, 1.7, 6, [226, 226, 226], -20, BIT.PUFF);
       } else if (type === EV.CAVE) {
         this.shake = Math.min(9, this.shake + 5);
         this.particles.burst(x, y, 34, 60, 1.2, 4, PALETTE[MAT.EARTH], 160);
@@ -755,6 +766,32 @@ export class Renderer {
   }
 
   /** Eases a walker over one-cell steps in the ground instead of popping up them. */
+  /** Flames and smoke about the roofs of burning buildings. */
+  private flamesOn(w: World): void {
+    const e = w.ents;
+    for (let i = 0; i < w.entCount; i++) {
+      if (!BURNS[e.kind[i]] || e.breath[i] <= 0) continue;
+      const [bw, bh] = SIZE[e.kind[i]];
+      const x = e.x[i] / 65536;
+      const y = e.y[i] / 65536;
+      const heat = Math.min(1, 0.3 + e.breath[i] / 300);
+      for (let k = 0; k < 10 * heat; k++) {
+        const at = Math.floor(this.time * 4 + k * 0.31);
+        const u = (k * 0.618 + at * 0.383) % 1;
+        const cy = Math.floor(y - bh / 2 + ((k * 0.37 + at * 0.21) % 1) * bh * 0.7);
+        if (cy > 12 && cy < GRID_H - 2) this.forest.flames.push(cy * GRID_W + Math.floor(x + (u - 0.5) * bw));
+      }
+      if (Math.random() < 0.3) this.particles.burst(x + (Math.random() - 0.5) * bw * 0.6, y - bh / 2 - 3, 1, 6, 2, 8, SMOKE, -26, BIT.PUFF);
+      // Tongues of fire in front of the walls.
+      for (let k = 0; k < 3; k++) {
+        if (Math.random() > heat) continue;
+        const u = Math.random() - 0.5;
+        const low = Math.random() * 0.9 * heat;
+        this.particles.burst(x + u * bw * 0.95, y - bh / 2 + low * bh, 1, 5, 0.5, 5.5, Math.random() < 0.5 ? [255, 196, 70] : [255, 118, 34], -52, BIT.PUFF);
+      }
+    }
+  }
+
   private easeStep(id: number, y: number, grounded: boolean, dt: number): number {
     let off = this.stepOff[id];
     if (grounded) {
@@ -987,6 +1024,7 @@ export class Renderer {
     this.woods.begin();
     this.terrain.blaze.trees = this.forest.flames;
     this.forest.draw(w, this.woods, this.particles, this.time, dt, Math.min(1.5, wind(w) / 60), this.rain);
+    this.flamesOn(w);
     this.woods.flush(camX, camY, this.camera.viewW, this.camera.viewH);
 
     this.batch.begin();
@@ -1135,6 +1173,8 @@ export class Renderer {
           else for (let load = e.carry[i], k = 0; load >= 0 && k < 3; load = e.carry[load], k++) {
             this.batch.named(`item${e.item[load]}`, x - flip * (k === 1 ? 4.4 : 3.2), y - 1.4 - (k === 2 ? 4.6 : k * 2.6), flip);
           }
+          // Inside the base he stands at the back of the room, in the half light.
+          if ((e.flags[i] & EF.INSIDE) !== 0) r = g = b = 150;
           this.batch.named(`worker${e.team[i]}_${frame}`, x, y, flip, r, g, b);
           if (e.player[i] === view.localPlayer) {
             const tc = TEAM_COLORS_RGB[e.team[i]];

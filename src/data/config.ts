@@ -153,6 +153,8 @@ export const START_COINS = 13;
 export const GOLD_COINS = 10;
 /** Coins in a chest dug up. */
 export const CHEST_COINS = 15;
+/** What a coin heals for somebody inside the base. */
+export const HEAL_PER_COIN = 20;
 /** What a hand saw costs. A base starts with enough for one and for a second worker. */
 export const SAW_PRICE = 5;
 
