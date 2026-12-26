@@ -743,6 +743,14 @@ export class Game {
           this.sfx.goal();
           this.overlay.cheer(`New plan: ${BUILDING_NAMES[ev[i + 3]]}. ${ev[i + 3] === EK.BALLOON ? 'Up beside it climbs in' : 'You can build it now'}`);
         }
+      } else if (type === EV.SEASON) {
+        this.sfx.goal();
+        this.overlay.hint(ev[i + 3] === 1 ? 'Winter is coming. Lakes will freeze over and showers turn to snow.' : 'It is getting warmer. The ice will not hold much longer.', 5000);
+      } else if (type === EV.GNAW) {
+        if (ev[i + 3] === 1 && ev[i + 4] === this.opts.you) {
+          this.sfx.timber();
+          this.overlay.hint('Something gnaws its way towards you! Hit it with the shovel, throw things, or get out.', 4500);
+        } else if (ev[i + 3] >= 2) this.sfx.clang();
       } else if (type === EV.ALIGHT) {
         this.sfx.hurt();
         const me = this.world.playerEnt[this.opts.you];

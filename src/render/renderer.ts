@@ -1,3 +1,4 @@
+import { coldness } from '../sim/season';
 import { burnOf } from '../sim/skill';
 import { SIZE } from '../sim/settle';
 import { BURNS } from '../sim/explode';
@@ -292,6 +293,9 @@ export class Renderer {
         if (a === HAZARD.QUAKE) this.shake = Math.max(this.shake, 1.2);
         else if (a === HAZARD.ROOF) this.particles.burst(x + (Math.random() - 0.5) * 16, y + 1, 5, 12, 1.1, 2, PALETTE[MAT.EARTH], 130);
         else this.particles.burst(x, y - 4, 6, 30, 0.35, 1.8, BOLT_RGB, -60, BIT.SPARK);
+      } else if (type === EV.GNAW) {
+        if (a === 0) this.particles.burst(x, y, 5, 26, 0.7, 2.2, PALETTE[MAT.EARTH], 120);
+        else if (a >= 2) this.particles.burst(x, y, a === 3 ? 26 : 8, 36, 0.6, 2.6, [214, 150, 132], 90);
       } else if (type === EV.QUAKE) {
         const far = Math.abs(x - this.camera.x - this.camera.viewW / 2);
         if (far < a + 120) this.shake = Math.max(this.shake, far < a ? 5 : 2.5);
@@ -993,7 +997,8 @@ export class Renderer {
     this.resize();
     this.splashes(w);
     this.particles.update(dt, (x, y) => x >= 0 && x < GRID_W && y >= 0 && y < GRID_H && SOLID[w.mat[(y | 0) * GRID_W + (x | 0)]] === 1);
-    this.rain += ((raining(w) ? 1 : 0) - this.rain) * Math.min(1, dt * 0.8);
+    this.terrain.cold = coldness(w) / 100;
+    this.rain += ((raining(w) ? 1 : this.terrain.cold > 0.5 ? 0.45 : 0) - this.rain) * Math.min(1, dt * 0.8);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 22);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 4);
 
@@ -1097,7 +1102,10 @@ export class Renderer {
           if (e.aux[i] === SPECIES.HARE && e.aux2[i] === 1) this.batch.planted('hare1', x, y - 1.5, 1, flip, Math.PI, 0, 2, 1, 235, 225, 215, 255);
           else if (e.aux[i] === SPECIES.HARE) this.batch.named(`hare${(e.flags[i] & EF.GROUNDED) === 0 && e.vy[i] !== 0 ? 1 : 0}`, x + 0.5, y - 1.2, flip);
           else if (e.aux[i] === SPECIES.FISH) this.batch.named(`fish${f}`, x + 0.5, y + 0.3, flip);
-          else this.batch.named(`beetle${e.vx[i] !== 0 ? f : 0}`, x + 0.5, y - 0.6, flip);
+          else if (e.aux[i] === SPECIES.GNAWER) {
+            const busy = e.vx[i] !== 0 || e.timer[i] > 34;
+            this.batch.named(`gnawer${busy ? Math.floor(this.time * 9) & 1 : 0}`, x, y - 0.6, flip);
+          } else this.batch.named(`beetle${e.vx[i] !== 0 ? f : 0}`, x + 0.5, y - 0.6, flip);
         } else if (PLAIN[kind]) {
           // A pump nods while it runs.
           const nod = kind === EK.PUMP && powered(w, i) ? Math.sin(this.time * 7) * 0.5 : 0;

@@ -1,5 +1,6 @@
 import { GRID_H, GRID_W, LAND_LEVEL } from '../data/config';
 import { MAT } from '../data/materials';
+import { coldness } from '../sim/season';
 import { CLIMATE, climateOf } from '../sim/climate';
 import { EK, type World } from '../sim/world';
 import type { Atlas, Rect } from './atlas';
@@ -495,6 +496,13 @@ export class Forest {
     return roll < 800 ? from(BIRCH) : roll < 900 ? from(PINE) : from(FIR);
   }
 
+  /** What a tree looks like in winter: firs under snow, broad crowns bare. Not all turn at once. */
+  private dressed(kind: number, x: number, cold: number): number {
+    if (cold <= ((x * 0.618) % 1) * 0.9 + 0.05) return kind;
+    if (FIR.includes(kind)) return SNOWFIR[FIR.indexOf(kind) % SNOWFIR.length];
+    return OAK.includes(kind) || BIRCH.includes(kind) ? BARE[kind % BARE.length] : kind;
+  }
+
   draw(w: World, batch: SpriteBatch, particles: Particles, time: number, dt: number, gust: number, grey: number): void {
     this.wait -= dt;
     if (this.wait <= 0) {
@@ -517,6 +525,7 @@ export class Forest {
         }
       }
     }
+    const cold = coldness(w) / 100;
     this.flames.length = 0;
     for (const t of this.trees) {
       if (t.hot > 0) {
@@ -559,7 +568,7 @@ export class Forest {
       // Cut through halfway up, only that much of the trunk is left.
       const stump = !t.leafy && t.fell < 0 && t.h < t.most * 0.6;
       const g = (255 - 60 * grey) * (1 - 0.82 * t.char);
-      batch.planted(`tree${t.kind}`, t.x, t.y, t.size, t.flip, angle, t.fell >= 0 ? 0 : bend, FOOT, stump ? (t.h + FOOT) / (TH * t.size) : 1, g, g, t.char > 0 ? g : Math.min(255, g + 8), alpha * 255);
+      batch.planted(`tree${this.dressed(t.kind, t.x, cold)}`, t.x, t.y, t.size, t.flip, angle, t.fell >= 0 ? 0 : bend, FOOT, stump ? (t.h + FOOT) / (TH * t.size) : 1, g, g, t.char > 0 ? g : Math.min(255, g + 8), alpha * 255);
     }
     this.trees = this.trees.filter((t) => t.fell < FALL + FADE);
   }

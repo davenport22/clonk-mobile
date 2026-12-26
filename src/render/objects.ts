@@ -640,6 +640,75 @@ function beetle(g: CanvasRenderingContext2D, step: number): void {
   g.stroke();
 }
 
+/** The gnawer: blind, thickset, all claws and teeth. 16 by 11, faces right. */
+function gnawer(g: CanvasRenderingContext2D, step: number): void {
+  const d = step === 1 ? 0.9 : -0.5;
+  // Far claw, tail, hind foot.
+  g.strokeStyle = '#a8776a';
+  g.lineCap = 'round';
+  g.lineWidth = 0.9;
+  g.beginPath();
+  g.moveTo(1.8, 6.8);
+  g.quadraticCurveTo(0.6, 6.2, 0.7, 4.6);
+  g.moveTo(4.2, 9);
+  g.lineTo(3.4 + d * 0.4, 10.4);
+  g.stroke();
+  const hide = lin(g, 0, 1, 0, 10, [[0, '#7c6a78'], [0.45, '#4f4150'], [1, '#2a212c']]);
+  g.fillStyle = hide;
+  g.beginPath();
+  g.moveTo(1.2, 7);
+  g.bezierCurveTo(1.2, 2.4, 5.4, 0.8, 9, 1.6);
+  g.bezierCurveTo(12, 2.2, 13.6, 3.6, 14.6, 5.2);
+  g.bezierCurveTo(13.8, 7.6, 11.4, 9.6, 7, 9.7);
+  g.bezierCurveTo(3.6, 9.7, 1.2, 9, 1.2, 7);
+  g.fill();
+  // Bristles along the back.
+  g.strokeStyle = 'rgba(206,186,204,0.5)';
+  g.lineWidth = 0.35;
+  g.beginPath();
+  for (let x = 3; x < 11; x += 1.1) {
+    const y = 1.5 + Math.abs(x - 7.4) * 0.22;
+    g.moveTo(x, y + 0.9);
+    g.lineTo(x - 0.9, y - 0.2);
+  }
+  g.stroke();
+  // Snout, and a mouth that opens as it goes.
+  const open = step === 1 ? 1.5 : 0.7;
+  g.fillStyle = '#571d22';
+  g.beginPath();
+  g.moveTo(11, 6.6);
+  g.lineTo(15, 6 - open * 0.3);
+  g.lineTo(14.2, 6.6 + open);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#fbf1d8';
+  for (const x of [12.2, 13.2, 14.1]) {
+    g.beginPath();
+    g.moveTo(x, 5.9);
+    g.lineTo(x + 0.9, 5.8);
+    g.lineTo(x + 0.45, 7.2);
+    g.closePath();
+    g.fill();
+  }
+  g.fillStyle = '#e39a90';
+  g.beginPath();
+  g.ellipse(14.6, 4.9, 1.15, 0.95, 0.3, 0, Math.PI * 2);
+  g.fill();
+  // The near forepaw, a shovel with claws.
+  g.fillStyle = '#d99a8a';
+  g.beginPath();
+  g.ellipse(9.6 + d * 0.7, 8.6, 1.9, 1.35, 0.35, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#fbf1d8';
+  g.lineWidth = 0.55;
+  g.beginPath();
+  for (let k = 0; k < 4; k++) {
+    g.moveTo(10.2 + d * 0.7 + k * 0.35, 8 + k * 0.5);
+    g.lineTo(11.9 + d * 0.7 + k * 0.1, 8.4 + k * 0.62);
+  }
+  g.stroke();
+}
+
 /** A far-off bird, wings up or down. */
 function bird(g: CanvasRenderingContext2D, up: number): void {
   g.strokeStyle = '#4c5563';
@@ -1188,6 +1257,7 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   for (let k = 0; k < 2; k++) {
     specs.push({ name: `hare${k}`, w: 10.5, h: 8.3, draw: (g) => hare(g, k) });
     specs.push({ name: `fish${k}`, w: 8.6, h: 6, draw: (g) => fish(g, k) });
+    specs.push({ name: `gnawer${k}`, w: 16, h: 11, draw: (g) => gnawer(g, k) });
     specs.push({ name: `beetle${k}`, w: 8.2, h: 5.8, draw: (g) => beetle(g, k) });
     specs.push({ name: `bird${k}`, w: 7.2, h: 4, draw: (g) => bird(g, k), outline: false });
   }
