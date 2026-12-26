@@ -149,6 +149,10 @@ export const CREW_MAX = 6;
 /** In coins. */
 export const HIRE_COST = 8;
 export const START_COINS = 13;
+/** Coins a base is paid for every piece of gold brought home. The gold still counts. */
+export const GOLD_COINS = 10;
+/** Coins in a chest dug up. */
+export const CHEST_COINS = 15;
 /** What a hand saw costs. A base starts with enough for one and for a second worker. */
 export const SAW_PRICE = 5;
 

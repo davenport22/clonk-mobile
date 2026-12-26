@@ -159,7 +159,7 @@ describe('the settlement', () => {
     stand(w, EK.TURBINE, 200);
     stand(w, EK.LAB, 300);
     w.gold[0] = 5;
-    w.coins[0] = 80;
+    w.coins[0] = 130;
     const e = w.ents;
     while (goalsMet(w, 0)[3] === false) addWorker(w, 0, Fx.floor(e.x[w.playerEnt[0]]), Fx.floor(e.y[w.playerEnt[0]]));
     run(w, 31);

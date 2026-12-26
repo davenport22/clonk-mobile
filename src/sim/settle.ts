@@ -265,9 +265,9 @@ export function takeSupply(w: World, id: number): boolean {
 // --- trade -------------------------------------------------------------------
 
 /** Coins for one chunk sold, by kind. Gold is what the round is about, and not for sale. */
-export const SELL = [2, 3, 0, 9, 2, 1, 3];
+export const SELL = [2, 3, 0, 9, 2, 1, 3, 1];
 /** Coins for one chunk bought. Zero: not on offer. */
-export const BUY = [4, 6, 0, 15, 4, 3, 7];
+export const BUY = [4, 6, 0, 15, 4, 3, 7, 2];
 
 export function sell(w: World, team: number, kind: number, n: number): boolean {
   if (kind < 0 || kind >= CHUNK_KIND_COUNT || SELL[kind] === 0 || n < 1 || teamStock(w, team, kind) < n) return false;

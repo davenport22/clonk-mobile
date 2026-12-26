@@ -104,8 +104,11 @@ function looseChunk(w: World, id: number, reach: number): number {
   const e = w.ents;
   let best = -1;
   let bestD = reach;
+  const site = openSite(w, e.team[id]);
+  const stones = site >= 0 && lacks(w, site, CHUNK_KIND.STONE) > 0;
   for (let i = 0; i < w.entCount; i++) {
     if (e.kind[i] !== EK.ITEM || (e.flags[i] & (EF.CARRIED | EF.THROWN)) !== 0) continue;
+    if (e.item[i] === CHUNK_KIND.STONE && !stones) continue;
     let d = Fx.ilen(Fx.floor(e.x[i] - e.x[id]), Fx.floor(e.y[i] - e.y[id]));
     if (e.item[i] === CHUNK_KIND.GOLD) d >>= 1;
     if (d >= bestD || hot(w, Fx.floor(e.x[i]), Fx.floor(e.y[i]) + 6)) continue;
@@ -169,7 +172,7 @@ function pumpSite(w: World, id: number, team: number): number {
 }
 
 /** Which material to dig for each kind of chunk. Metal comes out of ore and coal. */
-const SOURCE = [MAT.COAL, MAT.ORE, MAT.GOLD, MAT.ORE, MAT.WOOD, MAT.LOAM, MAT.BRIM];
+const SOURCE = [MAT.COAL, MAT.ORE, MAT.GOLD, MAT.ORE, MAT.WOOD, MAT.LOAM, MAT.BRIM, MAT.ROCK];
 
 /** What to go and dig, best first. */
 function wanted(w: World, id: number, team: number, site: number): number[] {
@@ -211,7 +214,7 @@ function sawsOf(w: World, team: number): number {
 }
 
 /** What a bot keeps of each kind before it sells the rest. */
-const HOLD = [5, 3, 0, 2, 5, 1, 3];
+const HOLD = [5, 3, 0, 2, 5, 1, 3, 2];
 
 /** A bot's housekeeping: sell what piles up, spend it on hands. */
 export function botTrade(w: World, p: number): void {

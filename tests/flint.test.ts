@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
 import { MAX_TEAMS } from '../src/data/config';
 import { CHUNK_KIND, MAT } from '../src/data/materials';
-import { GEAR, GEAR_COUNT, PACK, RECIPES, giveGear, hasGear, make } from '../src/sim/gear';
+import { GEAR, GEAR_COUNT, RECIPES, giveGear, hasGear, make } from '../src/sim/gear';
 import { at, setCell } from '../src/sim/grid';
 import { BTN, TOOL, makeInput, type InputFrame } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
@@ -66,19 +66,6 @@ describe('flints', () => {
     expect(w.gear[GEAR.FLINT]).toBe(had + 3);
   });
 
-  it('turn up now and then for whoever digs', () => {
-    const { w, id } = room();
-    w.pack.fill(0, id * PACK, (id + 1) * PACK);
-    let found = false;
-    for (let i = 0; i < 1500 && !found; i++) {
-      for (let y = 284; y < 300; y++) for (let x = 434; x < 460; x++) if (at(w, x, y) === MAT.SKY) setCell(w, x, y, MAT.EARTH);
-      w.ents.x[id] = Fx.of(429);
-      tick(w, 1, { sel: TOOL.SHOVEL, buttons: BTN.ACTION, ax: 127 });
-      found = hasGear(w, id, GEAR.FLINT);
-    }
-    expect(found).toBe(true);
-  });
-
   it('have their place in the store, and saves from before them still open', () => {
     const { w } = room();
     expect(w.gear.length).toBe(MAX_TEAMS * GEAR_COUNT);
@@ -88,13 +75,22 @@ describe('flints', () => {
     const now = serialize(w);
     // The same round as it was written with eight kinds of gear, and with seven.
     const from = 80 + (w.gold.length + w.coins.length) * 4 + w.pack.length;
-    for (const kinds of [8, 7]) {
+    const size = w.gear.length * 8;
+    // Behind the gear: seven kinds of chunk, not eight, in lorries, stock and spoil.
+    const rest = from + size + (w.bench.length + w.charge.length + w.off.length) * 4 + w.meta.length + w.kills.length * 4;
+    const less = (at0: number, n: number): number[] => Array.from({ length: n }, (_, i) => i).filter((i) => i % 8 < 7).flatMap((i) => [...now.subarray(at0 + i * 4, at0 + i * 4 + 4)]);
+    const stock = rest + w.lorryStore.length * 4 + w.isBot.length;
+    const tail = stock + (w.stock.length + w.digRemainder.length) * 4;
+    for (const kinds of [9, 8, 7]) {
       const old: number[] = [...now.subarray(0, from)];
       for (let i = 0; i < w.gear.length * 2; i++) if (i % 9 < kinds) old.push(...now.subarray(from + i * 4, from + i * 4 + 4));
-      old.push(...now.subarray(from + w.gear.length * 8));
+      for (const b of now.subarray(from + size, rest)) old.push(b);
+      for (const b of less(rest, w.lorryStore.length)) old.push(b);
+      for (const b of now.subarray(rest + w.lorryStore.length * 4, stock)) old.push(b);
+      for (const b of less(stock, w.stock.length + w.digRemainder.length)) old.push(b);
+      for (const b of now.subarray(tail)) old.push(b);
       old[3] = 0x2a + kinds;
-      const back = deserialize(new Uint8Array(old));
-      expect([...serialize(back)]).toEqual([...now]);
+      expect([...serialize(deserialize(new Uint8Array(old)))]).toEqual([...now]);
     }
   });
 });

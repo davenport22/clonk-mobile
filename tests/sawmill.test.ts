@@ -91,6 +91,26 @@ describe('the hand saw', () => {
   });
 });
 
+describe('a tree', () => {
+  it('is not brought down by digging past it or under it', () => {
+    const { w, id, x, ground } = grove();
+    giveGear(w, id, GEAR.SAW);
+    const trunk = (): number => {
+      let n = 0;
+      for (let y = ground - 30; y < ground; y++) for (let xx = x + 8; xx < x + 12; xx++) if (w.mat[y * GRID_W + xx] === MAT.WOOD) n++;
+      return n;
+    };
+    expect(trunk()).toBe(120);
+    run(w, 40, { dx: 64, ax: 64, ay: 64, buttons: BTN.ACTION });
+    run(w, 60, { dx: 64, ax: 64, buttons: BTN.ACTION });
+    let gone = 0;
+    for (let xx = x + 6; xx < x + 14; xx++) for (let y = ground; y < ground + 20; y++) if (w.mat[y * GRID_W + xx] === MAT.SKY) gone++;
+    expect(gone).toBeGreaterThan(20);
+    expect(trunk()).toBe(120);
+    expect(all(w, EK.TRUNK).length).toBe(0);
+  });
+});
+
 describe('a felled tree', () => {
   it('stays lying as one trunk, away from the axe, and is no wood yet', () => {
     const { w, x, trunk } = felled();

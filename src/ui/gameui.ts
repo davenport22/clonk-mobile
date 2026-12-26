@@ -29,7 +29,7 @@ const TOOL_HELP: Array<[string, string]> = [
   ['A barrel of gunpowder. A much bigger hole, 6 seconds to get away', 'Powder house: brimstone, coal and wood'],
   ['A timber post from floor to roof. Stops a tunnel caving in', 'Base: wood'],
   ['Track along the floor for the lorry that hauls your ore', 'Base: metal and wood'],
-  ['A stone that explodes where it lands. Thrown, no fuse', 'Turns up as you dig, or base: brimstone and coal'],
+  ['A stone that explodes where it lands. Thrown, no fuse', 'Lies in the earth: dig it out. Or base: brimstone and coal'],
 ];
 const WORN: Array<[number, string, string, string]> = [
   [1, 'Axe', 'Fells trees. The trunk then has to be sawn up', 'Works by itself, no need to pick it'],
@@ -114,7 +114,7 @@ export interface PanelState {
   sell: number[];
   buy: number[];
   pack: number[];
-  gear: Array<{ id: number; name: string; have: number; queued: number; coins: number; cost: string; ok: boolean; why: string }>;
+  gear: Array<{ id: number; name: string; have: number; queued: number; coins: number; n: number; cost: string; ok: boolean; why: string }>;
   power: Array<{ kind: number; name: string; n: number; cut: number; on: boolean }>;
   made: number;
   used: number;
@@ -668,11 +668,12 @@ export class GameOverlay {
         `<div class="note">${p.home ? 'Pick a place to put it back. Four places in all.' : 'Go to the base to change what you carry.'}</div>` +
         `<div class="packrow">${p.pack.map((g, i) => `<div class="mb slot${g ? '' : ' no'}" data-act="stow" data-k="${i}">${gearIcon(g)}</div>`).join('')}</div>` +
         p.gear
-          .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.have} at the base</small></span>${g.coins && g.have === 0 ? btn('make', g.id, `Buy −${g.coins}`, g.ok) : btn('equip', g.id, 'Take', p.home && g.have > 0 && p.pack.includes(0))}</div>`)
+          .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.have} at the base${g.n > 1 ? `, ${g.n} for ${g.coins} coins` : ''}</small></span>${btn('make', g.id, `Buy −${g.coins}`, p.coins >= g.coins, 2)}${btn('equip', g.id, 'Take', p.home && g.have > 0 && p.pack.includes(0))}</div>`)
           .join('');
     } else if (this.tab === 1) {
       body = p.gear
-        .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.why || g.cost}</small></span><b>${g.queued ? `${g.queued} on the bench` : ''}</b>${btn('make', g.id, g.coins ? 'Buy' : 'Make', g.ok)}</div>`)
+        .filter((g) => g.cost !== '')
+        .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.why || g.cost}</small></span><b>${g.queued ? `${g.queued} on the bench` : ''}</b>${btn('make', g.id, 'Make', g.ok)}</div>`)
         .join('');
     } else if (this.tab === 2) {
       CHUNK_NAMES.forEach((name, k) => {

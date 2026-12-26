@@ -1,3 +1,4 @@
+import { buryFinds, stepFind } from './finds';
 import { stepSawmill, stepTrunk } from './trunk';
 import * as Fx from '../fx/fx';
 import {
@@ -96,6 +97,7 @@ export function startRound(opts: RoundOpts): RoundInfo {
   }
 
   setUp(w, opts.scenario ?? 0, opts.hazards ?? w.mode !== MODE.SETTLE);
+  buryFinds(w);
   if (w.mode === MODE.SETTLE) stockAnimals(w, 300, 60);
   markAllChunks(w);
   return { world: w, spawns: gen.spawns };
@@ -139,6 +141,7 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
       if (e.kind[i] === EK.ITEM) stepItem(w, i);
       else if (e.kind[i] === EK.FOUNDRY) stepFoundry(w, i);
       else if (e.kind[i] === EK.TRUNK) stepTrunk(w, i);
+      else if (e.kind[i] === EK.FIND) stepFind(w, i);
       else if (e.kind[i] === EK.SAWMILL) stepSawmill(w, i);
       else if (e.kind[i] === EK.DYNAMITE) stepDynamite(w, i);
       else if (e.kind[i] === EK.LORRY) stepLorry(w, i);

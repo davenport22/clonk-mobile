@@ -370,6 +370,7 @@ function flowLiquid(w: World, x: number, y: number, m: number, rightward: boolea
  */
 function burn(w: World, x: number, y: number): void {
   let fuel = 0;
+  let tree = -1;
   for (let i = 0; i < 8; i++) {
     const nx = x + NX[i];
     const ny = y + NY[i];
@@ -383,10 +384,13 @@ function burn(w: World, x: number, y: number): void {
     if (f > 0) {
       fuel++;
       if (roll(w, nx, ny, 19 + i) < f) setCell(w, nx, ny, MAT.FIRE);
+      else if (n === MAT.WOOD || n === MAT.LEAVES) tree = i;
     }
   }
   const r = roll(w, x, y, 23);
   if (r < (fuel > 0 ? 10 : 70)) {
+    // A tree that has caught fire burns down: the last flame passes it on.
+    if (tree >= 0) setCell(w, x + NX[tree], y + NY[tree], MAT.FIRE);
     setCell(w, x, y, MAT.SKY);
     return;
   }

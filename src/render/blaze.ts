@@ -18,6 +18,9 @@ export class Blaze {
   /** What the last step wrote: left, top, right, bottom, the last two past the end. */
   last = [0, 0, 0, 0];
 
+  /** Cells of burning trees that show flames on top of what the grid says burns. */
+  trees: number[] = [];
+
   /** Looks through the view again. Returns whether anything is to be uploaded. */
   step(mat: Uint8Array, vx0: number, vy0: number, vx1: number, vy1: number): boolean {
     const x0 = Math.max(2, vx0 - 6);
@@ -33,9 +36,10 @@ export class Blaze {
     let sx = 0;
     let sy = 0;
     let n = 0;
+    const alight = new Set(this.trees);
     for (let y = y0; y < y1; y++) {
       for (let x = x0, i = y * GRID_W + x0; x < x1; x++, i++) {
-        if (mat[i] !== MAT.FIRE) continue;
+        if (mat[i] !== MAT.FIRE && (alight.size === 0 || !alight.has(i))) continue;
         any = true;
         sx += x;
         sy += y;

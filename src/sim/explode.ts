@@ -57,13 +57,17 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
       if (x < 1 || x >= GRID_W - 1) continue;
       const m = at(w, x, y);
       if (m === MAT.SKY || LIQUID[m] === 1 || BLAST_PROOF[m] === 1) continue;
+      // A tree is not blown away, it catches fire and burns down.
+      if (m === MAT.WOOD || m === MAT.LEAVES) {
+        if (roll(w, x, y, 37) < 110) ignite(w, x, y);
+        continue;
+      }
       // The rim is chewed rather than cut, which reads as an explosion instead
       // of a stamped circle.
       if (d > rSq - r * 3 && ((x * 7 + y * 13 + w.tick) & 3) === 0) continue;
       if (nearFlag(x, y)) continue;
       const yk = YIELD[m];
-      // Timber goes up in splinters.
-      if (yk !== 255 && yk !== CHUNK_KIND.WOOD) w.digRemainder[yk]++;
+      if (yk !== 255) w.digRemainder[yk]++;
       setCell(w, x, y, MAT.SKY);
     }
   }

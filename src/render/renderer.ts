@@ -1,3 +1,4 @@
+import { FIND } from '../sim/finds';
 import { dragged, onSaw, trunkAt, trunkLength } from '../sim/trunk';
 import * as Fx from "../fx/fx";
 import {
@@ -265,6 +266,8 @@ export class Renderer {
           this.sawAt = [x, y, this.time];
           this.particles.burst(x, y, 6, 20, 0.7, 1.6, [232, 198, 140], 120, BIT.SPLINTER);
         }
+      } else if (type === EV.FIND) {
+        this.particles.burst(x, y, 16, 38, 0.8, 2.4, GOLD_RGB, 30, BIT.SPARK);
       } else if (type === EV.THUD) {
         this.shake = Math.min(9, this.shake + 1.5);
         this.particles.burst(x, y, 12, 40, 0.8, 2.4, PALETTE[MAT.EARTH], 120);
@@ -980,6 +983,7 @@ export class Renderer {
     this.terrain.draw(camX, camY, this.camera.viewW, this.camera.viewH, this.time, this.lights, this.rain);
 
     this.woods.begin();
+    this.terrain.blaze.trees = this.forest.flames;
     this.forest.draw(w, this.woods, this.particles, this.time, dt, Math.min(1.5, wind(w) / 60), this.rain);
     this.woods.flush(camX, camY, this.camera.viewW, this.camera.viewH);
 
@@ -1071,6 +1075,11 @@ export class Renderer {
           this.batch.named('boat', x, y - 7.2 + Math.sin(this.time * 1.7 + i) * 0.25, e.facing[i] < 0 ? -1 : 1);
         } else if (kind === EK.TRUNK) {
           if ((e.flags[i] & EF.CARRIED) === 0) this.drawTrunk(w, i, x, y);
+        } else if (kind === EK.FIND) {
+          const what = e.item[i];
+          this.batch.named(what === FIND.FLINT ? "flint" : what === FIND.NUGGET ? "item2" : "chest", x, y, 1);
+          // A glint now and then, or it is lost among the pebbles.
+          if (Math.random() < 0.006) this.particles.spawn(x + (Math.random() - 0.5) * 4, y - 1, 0, -3, 0.5, 2.2, what === FIND.FLINT ? EMBER : GOLD_RGB, 0, BIT.SPARK);
         } else if (kind === EK.ITEM) {
           // What somebody carries is drawn with them.
           if ((e.flags[i] & EF.CARRIED) !== 0) continue;

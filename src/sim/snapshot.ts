@@ -1,8 +1,10 @@
 import { CHUNK_COUNT, GRID_H, GRID_W, MAX_ENTITIES, MAX_PLAYERS, MAX_TEAMS } from '../data/config';
 import { CHUNK_KIND_COUNT } from '../data/materials';
-import { createWorld, type World, settlementState } from './world';
+import { EK, createWorld, type World, settlementState } from './world';
 
-const MAGIC = 0x554e4433; // "UND3"
+const MAGIC = 0x554e4434; // "UND4"
+/** Before rock gave stone: seven kinds of chunk instead of eight. */
+const MAGIC_9 = 0x554e4433; // "UND3"
 /** Before there were saws: eight kinds of gear per team instead of nine. */
 const MAGIC_8 = 0x554e4432; // "UND2"
 /** Before there were flints: seven of them. */
@@ -152,7 +154,7 @@ export function deserialize(data: Uint8Array): World {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let o = 0;
   const magic = v.getUint32(o);
-  if (magic !== MAGIC && magic !== MAGIC_8 && magic !== MAGIC_7) throw new Error('bad snapshot');
+  if (magic !== MAGIC && magic !== MAGIC_9 && magic !== MAGIC_8 && magic !== MAGIC_7) throw new Error('bad snapshot');
   o += 4;
   const tick = v.getUint32(o);
   o += 4;
@@ -210,10 +212,19 @@ export function deserialize(data: Uint8Array): World {
     } else ri(a, a.BYTES_PER_ELEMENT as 1 | 4, false);
   }
   ri(w.kills, 4, true);
-  ri(w.lorryStore, 4, true);
+  /** An array with a place for every kind of chunk, of which old saves have one less. */
+  const byKind = (a: Int32Array): void => {
+    if (magic === MAGIC) return ri(a, 4, true);
+    for (let i = 0; i < a.length; i++) {
+      if (i % CHUNK_KIND_COUNT === CHUNK_KIND_COUNT - 1) continue;
+      a[i] = v.getInt32(o);
+      o += 4;
+    }
+  };
+  byKind(w.lorryStore);
   ri(w.isBot, 1, false);
-  ri(w.stock, 4, true);
-  ri(w.digRemainder, 4, true);
+  byKind(w.stock);
+  byKind(w.digRemainder);
   ri(w.teamFlag, 4, true);
   ri(w.playerEnt, 4, true);
   ri(w.respawn, 4, true);
@@ -250,6 +261,7 @@ export function deserialize(data: Uint8Array): World {
   ri(e.stall, 1, false);
   ri(e.pbtn, 1, false);
   ri(e.pdy, 1, true);
+  if (magic !== MAGIC) for (let i = 0; i < entCount; i++) if (e.kind[i] === EK.TRUNK) e.item[i] = CHUNK_KIND_COUNT;
 
   ri(w.chunkDirty, 1, false);
   for (let i = 0; i < w.dirtyQueue.length; i++) {

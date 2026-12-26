@@ -8,6 +8,7 @@ import {
   MAX_ENTITIES,
   MAX_PLAYERS,
   MAX_TEAMS,
+  GOLD_COINS,
   START_COINS,
 } from '../data/config';
 import { CHUNK_KIND_COUNT } from '../data/materials';
@@ -46,6 +47,8 @@ export const EK = {
   TRUNK: 20,
   /** Makes wood of trunks. */
   SAWMILL: 21,
+  /** Something in the ground: a flint, a nugget, a chest (finds.ts). */
+  FIND: 22,
 } as const;
 
 export const EF = {
@@ -112,6 +115,8 @@ export const EV = {
   THUD: 34,
   /** A stroke of the saw. */
   SAW: 35,
+  /** A nugget came to light, or a chest was opened. */
+  FIND: 36,
 };
 
 export interface Entities {
@@ -390,6 +395,12 @@ export function atHome(w: World, team: number, x: number, y: number): boolean {
 
 export function addStock(w: World, team: number, kind: number, n: number): void {
   w.stock[team * CHUNK_KIND_COUNT + kind] += n;
+}
+
+/** Gold home: it counts towards the round, and the base is paid for it. */
+export function bankGold(w: World, team: number): void {
+  w.gold[team]++;
+  w.coins[team] += GOLD_COINS;
 }
 
 /** How much a lorry is carrying, in total. */
