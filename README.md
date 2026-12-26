@@ -190,8 +190,7 @@ a real surface and keeps losing. They are this project's own: `scripts/ground.py
 earth, rock, coal, ore, gold, sand, granite and the back wall from height fields into
 `public/ground.webp`, and `scripts/backdrop.py` does the same for the mountains, wooded
 hills and clouds in `public/backdrop.webp`. Trees are painted at start-up by
-`src/render/trees.ts`. The OpenClonk textures in `public/materials.jpg` that came before
-are no longer drawn; the file is still in the repository and stays credited below.
+`src/render/trees.ts`.
 
 They are not used as colours. The Clonk Rage engine source (released by RedWolf Design
 under ISC) shows how Clonk actually draws its ground: the texture is a *pattern* that
@@ -386,6 +385,8 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   destroys a foundry outright. It costs coal and wood, both available before anything is
   built, because PRD 5.3 puts interference at the centre of the game rather than at the
   end of a tech tree.
+- **A second base** (`src/sim/outpost.ts`). For 20 coins a flag goes up on a building far from
+  home, and it takes gold and goods, hands out gear and heals like the hut does.
 - **What goes up comes down.** Your own throw is caught with a free hand and hits you with
   none. A flint dug loose with a full pack slips, lights as it lands and goes off.
 - **Oil burns long.** Flames run along the top of a pool and eat their way down slowly.
@@ -528,17 +529,6 @@ exactly. Clearing the browser's site data removes it.
 
 > Inspired by the Clonk series by RedWolf Design. Not affiliated with or endorsed by
 > RedWolf Design.
-
-The landscape material textures in `public/materials.jpg` (kept, no longer drawn) are
-from **OpenClonk**, used under [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/):
-
-| Texture | Author |
-|---|---|
-| earth, ore, gold, sand, tunnel | Nachtfalter |
-| granite, rock | Matthi |
-| coal | Newton |
-
-Resized, desaturated and normalised; see `ASSETS.csv` for the exact modifications.
 
 The typeface is **Fredoka** by The Fredoka Project Authors, under the SIL Open Font
 License 1.1 (`src/ui/fonts/OFL.txt`).

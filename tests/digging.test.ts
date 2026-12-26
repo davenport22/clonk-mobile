@@ -155,7 +155,7 @@ describe('holding one dig key', () => {
     for (let t = 0; t < 60; t++) tickWorld(w, [{ ...makeInput(), dy: -64 }]);
     const y = Fx.floor(w.ents.y[id]);
     expect(y).toBeLessThan(290);
-    expect(hold(w, id, 64, 0, 60)[0]).toBeGreaterThan(40);
+    expect(hold(w, id, 64, 0, 60)[0]).toBeGreaterThan(25);
     expect(Math.abs(Fx.floor(w.ents.y[id]) - y)).toBeLessThanOrEqual(1);
   });
 

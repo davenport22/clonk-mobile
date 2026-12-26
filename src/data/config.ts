@@ -178,3 +178,7 @@ export const MAST_H = 30;
 
 export const TURBINE_W = 12;
 export const TURBINE_H = 34;
+
+/** What a flag for a second base costs, and how far from any other base it has to be. */
+export const FLAG_COINS = 20;
+export const FLAG_NEAR = 90;

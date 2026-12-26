@@ -1,3 +1,4 @@
+import { raiseFlag } from './outpost';
 import { buyPlan, knowsPlan } from './plans';
 import { CHUNK_KIND } from '../data/materials';
 import { dragged, handles, idle, lies, millOf, sawsHere } from './trunk';
@@ -8,7 +9,7 @@ import { HH, resetClonk } from './clonk';
 import { at } from './grid';
 import { BTN, TOOL, type InputFrame } from './input';
 import { blastAt, botWorkerInput, charge, mindRoof, takeCover } from './bot';
-import { navigate } from './nav';
+import { goHome, navigate } from './nav';
 import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
 import { GEAR, equip, hasGear, make, purchase, stow } from './gear';
 import { useHose } from './hose';
@@ -79,6 +80,8 @@ export const CMD = {
   LEARN: 17,
   /** Buy the plan for building kind cx (plans.ts). */
   PLAN: 18,
+  /** Raise a flag on the building where the steered worker stands (outpost.ts). */
+  FLAG: 19,
 };
 
 /** Fills out with the player's workers, lowest entity id first, and returns how many. */
@@ -179,6 +182,10 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
   }
   if (f.cmd === CMD.SWITCH) {
     if (CONSUMERS.includes(f.cx)) w.off[w.playerTeam[p]] ^= 1 << f.cx;
+    return;
+  }
+  if (f.cmd === CMD.FLAG) {
+    raiseFlag(w, lead);
     return;
   }
   if (f.cmd === CMD.HOSE) {
@@ -382,7 +389,7 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
         navigate(w, id, Fx.floor(e.x[mill]), Fx.floor(e.y[mill]) + 3, false, out);
         return out;
       }
-      navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+      goHome(w, id, out);
       return out;
     }
     let item = e.ordT[id];
