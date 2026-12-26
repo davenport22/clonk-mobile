@@ -6,11 +6,11 @@ import { HAZARD, weakRoof } from './hazard';
 import { roadbed, trackGap } from './lorry';
 import { at } from './grid';
 import { TOOL, BTN, type InputFrame } from './input';
-import { navigate } from './nav';
+import { goHome, navigate } from './nav';
 import { dragged, handles, looseTrunk, millOf, sawsHere } from './trunk';
 import { hire } from './crew';
 import { BUY, SELL, costOf, countOf, drawable, lacks, openSite, placeSite, plotTrouble, SIZE, buy, sell } from './settle';
-import { EF, EK, atHome, lorryLoad, teamStock, type World } from './world';
+import { nearestHome, EF, EK, atHome, lorryLoad, teamStock, type World } from './world';
 
 /**
  * Workers that find their own work.
@@ -338,7 +338,7 @@ function think(w: World, id: number, bot: boolean): void {
 /** A lorry with a finished track, room for more, and a shorter walk than the base; or -1. */
 function lorryOnTheWay(w: World, id: number): number {
   const e = w.ents;
-  const flag = w.teamFlag[e.team[id]];
+  const flag = nearestHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]));
   if (flag < 0) return -1;
   const far = (i: number): number => Math.abs(Fx.floor(e.x[i] - e.x[id])) + Math.abs(Fx.floor(e.y[i] - e.y[id]));
   for (let i = 0; i < w.entCount; i++) {
@@ -398,7 +398,7 @@ export function takeCover(w: World, id: number, out: InputFrame): boolean {
   if (charge(w, Fx.floor(e.x[id]), Fx.floor(e.y[id])) < 0) return false;
   const flag = w.teamFlag[e.team[id]];
   if (flag < 0) return false;
-  navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+  goHome(w, id, out);
   return true;
 }
 
@@ -410,7 +410,7 @@ export function blastAt(w: World, id: number, x: number, y: number, out: InputFr
     const flag = w.teamFlag[e.team[id]];
     if (flag < 0 || inStore(w, e.team[id], GEAR.STICK) < 1) return false;
     if (atHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]))) out.buttons |= BTN.TAKE;
-    else navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+    else goHome(w, id, out);
     return true;
   }
   // Someone's charge is already burning there: keep clear and wait.
@@ -535,7 +535,7 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
         // Let go right over it: it takes what lands on it.
         if ((e.pbtn[id] & BTN.THROW) === 0) out.buttons |= BTN.THROW;
       } else navigate(w, id, lx, ly - 4, false, out);
-    } else if (flag >= 0 && e.carry[id] >= 0) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+    } else if (flag >= 0 && e.carry[id] >= 0) goHome(w, id, out);
   } else if (job === JOB.FETCH) {
     if (t >= 0 && e.kind[t] === EK.TRUNK && sawsHere(w, id, t)) out.buttons |= BTN.CHOP;
     else if (t >= 0 && (e.kind[t] === EK.ITEM || e.kind[t] === EK.TRUNK)) navigate(w, id, Fx.floor(e.x[t]), Fx.floor(e.y[t]) - 2, true, out);
@@ -555,7 +555,7 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
     if (flag < 0) return out;
     const home = atHome(w, e.team[id], cx, cy);
     if (!hasGear(w, id, GEAR.RAIL)) {
-      if (!home) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+      if (!home) goHome(w, id, out);
       else if ((w.tick & 15) === 0) {
         if (!hasGear(w, id, GEAR.NONE)) stow(w, id, PACK - 1);
         equip(w, id, GEAR.RAIL);
@@ -564,7 +564,7 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
     }
     // From the base's side, back towards the lorry: whoever walks up to it to
     // begin there only shoves it along.
-    const hx = Fx.floor(e.x[flag]);
+    const hx = Fx.floor(e.x[nearestHome(w, e.team[id], e.ordX[id], e.ordY[id])]);
     const dir = hx > e.ordX[id] ? -1 : 1;
     const x = e.ordX[id] - dir * Math.min(46, Math.max(4, Math.abs(hx - e.ordX[id]) - 12));
     const y = e.ordY[id] - (CLONK_H >> 1);
@@ -589,7 +589,7 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
   } else if (job === JOB.DRAW) {
     const flag = w.teamFlag[e.team[id]];
     if (atHome(w, e.team[id], cx, cy)) out.buttons |= BTN.TAKE;
-    else if (flag >= 0) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
+    else if (flag >= 0) goHome(w, id, out);
   } else if (job === JOB.SUPPLY) {
     if (t >= 0 && e.kind[t] === EK.SITE) navigate(w, id, e.ordX[t], e.ordY[t], false, out);
   } else if (job === JOB.BUILD) {

@@ -6,7 +6,7 @@ import { at } from './grid';
 import { roadbed } from './lorry';
 import { BTN, type InputFrame } from './input';
 import { hash2 } from './rng';
-import { EF, type World } from './world';
+import { nearestHome, homeFloor, EF, type World } from './world';
 
 /**
  * Finding a way through a world that is mostly solid.
@@ -537,4 +537,11 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
       if (!swingAt(w, cx, cy, 0, 1, out) && !swingAt(w, cx, cy, side, 1, out)) swingAt(w, cx, cy, -side, 1, out);
     }
   }
+}
+
+/** Walks to the nearest base of one's own. */
+export function goHome(w: World, id: number, out: InputFrame): void {
+  const e = w.ents;
+  const hut = nearestHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]));
+  if (hut >= 0) navigate(w, id, Fx.floor(e.x[hut]), homeFloor(w, hut), false, out);
 }

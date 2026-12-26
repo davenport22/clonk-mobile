@@ -120,6 +120,8 @@ export interface PanelState {
   buy: number[];
   pack: number[];
   gear: Array<{ id: number; name: string; have: number; queued: number; coins: number; n: number; cost: string; ok: boolean; why: string }>;
+  /** Whether a flag can go up here: 0 yes, else why not (outpost.ts). */
+  flag: { bar: number; coins: number };
   power: Array<{ kind: number; name: string; n: number; cut: number; on: boolean }>;
   made: number;
   used: number;
@@ -681,7 +683,8 @@ export class GameOverlay {
         `<div class="packrow">${p.pack.map((g, i) => `<div class="mb slot${g ? '' : ' no'}" data-act="stow" data-k="${i}">${gearIcon(g)}</div>`).join('')}</div>` +
         p.gear
           .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.have} at the base${g.n > 1 ? `, ${g.n} for ${g.coins} coins` : ''}</small></span>${btn('make', g.id, `Buy −${g.coins}`, p.coins >= g.coins, 2)}${btn('equip', g.id, 'Take', p.home && g.have > 0 && p.pack.includes(0))}</div>`)
-          .join('');
+          .join('') +
+        `<div class="mr b">${ICONS.goal}<span>Second base<small>${p.flag.bar === 17 ? 'Stand in one of your buildings, far from home, to raise a flag on it' : p.flag.bar === 18 ? 'Too close to a base you already have' : 'A flag on this building lets you bring gold and goods here'}</small></span>${btn('flag', 0, `Flag −${p.flag.coins}`, p.flag.bar === 0)}</div>`;
     } else if (this.tab === 1) {
       body = p.gear
         .filter((g) => g.cost !== '')

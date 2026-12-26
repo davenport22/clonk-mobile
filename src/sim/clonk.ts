@@ -50,7 +50,7 @@ import { loadOf, roomFor, shoulder, unload } from './load';
 import { PRACTICE, SKILL, XP, dug, gain, eased, knows, newcomer, practise } from './skill';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree, treeInFront } from './tree';
-import { EF, EK, EV, addStock, atHome, bankGold, byHand, despawn, pushEvent, spawn, teamStock, type World } from './world';
+import { homeAt, EF, EK, EV, addStock, atHome, bankGold, byHand, despawn, pushEvent, spawn, teamStock, type World } from './world';
 
 export const HW = CLONK_W >> 1;
 export const HH = CLONK_H >> 1;
@@ -79,7 +79,8 @@ const SWIM_UP = Fx.ratio(-11, 10);
 const WATER_GRAV = Fx.ratio(6, 100);
 const MAX_SINK = Fx.of(1);
 
-const DIG_RATE = 3;
+const DIG_RATE = 2;
+const CHOP_RATE = 3;
 /** Brush radius. Must exceed the clonk's half-extents or a dug shaft is too
  *  narrow to fall into and a dug tunnel is too low to walk through. */
 const DIG_RADIUS = 6;
@@ -161,8 +162,8 @@ export function aimsShot(w: World, id: number, inp: InputFrame): boolean {
 export function atDoor(w: World, id: number): boolean {
   const e = w.ents;
   const x = Fx.floor(e.x[id]);
-  if (dragged(w, id) >= 0 || !atHome(w, e.team[id], x, Fx.floor(e.y[id]))) return false;
-  return Fx.abs(x - Fx.floor(e.x[w.teamFlag[e.team[id]]])) <= 7;
+  const home = dragged(w, id) >= 0 ? -1 : homeAt(w, e.team[id], x, Fx.floor(e.y[id]));
+  return home >= 0 && Fx.abs(x - Fx.floor(e.x[home])) <= 7;
 }
 
 /** Afloat, or with the head under: both arms are busy then. Wading is not swimming. */
@@ -312,7 +313,8 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
   let sx = stickDir(inp.dx);
   let sy = stickDir(inp.dy);
   if ((e.flags[id] & EF.INSIDE) !== 0) {
-    const stays = byHand(w, id) && sx === 0 && sy <= 0 && !(sy < 0 && prevDy > -STICK_DEAD) && (inp.buttons & (BTN.JUMP | BTN.ACTION) & ~prevBtn) === 0;
+    // Nobody stays in a building that is gone.
+    const stays = homeAt(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id])) >= 0 && byHand(w, id) && sx === 0 && sy <= 0 && !(sy < 0 && prevDy > -STICK_DEAD) && (inp.buttons & (BTN.JUMP | BTN.ACTION) & ~prevBtn) === 0;
     e.vx[id] = 0;
     e.vy[id] = 0;
     e.breath[id] = MAX_BREATH;
@@ -734,7 +736,7 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame, timb
   }
 
   setFlag(w, id, EF.DIGGING, true);
-  e.aux[id] += knows(w, id, SKILL.DIG) ? DIG_RATE + 1 : DIG_RATE;
+  e.aux[id] += (tm === MAT.WOOD ? CHOP_RATE : DIG_RATE) + (knows(w, id, SKILL.DIG) ? 1 : 0);
   if (e.aux[id] < DIG_COST[tm] * DIG_MULT) return true;
   e.aux[id] = 0;
   carve(w, id, tx, ty, tm);
@@ -967,10 +969,9 @@ function deposit(w: World, id: number): boolean {
   while (item >= 0 && e.aux[item] === 1) item = e.carry[item];
   if (item < 0) return false;
   const team = e.team[id];
-  const flag = w.teamFlag[team];
-  if (flag < 0) return false;
   // Carried into the hut, as in Clonk: walking past it is not enough.
-  if (!atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return false;
+  const flag = homeAt(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]));
+  if (flag < 0) return false;
 
   const kind = e.item[item];
   if (kind === CHUNK_KIND.GOLD) bankGold(w, team);

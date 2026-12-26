@@ -20,7 +20,7 @@ import { LIQUID, SOLID, MAT, PALETTE } from "../data/materials";
 import { lorryAt } from "../sim/lorry";
 import { catapultAt, shotOf, wound } from "../sim/catapult";
 import { boatUnder } from "../sim/boat";
-import { byHand, EF, EK, EV, lorryLoad, type World } from "../sim/world";
+import { byHand, EF, EK, EV, FLAG_ON, lorryLoad, type World } from "../sim/world";
 import { Forest, treeAtlas } from "./trees";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF, WN } from "./worker";
@@ -1093,6 +1093,8 @@ export class Renderer {
           y = p[1];
         }
 
+        // On the ridge, behind the building.
+        if (FLAG_ON[kind] !== undefined && (e.flags[i] & EF.FLAGGED) !== 0) this.batch.named(`banner${e.team[i]}_${wave}`, x + 4 - (kind === EK.TURBINE ? 0 : FLAG_ON[kind][0] / 4), y - (kind === EK.TURBINE ? 12 : FLAG_ON[kind][1] / 2 + 9), 1);
         if (kind === EK.FLAG) {
           this.batch.named(`base${e.team[i]}_${wave}`, x, y - 5, 1);
         } else if (kind === EK.SITE) {

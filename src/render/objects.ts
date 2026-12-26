@@ -1194,6 +1194,32 @@ function chevron(g: CanvasRenderingContext2D): void {
   g.fill();
 }
 
+/** The flag on a second base: a pole to stand on the ridge, and the team's cloth. 13 by 17. */
+function banner(g: CanvasRenderingContext2D, team: string, wave: number): void {
+  g.fillStyle = lin(g, 1.4, 0, 2.6, 0, [[0, '#d8b07a'], [1, '#7a5230']]);
+  g.fillRect(1.5, 1.4, 1.1, 15.2);
+  g.fillStyle = '#ffd35c';
+  g.beginPath();
+  g.arc(2.05, 1.3, 0.95, 0, Math.PI * 2);
+  g.fill();
+  const k = wave ? 1 : -1;
+  g.fillStyle = team;
+  g.beginPath();
+  g.moveTo(2.6, 2.4);
+  g.quadraticCurveTo(6, 2.4 - k, 9, 3);
+  g.quadraticCurveTo(10.6, 3.4 + k * 0.5, 12, 2.9);
+  g.lineTo(10.4, 5.9);
+  g.lineTo(12, 8.8);
+  g.quadraticCurveTo(9, 9.4 + k * 0.6, 6.5, 8.6);
+  g.quadraticCurveTo(4.4, 8 - k * 0.5, 2.6, 8.7);
+  g.closePath();
+  g.fill();
+  g.fillStyle = 'rgba(0,0,0,0.18)';
+  g.fillRect(5.8, 2.6, 1.3, 5.9);
+  g.fillStyle = 'rgba(255,255,255,0.22)';
+  g.fillRect(3.2, 2.8, 1.4, 5.3);
+}
+
 /** Marker for a crew order's target: a small stake with a pennant, tinted at draw time. */
 function pin(g: CanvasRenderingContext2D): void {
   g.fillStyle = '#e8e2d6';
@@ -1221,6 +1247,7 @@ export interface ObjectSpec {
 export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   const specs: ObjectSpec[] = [];
   for (let t = 0; t < teamColors.length; t++) {
+    for (let k = 0; k < 2; k++) specs.push({ name: `banner${t}_${k}`, w: 13, h: 17, draw: (g) => banner(g, teamColors[t], k) });
     for (let wv = 0; wv < 2; wv++) {
       specs.push({ name: `base${t}_${wv}`, w: 38, h: 34, draw: (g) => base(g, teamColors[t], wv) });
     }

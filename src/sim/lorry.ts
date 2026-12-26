@@ -12,7 +12,7 @@ import { elevatorAt } from './build';
 import { at } from './grid';
 import { moveY, stepLooseBody } from './physics';
 import { powered } from './settle';
-import { EF, EK, EV, addStock, atHome, bankGold, despawn, lorryLoad, pushEvent, type World } from './world';
+import { EF, EK, EV, addStock, atHome, bankGold, despawn, homeAt, lorryLoad, nearestHome, pushEvent, type World } from './world';
 
 export const LORRY_HW = LORRY_W >> 1;
 export const LORRY_HH = LORRY_H >> 1;
@@ -37,7 +37,7 @@ export function stepLorry(w: World, id: number): void {
   if (Fx.abs(e.vx[id]) < 1200) e.vx[id] = 0;
 
   const team = e.team[id];
-  const flag = team < w.teamCount ? w.teamFlag[team] : -1;
+  const flag = nearestHome(w, team, lx0, ly0);
   const lift = elevatorAt(w, lx0, ly0);
   if (flag >= 0 && lorryLoad(w, id) >= LORRY_CAPACITY >> 1) {
     if (lift >= 0 && powered(w, lift) && ly0 > Fx.floor(e.y[lift]) - 2) {
@@ -76,9 +76,8 @@ export function stepLorry(w: World, id: number): void {
   // so it reads as unloading rather than teleporting.
   if ((w.tick & 7) !== 0) return;
   for (let t = 0; t < w.teamCount; t++) {
-    const flag = w.teamFlag[t];
-    if (flag < 0 || e.kind[flag] !== EK.FLAG) continue;
-    if (!atHome(w, t, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) continue;
+    const flag = homeAt(w, t, Fx.floor(e.x[id]), Fx.floor(e.y[id]));
+    if (flag < 0) continue;
     for (let k = 0; k < CHUNK_KIND_COUNT; k++) {
       if (w.lorryStore[id * CHUNK_KIND_COUNT + k] <= 0) continue;
       w.lorryStore[id * CHUNK_KIND_COUNT + k]--;
@@ -94,7 +93,7 @@ export function stepLorry(w: World, id: number): void {
 /** Which way a lorry's base lies: -1, 1, or 0 when it has none or is there. */
 export function homeward(w: World, lorry: number): number {
   const team = w.ents.team[lorry];
-  const flag = team < w.teamCount ? w.teamFlag[team] : -1;
+  const flag = nearestHome(w, team, Fx.floor(w.ents.x[lorry]), Fx.floor(w.ents.y[lorry]));
   if (flag < 0) return 0;
   const dx = Fx.floor(w.ents.x[flag]) - Fx.floor(w.ents.x[lorry]);
   return dx > 0 ? 1 : dx < 0 ? -1 : 0;
@@ -120,7 +119,7 @@ const GAP = 8;
 export function trackGap(w: World, lorry: number): number {
   const e = w.ents;
   const team = e.team[lorry];
-  const flag = team < w.teamCount ? w.teamFlag[team] : -1;
+  const flag = nearestHome(w, team, Fx.floor(e.x[lorry]), Fx.floor(e.y[lorry]));
   if (flag < 0) return -1;
   let x = Fx.floor(e.x[lorry]);
   let y = Fx.floor(e.y[lorry]);
@@ -159,13 +158,13 @@ export function trackGap(w: World, lorry: number): number {
  */
 export function roadbed(w: World, team: number, out: Int16Array): boolean {
   const e = w.ents;
-  const flag = team < w.teamCount ? w.teamFlag[team] : -1;
   let any = false;
-  for (let i = 0; i < w.entCount && flag >= 0; i++) {
+  for (let i = 0; i < w.entCount; i++) {
     if (e.kind[i] !== EK.LORRY || e.team[i] !== team) continue;
     let x = Fx.floor(e.x[i]);
     let y = Fx.floor(e.y[i]);
-    if (atHome(w, team, x, y)) continue;
+    const flag = nearestHome(w, team, x, y);
+    if (flag < 0 || atHome(w, team, x, y)) continue;
     if (!any) out.fill(0);
     any = true;
     const dir = Fx.floor(e.x[flag]) > x ? 1 : -1;

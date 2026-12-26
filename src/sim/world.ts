@@ -1,4 +1,12 @@
 import {
+  FOUNDRY_H,
+  FOUNDRY_W,
+  LAB_H,
+  LAB_W,
+  SAWMILL_H,
+  SAWMILL_W,
+  TURBINE_H,
+  TURBINE_W,
   CHUNK_COUNT,
   GRID_H,
   GRID_W,
@@ -64,6 +72,8 @@ export const EF = {
   THROWN: 64,
   /** The same bit on a worker: inside the base, out of reach of everything. */
   INSIDE: 64,
+  /** The bit of HANGING on a building: a flag makes it a second base. */
+  FLAGGED: 128,
   /** Hanging from a ceiling by the hands. */
   HANGING: 128,
 };
@@ -142,6 +152,8 @@ export const EV = {
   SEASON: 46,
   /** The gnawer: eats (0), hears somebody (1, player), is hit (2), dies (3). */
   GNAW: 47,
+  /** A flag goes up on a building (kind, team). */
+  RAISE: 48,
 };
 
 export interface Entities {
@@ -412,8 +424,61 @@ export function teamStock(w: World, team: number, kind: number): number {
  * hut no longer does - the gold has to be carried up and in, as in Clonk.
  */
 export function atHome(w: World, team: number, x: number, y: number): boolean {
+  return homeAt(w, team, x, y) >= 0;
+}
+
+/** Buildings a flag can go up on, with their width and height. */
+export const FLAG_ON: Record<number, [number, number]> = {
+  [EK.SAWMILL]: [SAWMILL_W, SAWMILL_H],
+  [EK.FOUNDRY]: [FOUNDRY_W, FOUNDRY_H],
+  [EK.LAB]: [LAB_W, LAB_H],
+  [EK.TURBINE]: [TURBINE_W, TURBINE_H],
+};
+
+/** Whether a point is within the walls of a building a flag can go up on. */
+export function within(w: World, b: number, x: number, y: number): boolean {
+  const size = FLAG_ON[w.ents.kind[b]];
+  if (size === undefined) return false;
+  const dx = x - (w.ents.x[b] >> 16);
+  const dy = y - (w.ents.y[b] >> 16);
+  const hw = (size[0] >> 1) + 1;
+  const hh = size[1] >> 1;
+  return dx >= -hw && dx <= hw && dy >= -hh - 4 && dy <= hh + 2;
+}
+
+const flagged = (w: World, i: number, team: number): boolean =>
+  (w.ents.flags[i] & EF.FLAGGED) !== 0 && FLAG_ON[w.ents.kind[i]] !== undefined && w.ents.team[i] === team;
+
+/** The base a point is inside of: the team's hut, a building under its flag, or -1. */
+export function homeAt(w: World, team: number, x: number, y: number): number {
   const hut = w.teamFlag[team];
-  if (hut < 0 || w.ents.kind[hut] !== EK.FLAG) return false;
+  if (hut >= 0 && inHut(w, hut, x, y)) return hut;
+  for (let i = 0; i < w.entCount; i++) if (flagged(w, i, team) && within(w, i, x, y)) return i;
+  return -1;
+}
+
+/** The base nearest to a point, or -1 for a team without any. */
+export function nearestHome(w: World, team: number, x: number, y: number): number {
+  let best = team < w.teamCount ? w.teamFlag[team] : -1;
+  if (best < 0) return -1;
+  const far = (i: number): number => Math.abs((w.ents.x[i] >> 16) - x) + Math.abs((w.ents.y[i] >> 16) - y);
+  let d = far(best);
+  for (let i = 0; i < w.entCount; i++) {
+    if (!flagged(w, i, team) || far(i) >= d) continue;
+    d = far(i);
+    best = i;
+  }
+  return best;
+}
+
+/** The height at which a worker stands in a base. */
+export function homeFloor(w: World, hut: number): number {
+  const size = FLAG_ON[w.ents.kind[hut]];
+  return (w.ents.y[hut] >> 16) + (size === undefined ? 6 : (size[1] >> 1) - 6);
+}
+
+function inHut(w: World, hut: number, x: number, y: number): boolean {
+  if (w.ents.kind[hut] !== EK.FLAG) return false;
   const dx = x - (w.ents.x[hut] >> 16);
   const dy = y - (w.ents.y[hut] >> 16);
   const hw = HUT_W >> 1;

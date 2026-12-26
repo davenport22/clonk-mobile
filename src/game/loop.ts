@@ -1,3 +1,5 @@
+import { flagBar } from '../sim/outpost';
+import { FLAG_COINS } from '../data/config';
 import { burnOf, practised } from '../sim/skill';
 import { PLANS, PLAN_COINS, knowsPlan, planDone, planOf } from '../sim/plans';
 import { SPECIES } from '../sim/animal';
@@ -115,6 +117,8 @@ function planState(w: World, team: number, kind: number): { say: string; done: n
 }
 
 function denyReason(code: number): string {
+  if (code === 17) return 'Stand in your sawmill, foundry, powder house or wind turbine to raise a flag on it';
+  if (code === 18) return 'Too close to a base you already have';
   if (code === 15) return 'You have no plan for that yet. The Build window says how to get it';
   if (code === 14) return 'You need your arms to swim. Get your feet on the ground to dig';
   if (code === 0) return 'Not enough material. Chop wood, mine coal';
@@ -240,7 +244,7 @@ export class Game {
     this.overlay.onTake = (k) => this.controls.issue(CMD.TAKE, k);
     this.overlay.onCall = () => this.controls.issue(CMD.FOLLOW);
     const panelCmd: Record<string, number> = {
-      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK, learn: CMD.LEARN, plan: CMD.PLAN,
+      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK, learn: CMD.LEARN, flag: CMD.FLAG, plan: CMD.PLAN,
     };
     this.overlay.onPanel = (act, k, n) => this.controls.issue(panelCmd[act], k, n);
     this.overlay.onHose = () => this.controls.issue(CMD.HOSE);
@@ -745,6 +749,9 @@ export class Game {
           this.sfx.goal();
           this.overlay.cheer(`New plan: ${BUILDING_NAMES[ev[i + 3]]}. ${ev[i + 3] === EK.BALLOON ? 'Up beside it climbs in' : 'You can build it now'}`);
         }
+      } else if (type === EV.RAISE) {
+        this.sfx.build();
+        if (ev[i + 4] === this.world.playerTeam[this.opts.you]) this.overlay.cheer(`${BUILDING_NAMES[ev[i + 3]]} is a base now. Bring gold and goods here too`);
       } else if (type === EV.SEASON) {
         this.sfx.goal();
         this.overlay.hint(ev[i + 3] === 1 ? 'Winter is coming. Lakes will freeze over and showers turn to snow.' : 'It is getting warmer. The ice will not hold much longer.', 5000);
@@ -852,6 +859,7 @@ export class Game {
         ok: has(RECIPES[g].cost) && (!RECIPES[g].powder || labbed),
         why: RECIPES[g].powder && !labbed ? 'Needs a powder house' : '',
       })),
+      flag: { bar: me >= 0 ? flagBar(w, me) : 17, coins: FLAG_COINS },
       power: CONSUMERS.map((k) => ({ kind: k, name: BUILDING_NAMES[k], n: countOf(w, team, k), cut: cut(k), on: (w.off[team] & (1 << k)) === 0 })),
       made: powerOf(w, team),
       used: demandOf(w, team),

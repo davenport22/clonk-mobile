@@ -24,8 +24,9 @@ const TOP = -7;
 const BOTTOM = 6;
 /** How far ahead the shovel feels for ground. */
 const FEEL = 3;
-const PACE = Fx.ratio(85, 100);
-const UP_PACE = Fx.ratio(60, 100);
+/** Half a walk. Practice and the skill together bring it close to one. */
+const PACE = Fx.ratio(55, 100);
+const UP_PACE = Fx.ratio(40, 100);
 /** Faster than this a body is falling, and no shovel stops that. */
 const FALLING = Fx.of(2);
 
@@ -133,8 +134,8 @@ function overhead(w: World, id: number, px: number, py: number): Bore | null {
     if (cells === 0) continue;
     bore.vx = 0;
     bore.vy = 0;
-    // A row of earth takes two ticks, one of rock about four.
-    const wait = Math.max(2, Fx.idiv(work * (knows(w, id, SKILL.DIG) ? 3 : 4), cells * 4));
+    // A row of earth takes three ticks, one of rock about six.
+    const wait = Math.max(2, Fx.idiv(work * (knows(w, id, SKILL.DIG) ? 4 : 6), cells * 4));
     bore.lift = w.tick % wait === 0 ? k : 0;
     return bore;
   }
