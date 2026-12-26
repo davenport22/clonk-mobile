@@ -386,6 +386,9 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   destroys a foundry outright. It costs coal and wood, both available before anything is
   built, because PRD 5.3 puts interference at the centre of the game rather than at the
   end of a tech tree.
+- **What goes up comes down.** Your own throw is caught with a free hand and hits you with
+  none. A flint dug loose with a full pack slips, lights as it lands and goes off.
+- **Oil burns long.** Flames run along the top of a pool and eat their way down slowly.
 - **Trees burn.** Only the axe fells a tree: digging past it or under it leaves it
   standing. An explosion sets it alight, and it chars and burns down without leaving wood.
 - **Things in the ground.** Flints, gold nuggets and a few chests of coins lie buried

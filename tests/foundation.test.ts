@@ -108,7 +108,7 @@ describe('felling', () => {
     clear(w, s.x + 1, s.x + 17, s.y - 36, s.y - 26, MAT.LEAVES);
     let felled = false;
     for (let i = 0; i < 90; i++) {
-      tickWorld(w, [{ ...makeInput(), ax: 64, buttons: BTN.ACTION }]);
+      tickWorld(w, [{ ...makeInput(), ax: 64, buttons: BTN.ACTION | BTN.CHOP }]);
       for (let k = 0; k < w.events.length; k += 5) if (w.events[k] === EV.FELL) felled = true;
     }
     expect(felled).toBe(true);

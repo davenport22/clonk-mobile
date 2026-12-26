@@ -58,7 +58,7 @@ describe('the pack', () => {
     const s = moveToSite(w, id);
     strip(w, id);
     box(w, s.x + 7, s.x + 11, s.y - 20, s.y, MAT.WOOD);
-    run(w, 90, { ax: 64, buttons: BTN.ACTION });
+    run(w, 90, { ax: 64, buttons: BTN.ACTION | BTN.CHOP });
     expect(at(w, s.x + 8, s.y - 3)).toBe(MAT.WOOD);
     expect(placeSite(w, id, EK.FOUNDRY)).toBe(false);
     giveGear(w, id, GEAR.HAMMER);

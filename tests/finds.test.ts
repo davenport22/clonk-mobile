@@ -53,7 +53,9 @@ describe('what lies in the ground', () => {
     const { w, id, f } = facing(FIND.FLINT);
     const n = all(w, FIND.FLINT).length;
     w.pack.fill(GEAR.PROP, id * PACK, (id + 1) * PACK);
-    dig(w, 60);
+    // Lying there already it stays put, however full the pack is.
+    for (let yy = -8; yy <= 2; yy++) for (let xx = -4; xx <= 4; xx++) setCell(w, Fx.floor(w.ents.x[f]) + xx, Fx.floor(w.ents.y[f]) + yy, MAT.SKY);
+    run(w, 60);
     expect(all(w, FIND.FLINT).length).toBe(n);
     w.pack[id * PACK] = GEAR.NONE;
     w.ents.x[id] = w.ents.x[f];
@@ -61,6 +63,31 @@ describe('what lies in the ground', () => {
     run(w, 3);
     expect(w.ents.kind[f]).not.toBe(EK.FIND);
     expect(hasGear(w, id, GEAR.FLINT)).toBe(true);
+  });
+
+  it('slips from full hands, and goes off a moment after it has dropped', () => {
+    const { w, id, f } = facing(FIND.FLINT);
+    const x = Fx.floor(w.ents.x[f]);
+    const y = Fx.floor(w.ents.y[f]);
+    w.pack.fill(GEAR.PROP, id * PACK, (id + 1) * PACK);
+    for (let yy = y - 10; yy < y + 6; yy++) for (let xx = x - 8; xx <= x + 8; xx++) setCell(w, xx, yy, MAT.SKY);
+    w.ents.y[f] = Fx.of(y - 10);
+    w.ents.x[id] = Fx.of(x - 7);
+    run(w, 25);
+    expect(w.ents.timer[f]).toBeGreaterThan(0);
+    // Whoever runs gets away with it.
+    const hp = w.ents.hp[id];
+    run(w, 70, { dx: -64 });
+    expect(w.ents.kind[f]).not.toBe(EK.FIND);
+    expect(w.ents.hp[id]).toBe(hp);
+    // Whoever stays does not.
+    const b = facing(FIND.FLINT);
+    b.w.pack.fill(GEAR.PROP, b.id * PACK, (b.id + 1) * PACK);
+    for (let yy = y - 14; yy < y + 6; yy++) for (let xx = x - 8; xx <= x + 8; xx++) setCell(b.w, xx, yy, MAT.SKY);
+    b.w.ents.y[b.f] = Fx.of(y - 10);
+    b.w.ents.x[b.id] = Fx.of(x - 7);
+    run(b.w, 90);
+    expect(b.w.ents.hp[b.id]).toBeLessThan(100);
   });
 
   it('gives gold that is carried home, and coins out of a chest', () => {

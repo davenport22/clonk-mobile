@@ -180,7 +180,22 @@ export function swims(w: World, id: number): boolean {
 function fells(w: World, id: number, inp: InputFrame): boolean {
   if ((inp.buttons & BTN.CHOP) === 0 || inp.sel !== TOOL.SHOVEL || !byHand(w, id) || swims(w, id)) return false;
   const e = w.ents;
-  return treeInFront(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0) >= 0;
+  return timberAt(w, id, e.facing[id]) >= 0 || treeInFront(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0) >= 0;
+}
+
+/**
+ * The cell of a trunk the axe would bite into on that side, or -1. It takes the
+ * trunk as low as it can reach it, standing on the ground.
+ */
+export function timberAt(w: World, id: number, dx: number): number {
+  const e = w.ents;
+  if ((e.flags[id] & EF.GROUNDED) === 0 || !hasGear(w, id, GEAR.AXE)) return -1;
+  const ox = Fx.floor(e.x[id]) + dx * HW;
+  const cy = Fx.floor(e.y[id]);
+  for (let y = cy + HH; y >= cy - HH - 6; y--) {
+    for (let r = -2 * HW; r <= DIG_PROBE; r++) if (at(w, ox + dx * r, y) === MAT.WOOD) return y * GRID_W + ox + dx * r;
+  }
+  return -1;
 }
 
 /** The felled trunk a worker means to saw up where it stands, or -1. */
@@ -557,8 +572,8 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
     } else if (actionEdge && takeSupply(w, id)) {
       e.aux[id] = 0;
     } else if (chops) {
-      chopTree(w, id, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0);
       setFlag(w, id, EF.DIGGING, true);
+      if (!chopTree(w, id, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0)) dig(w, id, e.facing[id], 0, standing(inp), true);
     } else if (log >= 0) {
       e.aux[id] = 0;
       const able = hasGear(w, id, GEAR.SAW);
@@ -581,14 +596,17 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
         if (!swing(w, id, sx, sy, inp) && actionEdge) pushEvent(w, EV.DENY, Fx.floor(e.x[id]), Fx.floor(e.y[id]), 14, owner);
       } else if (
         !swing(w, id, sx, sy, inp) &&
-        // A tree takes a double tap from somebody steered by hand (BTN.CHOP).
+        // A tree takes a double tap from somebody steered by hand (BTN.CHOP):
+        // to them, a plain stroke never touches it.
         (swims(w, id) || human || !chopTree(w, id, Fx.floor(e.x[id]), feet, facing, inp.ay)) &&
         // Nobody digs afloat, except a worker on its own that is about to drown.
-        ((swims(w, id) && e.breath[id] * 2 > MAX_BREATH) || !dig(w, id, sx, sy, inp, human)) &&
+        (human || (swims(w, id) && e.breath[id] * 2 > MAX_BREATH) || !dig(w, id, sx, sy, inp, false)) &&
         actionEdge &&
         // Only a person means it as a throw. A worker on its own that swings
         // at nothing must not fling away the gold it is bringing home.
         human &&
+        // The first tap at a tree is not a throw either.
+        timberAt(w, id, facing) < 0 &&
         // Whoever aims has a throw button; a stroke at thin air is only that.
         inp.ax === 0 && inp.ay === 0
       ) {
@@ -659,7 +677,8 @@ export function crumb(w: World, cx: number, cy: number, dx: number, dy: number):
 
 /**
  * One stroke of a worker on its own. Returns true when there was something to
- * dig. Somebody steered by hand digs with bore.ts and only fells timber here.
+ * dig. Somebody steered by hand digs with bore.ts and only fells timber here,
+ * once told to.
  */
 function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame, timber: boolean): boolean {
   const e = w.ents;
@@ -683,17 +702,11 @@ function dig(w: World, id: number, sx: number, sy: number, inp: InputFrame, timb
   let tm: number = MAT.SKY;
   // A tree is felled on purpose: facing it, standing on the ground, with a
   // level swing. It never gets in the way of digging anywhere else.
-  // The axe takes the trunk as low as it can reach it.
-  if (dy === 0 && (e.flags[id] & EF.GROUNDED) !== 0 && hasGear(w, id, GEAR.AXE)) {
-    for (let y = cy + HH; y >= cy - HH - 6 && tx < 0; y--) {
-      for (let r = -2 * HW; r <= DIG_PROBE; r++) {
-        if (at(w, ox + dx * r, y) !== MAT.WOOD) continue;
-        tx = ox + dx * r;
-        ty = y;
-        tm = MAT.WOOD;
-        break;
-      }
-    }
+  const trunk = dy === 0 ? timberAt(w, id, dx) : -1;
+  if (trunk >= 0) {
+    tx = trunk % GRID_W;
+    ty = Fx.idiv(trunk, GRID_W);
+    tm = MAT.WOOD;
   }
   for (let r = 1; r <= DIG_PROBE && tx < 0 && !timber; r++) {
     const qx = ox + dx * r;
@@ -838,6 +851,8 @@ function digBore(w: World, id: number, b: Bore): void {
   pushEvent(w, EV.DIG, cx + lean(b.vx), cy + lean(b.vy), m, e.team[id]);
 }
 
+/** Up to this many cells left standing round a cut are splinters, not a tree. */
+const SPLINTERS = 16;
 const fellStack: number[] = [];
 const fellSeen = new Set<number>();
 
@@ -886,7 +901,13 @@ function fellAround(w: World, tx: number, ty: number, dir: number): void {
           }
         }
       }
-      if (held) continue;
+      if (held) {
+        // Splinters of the stump go with the cut, or the axe would find work in them for ever.
+        if (piece.length > SPLINTERS) continue;
+        for (const c of piece) setCell(w, c % GRID_W, c >> 10, MAT.SKY);
+        w.digRemainder[CHUNK_KIND.WOOD] += piece.length;
+        continue;
+      }
       for (const c of piece) setCell(w, c % GRID_W, c >> 10, MAT.SKY);
       w.digRemainder[CHUNK_KIND.WOOD] += piece.length;
       for (let yy = topY - 14; yy <= topY + 14; yy++) {
@@ -1038,6 +1059,8 @@ function thrownImpact(w: World, id: number): void {
   // standing together at the base, anything else makes every throw hit a
   // teammate first.
   const throwerTeam = thrower >= 0 && e.kind[thrower] === EK.CLONK ? e.team[thrower] : -1;
+  // The thrower itself gets no such grace once it comes back down.
+  if (throwerTeam >= 0 && comesBack(w, id, thrower, speed)) return;
   for (let i = 0; i < w.entCount; i++) {
     if (e.kind[i] === EK.ANIMAL && Fx.ilen(Fx.floor(e.x[i]) - x, Fx.floor(e.y[i]) - y) <= 8 && pelt(w, id, throwerTeam >= 0 ? thrower : -1, i)) {
       e.vx[id] = Fx.mul(e.vx[id], -Fx.ratio(30, 100));
@@ -1060,6 +1083,33 @@ function thrownImpact(w: World, id: number): void {
   }
 }
 
+/** Ticks a throw needs to be well out of the hand. */
+const OUT_OF_HAND = 12;
+
+/**
+ * What goes up comes down: whoever stands under their own throw catches it with
+ * a free hand, and gets it on the head with none. Returns whether it did either.
+ */
+function comesBack(w: World, id: number, thrower: number, speed: number): boolean {
+  const e = w.ents;
+  if (e.timer[id] < OUT_OF_HAND || e.vy[id] <= 0 || speed < Fx.of(2) || (e.flags[thrower] & EF.INSIDE) !== 0) return false;
+  const x = Fx.floor(e.x[thrower]);
+  const y = Fx.floor(e.y[thrower]);
+  if (Fx.ilen(x - Fx.floor(e.x[id]), y - Fx.floor(e.y[id])) > 7) return false;
+  setFlag(w, id, EF.THROWN, false);
+  if (dragged(w, thrower) < 0 && loadOf(w, thrower) < roomFor(w, thrower)) {
+    shoulder(w, thrower, id);
+    pushEvent(w, EV.PICKUP, x, y, e.item[id], e.team[thrower]);
+    return true;
+  }
+  const dmg = Math.min(THROWN_DAMAGE, Fx.idiv(THROWN_DAMAGE * speed, Fx.of(5)));
+  e.vx[id] = -e.facing[thrower] * Fx.ratio(6, 10);
+  e.vy[id] = -Fx.of(1);
+  pushEvent(w, EV.HIT, x, y, dmg, 255);
+  hurt(w, thrower, dmg, 255);
+  return true;
+}
+
 /** Loose chunk items lying in the world. */
 export function stepItem(w: World, id: number): void {
   const e = w.ents;
@@ -1068,6 +1118,7 @@ export function stepItem(w: World, id: number): void {
     return;
   }
   thrownImpact(w, id);
+  if ((e.flags[id] & EF.CARRIED) !== 0) return;
   // Abandoned chunks rot away, otherwise a long dig-heavy round exhausts the
   // entity pool and digging silently stops yielding.
   e.timer[id]++;

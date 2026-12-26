@@ -157,7 +157,7 @@ function before(w: World, mill: number, trunk: number): boolean {
   return Math.abs(Fx.floor(e.x[trunk] - e.x[mill])) <= MILL_X && Math.abs(Fx.floor(e.y[trunk] - e.y[mill])) <= MILL_Y;
 }
 
-/** The trunk within a worker's reach, or -1. */
+/** The trunk within a worker's reach, or -1. One just felled lies within it. */
 export function trunkAt(w: World, id: number): number {
   const e = w.ents;
   let best = -1;
@@ -165,7 +165,7 @@ export function trunkAt(w: World, id: number): number {
   for (let i = 0; i < w.entCount; i++) {
     if (!lies(w, i)) continue;
     const dx = Math.abs(Fx.floor(e.x[i] - e.x[id]));
-    if (dx > (trunkLength(e.hp[i]) >> 1) + 9 || Math.abs(Fx.floor(e.y[i] - e.y[id])) > 13 || dx >= bestD) continue;
+    if (dx > (trunkLength(e.hp[i]) >> 1) + 13 || Math.abs(Fx.floor(e.y[i] - e.y[id])) > 13 || dx >= bestD) continue;
     bestD = dx;
     best = i;
   }

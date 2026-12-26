@@ -363,6 +363,10 @@ function flowLiquid(w: World, x: number, y: number, m: number, rightward: boolea
   return true;
 }
 
+/** Chances out of 256 per tick: fire passing on along the top of oil, and eating one cell of it. */
+const OIL_RUNS = 40;
+const OIL_EATEN = 4;
+
 /**
  * One burning cell. Fire spreads to what it touches, climbs into the air above
  * it, and dies out - fast in open air, slowly while it still has fuel. Water
@@ -371,6 +375,7 @@ function flowLiquid(w: World, x: number, y: number, m: number, rightward: boolea
 function burn(w: World, x: number, y: number): void {
   let fuel = 0;
   let tree = -1;
+  let oil = -1;
   for (let i = 0; i < 8; i++) {
     const nx = x + NX[i];
     const ny = y + NY[i];
@@ -380,6 +385,10 @@ function burn(w: World, x: number, y: number): void {
       if (roll(w, x, y, 17) < 96) pushEvent(w, EV.STEAM, x, y, 0, 0);
       return;
     }
+    if (n === MAT.OIL) {
+      if (oil < 0 || NY[i] > NY[oil]) oil = i;
+      continue;
+    }
     const f = FLAMMABLE[n];
     if (f > 0) {
       fuel++;
@@ -388,6 +397,18 @@ function burn(w: World, x: number, y: number): void {
     }
   }
   const r = roll(w, x, y, 23);
+  if (oil >= 0) {
+    // On oil the flames run along the top of it, and then stay: each eats its
+    // way down cell by cell, so a deep pool burns for a good while.
+    for (const d of [-1, 1]) {
+      if (at(w, x + d, y) === MAT.SKY && at(w, x + d, y + 1) === MAT.OIL && roll(w, x + d, y, 37) < OIL_RUNS) setCell(w, x + d, y, MAT.FIRE);
+    }
+    if (roll(w, x, y, 41) < OIL_EATEN) {
+      setCell(w, x + NX[oil], y + NY[oil], MAT.FIRE);
+      setCell(w, x, y, MAT.SKY);
+    } else if (r > 235 && at(w, x, y - 1) === MAT.SKY) setCell(w, x, y - 1, MAT.FIRE);
+    return;
+  }
   if (r < (fuel > 0 ? 10 : 70)) {
     // A tree that has caught fire burns down: the last flame passes it on.
     if (tree >= 0) setCell(w, x + NX[tree], y + NY[tree], MAT.FIRE);

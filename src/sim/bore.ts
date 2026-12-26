@@ -13,7 +13,6 @@
 import * as Fx from '../fx/fx';
 import { DIGGABLE, DIG_COST, MAT, SOLID } from '../data/materials';
 import { HH, HW } from './clonk';
-import { GEAR, hasGear } from './gear';
 import { at, setCell } from './grid';
 import { PRACTICE, SKILL, eased, knows } from './skill';
 import { boxSolid, moveX, stepDown } from './physics';
@@ -86,14 +85,13 @@ export function planBore(w: World, id: number, dx: number, dy: number, held: boo
   const fy = dx !== 0 && dy < 0 ? -2 : dy * FEEL;
   let cells = 0;
   let work = 0;
-  let wood = false;
   let way = dy !== 0;
   for (let y = TOP; y <= BOTTOM; y++) {
     const half = HALF[y < 0 ? -y : y];
     for (let x = -half; x <= half; x++) {
       const m = at(w, px + x + fx, py - 1 + y + fy);
-      if (m === MAT.WOOD) wood = true;
-      else if (DIGGABLE[m] === 1) {
+      // Trunks are left standing: felling is asked for (BTN.CHOP), never a by-catch.
+      if (m !== MAT.WOOD && DIGGABLE[m] === 1) {
         cells++;
         // A low roof alone is no reason to dig: the body fits under it.
         if (y >= 1 - HH) way = true;
@@ -102,8 +100,6 @@ export function planBore(w: World, id: number, dx: number, dy: number, held: boo
     }
   }
   if (cells === 0 || !way) return null;
-  // Timber in the way of a level cut is the axe's business.
-  if (wood && dy === 0 && hasGear(w, id, GEAR.AXE)) return null;
   if (!held && !(rungs && dy < 0) && !braced(w, id, px, py, dx)) return null;
   // Rock goes at half the speed of earth.
   const slow = (v: number): number => Fx.idiv(eased(w, id, PRACTICE.DIG, knows(w, id, SKILL.DIG) ? v + (v >> 2) : v) * 4 * cells, 2 * cells + work);

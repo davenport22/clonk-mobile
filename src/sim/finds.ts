@@ -6,19 +6,28 @@
  * Then a nugget is gold like any other, a flint goes into the pack of whoever
  * walks over it, and a chest gives up its coins.
  *
- * Fields: item is which of them, aux a pause between two complaints.
+ * A flint dug loose by somebody whose pack is full slips through their hands.
+ * If it drops any way it lights as it strikes, and goes off a moment later.
+ *
+ * Fields: item is which of them, aux a pause between two complaints; of a flint
+ * aux2 is the height it slipped from (0 while it does not) and timer its fuse.
  */
 import { CHEST_COINS, GRID_W } from '../data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
 import { Rng } from './rng';
 import * as Fx from '../fx/fx';
 import { spawnChunk } from './clonk';
-import { GEAR, giveGear } from './gear';
+import { explode } from './explode';
+import { GEAR, YIELD_RADIUS, giveGear } from './gear';
 import { at } from './grid';
-import { stepLooseBody } from './physics';
-import { EK, EV, byHand, despawn, pushEvent, spawn, type World } from './world';
+import { grounded, stepLooseBody } from './physics';
+import { EF, EK, EV, byHand, despawn, pushEvent, spawn, type World } from './world';
 
 export const FIND = { FLINT: 0, NUGGET: 1, CHEST: 2 } as const;
+
+/** How far a flint has to drop to light, and the ticks to get away in. */
+const SLIP = 3;
+const SLIP_FUSE = 45;
 
 /** How many of each the island holds. */
 const MANY = [18, 9, 3];
@@ -85,7 +94,28 @@ export function stepFind(w: World, id: number): void {
     pushEvent(w, EV.FIND, x, y, kind, 255);
     return;
   }
+  if (e.timer[id] > 0) {
+    e.timer[id]--;
+    stepLooseBody(w, id, 2, 2, 2);
+    if (e.timer[id] > 0) return;
+    const bx = Fx.floor(e.x[id]);
+    const by = Fx.floor(e.y[id]);
+    despawn(w, id);
+    explode(w, bx, by, 255, YIELD_RADIUS[GEAR.FLINT]);
+    return;
+  }
   stepLooseBody(w, id, 2, 2, 2);
+  const lies = grounded(w, id, 2, 2);
+  if (lies && e.aux2[id] > 0) {
+    const fell = Fx.floor(e.y[id]) - e.aux2[id];
+    e.aux2[id] = 0;
+    // In water it only gets wet.
+    if (fell >= SLIP && (e.flags[id] & EF.IN_WATER) === 0) {
+      e.timer[id] = SLIP_FUSE;
+      pushEvent(w, EV.STEAM, x, y, 0, 0);
+      return;
+    }
+  }
   if (e.aux[id] > 0) e.aux[id]--;
   for (let i = 0; i < w.entCount; i++) {
     if (e.kind[i] !== EK.CLONK) continue;
@@ -102,6 +132,14 @@ export function stepFind(w: World, id: number): void {
       pushEvent(w, EV.FLINT, x, y, GEAR.FLINT, e.player[i]);
       despawn(w, id);
       return;
+    }
+    if (!lies) {
+      if (e.aux2[id] === 0) {
+        e.aux2[id] = y;
+        e.aux[id] = 240;
+        pushEvent(w, EV.DENY, x, y, 16, e.player[i]);
+      }
+      continue;
     }
     if (e.aux[id] === 0) {
       e.aux[id] = 240;
