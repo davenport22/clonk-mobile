@@ -1,6 +1,6 @@
 import { SCENARIOS } from '../sim/scenario';
 import { GOLD_TO_WIN_SOLO, MODE, MODE_NAMES, TICK_HZ } from '../data/config';
-import { Game } from '../game/loop';
+import { Game, anew } from '../game/loop';
 import { FIRST_SEED, firstStepsDone } from '../game/guide';
 import { clearSave, listSaves, loadSave, writeSave, type SaveInfo } from '../game/save';
 import { Relay, defaultRelayUrl } from '../net/client';
@@ -71,6 +71,7 @@ export class App {
   private game: Game | null = null;
   private relay: Relay | null = null;
   private you = 0;
+  private drawn = false;
   private isHost = false;
   private roomCode = '';
   private players: PlayerInfo[] = [];
@@ -86,11 +87,17 @@ export class App {
 
     this.rotate = document.createElement('div');
     this.rotate.id = 'rotate';
-    this.rotate.innerHTML = '<div>Turn your phone sideways<br><span class="muted">Undermine plays in landscape</span></div>';
+    this.rotate.innerHTML = '<span><b>Turn your phone sideways</b> to see more. If it stays upright, rotation is locked.</span><button>Play like this</button>';
     root.appendChild(this.rotate);
+    // It lies over the game, never instead of it, and goes away for good.
+    let upright = false;
+    this.rotate.querySelector('button')!.addEventListener('click', () => {
+      upright = true;
+      checkOrientation();
+    });
     const checkOrientation = () => {
       const portrait = window.innerHeight > window.innerWidth * 1.05;
-      const show = portrait && this.game !== null && isTouchFirst();
+      const show = portrait && !upright && this.game !== null && isTouchFirst();
       this.rotate.classList.toggle('show', show);
     };
     window.addEventListener('keydown', (ev) => this.menuKey(ev));
@@ -537,6 +544,11 @@ export class App {
     this.screen = null;
     this.teardownGame();
     this.overlay = new GameOverlay(this.root);
+    // Always the canvas in the page: a game replaces one whose picture was lost.
+    this.canvas = document.querySelector<HTMLCanvasElement>('#gl') ?? this.canvas;
+    // Asked only of a canvas already drawn on: the first asking settles its options.
+    if (this.drawn && this.canvas.getContext('webgl2')?.isContextLost()) this.canvas = anew(this.canvas);
+    this.drawn = true;
     try {
       this.game = new Game(this.canvas, this.overlay, opts);
     } catch (err) {

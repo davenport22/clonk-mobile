@@ -21,6 +21,9 @@ function baseView(cssWidth: number, touch: boolean): number {
 /** Two-finger tap tactical view (PRD 5.2), relative to the normal one. */
 const TACTICAL_FACTOR = 1.7;
 
+/** Width of the view on a phone held upright. */
+const UPRIGHT = 205;
+
 export class Camera {
   x = 0;
   y = 0;
@@ -56,6 +59,9 @@ export class Camera {
   update(dt: number, tx: number, ty: number, canvasW: number, canvasH: number): void {
     const dpr = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
     this.base = baseView(canvasW / dpr, this.touch);
+    // Held upright the whole depth of the land would fit, with the worker lost
+    // behind the buttons at the top. Closer, they stand clear of them.
+    if (this.touch && canvasH > canvasW) this.base = Math.min(this.base, UPRIGHT);
     const wantZoom = this.want();
     const kz = 1 - Math.exp(-dt * 6);
     this.zoom += (wantZoom - this.zoom) * kz;

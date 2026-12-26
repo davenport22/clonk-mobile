@@ -35,7 +35,7 @@ import { CONSUMERS, costOf, lacks, openSite, powered, raining, wind } from "../s
 
 /** Shovel stroke: drive in, lever, pull back, lever. */
 import { Camera } from "./camera";
-import { createContext } from "./gl";
+import { createContext, holding, release } from "./gl";
 import { BIT, Particles } from "./particles";
 import { SpriteBatch } from "./sprites";
 import { PostFx } from "./post";
@@ -135,6 +135,19 @@ export class Renderer {
     this.batch = new SpriteBatch(this.gl, buildAtlas());
     this.woods = new SpriteBatch(this.gl, treeAtlas());
     this.post = new PostFx(this.gl);
+  }
+
+  /** Whether the browser has taken the picture away, as phones do when memory is short. */
+  get lost(): boolean {
+    return this.gl.isContextLost();
+  }
+
+  get holds(): number {
+    return holding(this.gl);
+  }
+
+  dispose(): void {
+    release(this.gl);
   }
 
   /** Share of the full resolution being drawn; the picture is scaled up to fit. */

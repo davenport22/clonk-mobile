@@ -158,6 +158,13 @@ function hoseWords(act: number, end: number): string {
   return act === HOSE_ACT.LAY ? `Lay ${END_NAMES[end]}` : `Hang up ${END_NAMES[end]}`;
 }
 
+/** Puts an untouched canvas in the place of one whose picture is lost for good. */
+export function anew(old: HTMLCanvasElement): HTMLCanvasElement {
+  const canvas = old.cloneNode() as HTMLCanvasElement;
+  old.replaceWith(canvas);
+  return canvas;
+}
+
 export class Game {
   private world: World;
   private surface: Int32Array;
@@ -221,6 +228,7 @@ export class Game {
 
     this.canvas = canvas;
     this.renderer = new Renderer(canvas);
+    if (this.renderer.lost) throw new Error('The picture could not be loaded. Please reload the page.');
     this.controls = new Controls(overlay);
     this.lockstep = new Lockstep(
       opts.playerCount,
@@ -437,8 +445,39 @@ export class Game {
     };
   }
 
+  private lostAt = 0;
+
+  /**
+   * Gets the picture back after the browser took it away. The game itself is
+   * unharmed, so all it needs is a fresh canvas and everything loaded again.
+   * Returns whether there is something to draw on.
+   */
+  private sighted(now: number): boolean {
+    if (!this.renderer.lost) return true;
+    // A phone may refuse for a while: once a second is often enough.
+    if (now - this.lostAt < 1000) return false;
+    this.lostAt = now;
+    const canvas = anew(this.canvas);
+    this.canvas = canvas;
+    try {
+      const { zoomBias, tactical } = this.renderer.camera;
+      const r = new Renderer(canvas);
+      r.camera.zoomBias = zoomBias;
+      r.camera.tactical = tactical;
+      const w = this.world;
+      const id = w.playerEnt[this.opts.you];
+      r.reset(w, this.surface, id >= 0 ? Fx.floor(w.ents.x[id]) : GRID_W / 2, id >= 0 ? Fx.floor(w.ents.y[id]) : GRID_H / 2);
+      this.renderer = r;
+      return true;
+    } catch {
+      this.overlay.hint('Your phone is short of memory. Close other tabs, or reload: your game is kept', 3000);
+      return false;
+    }
+  }
+
   stop(): void {
     this.save();
+    this.renderer.dispose();
     this.running = false;
     document.removeEventListener('visibilitychange', this.onHide);
     window.removeEventListener('pagehide', this.onHide);
@@ -573,7 +612,7 @@ export class Game {
       this.predicted.valid = false;
     }
 
-    this.renderer.frame(
+    if (this.sighted(now)) this.renderer.frame(
       this.world,
       {
         localEnt,
