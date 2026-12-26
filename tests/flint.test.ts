@@ -86,13 +86,15 @@ describe('flints', () => {
     w.gear[GEAR.FLINT] = 0;
     w.stock[CHUNK_KIND.COAL] = 77;
     const now = serialize(w);
-    // The same round as it was written with seven kinds of gear.
+    // The same round as it was written with eight kinds of gear, and with seven.
     const from = 80 + (w.gold.length + w.coins.length) * 4 + w.pack.length;
-    const old: number[] = [...now.subarray(0, from)];
-    for (let i = 0; i < w.gear.length * 2; i++) if ((i & 7) !== 7) old.push(...now.subarray(from + i * 4, from + i * 4 + 4));
-    old.push(...now.subarray(from + w.gear.length * 8));
-    old[3] = 0x31;
-    const back = deserialize(new Uint8Array(old));
-    expect([...serialize(back)]).toEqual([...now]);
+    for (const kinds of [8, 7]) {
+      const old: number[] = [...now.subarray(0, from)];
+      for (let i = 0; i < w.gear.length * 2; i++) if (i % 9 < kinds) old.push(...now.subarray(from + i * 4, from + i * 4 + 4));
+      old.push(...now.subarray(from + w.gear.length * 8));
+      old[3] = 0x2a + kinds;
+      const back = deserialize(new Uint8Array(old));
+      expect([...serialize(back)]).toEqual([...now]);
+    }
   });
 });

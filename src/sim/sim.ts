@@ -1,3 +1,4 @@
+import { stepSawmill, stepTrunk } from './trunk';
 import * as Fx from '../fx/fx';
 import {
   CREW_START,
@@ -137,6 +138,8 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
     for (let i = 0; i < w.entCount; i++) {
       if (e.kind[i] === EK.ITEM) stepItem(w, i);
       else if (e.kind[i] === EK.FOUNDRY) stepFoundry(w, i);
+      else if (e.kind[i] === EK.TRUNK) stepTrunk(w, i);
+      else if (e.kind[i] === EK.SAWMILL) stepSawmill(w, i);
       else if (e.kind[i] === EK.DYNAMITE) stepDynamite(w, i);
       else if (e.kind[i] === EK.LORRY) stepLorry(w, i);
       else if (e.kind[i] === EK.CATAPULT) stepCatapult(w, i);

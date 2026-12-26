@@ -20,9 +20,9 @@ export const WS = 6;
 export const WCELL = 128;
 
 /** Worker animation: the first frame of each cycle, and how many it has. */
-export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34, HANG: 40, LAND: 46, ROLL: 50, CHOP: 58, THROW: 66, PUSH: 71, FIGHT: 81, PULL: 87, DIVE: 92 };
-export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6, HANG: 6, LAND: 4, ROLL: 8, CHOP: 8, THROW: 5, PUSH: 10, FIGHT: 6, PULL: 5 };
-export const WORKER_FRAMES = 93;
+export const WF = { IDLE: 0, WALK: 8, JUMP: 18, FALL: 19, DIG: 20, CLIMB: 28, SWIM: 34, HANG: 40, LAND: 46, ROLL: 50, CHOP: 58, THROW: 66, PUSH: 71, FIGHT: 81, PULL: 87, DIVE: 92, SAW: 93 };
+export const WN = { IDLE: 8, WALK: 10, DIG: 8, CLIMB: 6, SWIM: 6, HANG: 6, LAND: 4, ROLL: 8, CHOP: 8, THROW: 5, PUSH: 10, FIGHT: 6, PULL: 5, SAW: 6 };
+export const WORKER_FRAMES = 99;
 
 /** Half the collision box height, world px: the feet sit this far below centre. */
 const HALF_H = 5.5;
@@ -54,7 +54,7 @@ interface Pose {
   elB: number;
   /** Head tilt, radians. */
   head: number;
-  tool?: 'shovel' | 'axe';
+  tool?: 'shovel' | 'axe' | 'saw';
   /** Shovel angle below horizontal, radians, gripped at the front hand. */
   ta?: number;
   /** Body rotated towards horizontal for swimming, radians. */
@@ -168,6 +168,11 @@ const heave: Pose = { bob: -0.1, lean: -16 * D, hipF: 24 * D, kneeF: 4 * D, hipB
 const bite: Pose = { bob: 0.7, lean: 24 * D, hipF: 42 * D, kneeF: -8 * D, hipB: -24 * D, kneeB: -34 * D, shF: 70 * D, elF: 84 * D, shB: 52 * D, elB: 82 * D, head: 2 * D, tool: 'axe', ta: 8 * D, wind: 1 };
 const free: Pose = { ...bite, bob: 0.5, lean: 14 * D, shF: 62 * D, elF: 100 * D, shB: 44 * D, elB: 98 * D, ta: -6 * D, wind: 0.5 };
 cycle(WF.CHOP, WN.CHOP, [[0, heave], [0.3, bite], [0.55, free]]);
+
+// Sawing: bent over the trunk, one hand on it, the other drawing the saw through.
+const pull: Pose = { bob: 2.1, lean: 38 * D, hipF: 74 * D, kneeF: -14 * D, hipB: -4 * D, kneeB: -76 * D, shF: 6 * D, elF: 62 * D, shB: 52 * D, elB: 40 * D, head: -8 * D, tool: 'saw', ta: 24 * D, wind: 0.2 };
+const push: Pose = { ...pull, lean: 46 * D, shF: 48 * D, elF: 62 * D, ta: 24 * D, wind: 0.5 };
+cycle(WF.SAW, WN.SAW, [[0, pull], [0.5, push]]);
 
 // Throwing: arm cocked behind the head, over the top, and through.
 const cock: Pose = { bob: 0.3, lean: -18 * D, hipF: 34 * D, kneeF: 6 * D, hipB: -16 * D, kneeB: -30 * D, shF: 222 * D, elF: 168 * D, shB: 60 * D, elB: 88 * D, head: 10 * D, wind: 0 };
@@ -464,10 +469,34 @@ function drawFigure(g: CanvasRenderingContext2D, team: string, pose: Pose): void
   // Front leg and arm, and the shovel held in both hands.
   leg(pose.hipF, pose.kneeF, true);
   if (pose.tool) {
-    // Shaft through both hands, blade beyond the front one.
     const fh = along(along([sh[0] + 0.25, sh[1] + 0.35], pose.shF, UPPER_ARM), pose.elF, FOREARM);
     const ux = Math.cos(pose.ta ?? 0.5);
     const uy = Math.sin(pose.ta ?? 0.5);
+    if (pose.tool === 'saw') {
+      g.save();
+      g.translate(fh[0], fh[1]);
+      g.rotate(Math.atan2(uy, ux));
+      const sg = g.createLinearGradient(0, -1, 0, 1.4);
+      sg.addColorStop(0, '#f1f4f7');
+      sg.addColorStop(1, '#8b96a2');
+      g.fillStyle = sg;
+      g.beginPath();
+      g.moveTo(0.6, -1);
+      g.lineTo(7.4, -0.5);
+      g.lineTo(7.4, 0.4);
+      for (let x = 7; x > 0.8; x -= 0.8) {
+        g.lineTo(x, 1.35);
+        g.lineTo(x - 0.4, 0.75);
+      }
+      g.closePath();
+      g.fill();
+      capsule(g, [-0.3, -1], [0.3, 1], 0.75, '#c98a4b', '#7a4b22');
+      g.restore();
+      arm(pose.shF, pose.elF, true);
+      g.restore();
+      return;
+    }
+    // Shaft through both hands, blade beyond the front one.
     const tail: V = [fh[0] - ux * 3.6, fh[1] - uy * 3.6];
     const neckS: V = [fh[0] + ux * 2.9, fh[1] + uy * 2.9];
     capsule(g, tail, neckS, 0.55, '#a87a46', '#6a4626');

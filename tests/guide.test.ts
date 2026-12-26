@@ -1,3 +1,4 @@
+import { trunkAt } from '../src/sim/trunk';
 import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
 import { MODE } from '../src/data/config';
@@ -36,7 +37,10 @@ describe('first steps', () => {
       if (id >= 0) {
         const dx = look.at ? look.at[0] - Fx.floor(w.ents.x[id]) : 0;
         // Plain walking, as a person would: the way finder clears trees as it goes.
-        if ((look.step === STEPS.HOME || look.step === STEPS.GOLD) && w.ents.carry[id] >= 0 && atHome(w, 0, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]))) inp.buttons = w.tick % 10 < 5 ? BTN.THROW : 0;
+        if (look.step === STEPS.BUY) {
+          if (w.tick % 20 === 0) Object.assign(inp, { cmd: CMD.MAKE, seq: 100 + w.tick, cx: GEAR.SAW });
+        } else if (look.step === STEPS.SAW && trunkAt(w, id) >= 0) inp.buttons = BTN.CHOP;
+        else if ((look.step === STEPS.HOME || look.step === STEPS.GOLD) && w.ents.carry[id] >= 0 && atHome(w, 0, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]))) inp.buttons = w.tick % 10 < 5 ? BTN.THROW : 0;
         else if (look.step === STEPS.WALK) inp.dx = dx > 0 ? 64 : -64;
         else if (look.step === STEPS.CHOP && look.at && Math.abs(dx) < 14) Object.assign(inp, { ax: dx > 0 ? 64 : -64, buttons: BTN.ACTION | BTN.CHOP });
         else if (look.at === null && look.step === STEPS.GOLD) inp.buttons = w.tick % 10 < 5 ? BTN.THROW : 0;
@@ -54,7 +58,7 @@ describe('first steps', () => {
     }
     expect(w.gold[0]).toBeGreaterThan(0);
     expect(guide.step).toBe(STEPS.DONE);
-    for (const s of [STEPS.WALK, STEPS.CHOP, STEPS.HOME, STEPS.PACK, STEPS.DIG, STEPS.BLAST, STEPS.GOLD]) expect(seen).toContain(s);
+    for (const s of [STEPS.BUY, STEPS.WALK, STEPS.CHOP, STEPS.SAW, STEPS.HOME, STEPS.PACK, STEPS.DIG, STEPS.BLAST, STEPS.GOLD]) expect(seen).toContain(s);
   }, 30000);
 
   it('go on where they were when a kept game is opened again', () => {
@@ -68,8 +72,7 @@ describe('first steps', () => {
     const w = first();
     const before = stateHash(w);
     const look = new Guide().look(w, 0, 'touch');
-    expect(look?.step).toBe(STEPS.WALK);
-    expect(look?.at).not.toBeNull();
+    expect(look?.step).toBe(STEPS.BUY);
     expect(stateHash(w)).toBe(before);
   });
 });

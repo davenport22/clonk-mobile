@@ -1,3 +1,4 @@
+import { SAW_PRICE } from '../data/config';
 import * as Fx from '../fx/fx';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
 import { catapultAt, fling, wound } from './catapult';
@@ -22,9 +23,10 @@ export const GEAR = {
   PROP: 5,
   RAIL: 6,
   FLINT: 7,
+  SAW: 8,
 } as const;
-export const GEAR_COUNT = 8;
-export const GEAR_NAMES = ['', 'Axe', 'Hammer', 'Charge', 'Keg', 'Prop', 'Rails', 'Flint'];
+export const GEAR_COUNT = 9;
+export const GEAR_NAMES = ['', 'Axe', 'Hammer', 'Charge', 'Keg', 'Prop', 'Rails', 'Flint', 'Saw'];
 export const PACK = 4;
 
 export interface Recipe {
@@ -33,6 +35,8 @@ export interface Recipe {
   n: number;
   /** Whether it takes a powder house. */
   powder: boolean;
+  /** Bought ready made for this many coins, instead of made at the bench. */
+  coins?: number;
 }
 
 export const RECIPES: Record<number, Recipe> = {
@@ -43,6 +47,7 @@ export const RECIPES: Record<number, Recipe> = {
   [GEAR.PROP]: { cost: [{ kind: CHUNK_KIND.WOOD, n: 1 }], n: 2, powder: false },
   [GEAR.RAIL]: { cost: [{ kind: CHUNK_KIND.METAL, n: 1 }, { kind: CHUNK_KIND.WOOD, n: 1 }], n: 2, powder: false },
   [GEAR.FLINT]: { cost: [{ kind: CHUNK_KIND.BRIM, n: 1 }, { kind: CHUNK_KIND.COAL, n: 1 }], n: 3, powder: false },
+  [GEAR.SAW]: { cost: [], n: 1, powder: false, coins: SAW_PRICE },
 };
 
 /** Blast radius of each kind of charge, in cells. */
@@ -117,6 +122,14 @@ function standing(w: World, team: number, kind: number): boolean {
 export function make(w: World, team: number, g: number): boolean {
   const r = RECIPES[g];
   if (r === undefined || w.queue[team * GEAR_COUNT + g] >= 5) return false;
+  if (r.coins !== undefined) {
+    if (w.coins[team] < r.coins) return false;
+    w.coins[team] -= r.coins;
+    w.gear[team * GEAR_COUNT + g] += r.n;
+    const flag = w.teamFlag[team];
+    if (flag >= 0) pushEvent(w, EV.TRADE, Fx.floor(w.ents.x[flag]), Fx.floor(w.ents.y[flag]), g, team);
+    return true;
+  }
   if (r.powder && !standing(w, team, EK.LAB)) return false;
   for (const c of r.cost) if (teamStock(w, team, c.kind) < c.n) return false;
   for (const c of r.cost) addStock(w, team, c.kind, -c.n);

@@ -260,6 +260,128 @@ function lab(g: CanvasRenderingContext2D): void {
   g.fillRect(20.6, 15, 3.2, 4.4);
 }
 
+/** The sawmill: an open shed on posts, a bench with a slot for the blade, planks at the back. */
+function sawmill(g: CanvasRenderingContext2D): void {
+  // Back wall, in the shade.
+  g.fillStyle = lin(g, 0, 6, 0, 19, [[0, '#4d3722'], [1, '#6e5031']]);
+  g.fillRect(3, 6, 24, 13);
+  g.strokeStyle = 'rgba(20,12,6,0.4)';
+  g.lineWidth = 0.2;
+  for (let y = 7.8; y < 18.5; y += 1.9) {
+    g.beginPath();
+    g.moveTo(3, y);
+    g.lineTo(27, y);
+    g.stroke();
+  }
+  // Sawn boards, stacked.
+  for (let r = 0; r < 4; r++) {
+    g.fillStyle = r % 2 === 0 ? '#e0b678' : '#cf9f5f';
+    rrect(g, 18.6 + hrand(r) * 0.8, 17.4 - r * 1.35, 7.2, 1.15, 0.2);
+    g.fill();
+  }
+  // Bench.
+  g.fillStyle = lin(g, 0, 14.2, 0, 16, [[0, '#b98a52'], [1, '#7c5530']]);
+  rrect(g, 1.2, 14.4, 16.4, 1.7, 0.3);
+  g.fill();
+  g.fillStyle = '#5f4126';
+  g.fillRect(2.6, 16, 1.2, 3.2);
+  g.fillRect(14.8, 16, 1.2, 3.2);
+  // Posts.
+  g.fillStyle = lin(g, 0, 5, 0, 19, [[0, '#9a6d3e'], [1, '#64431f']]);
+  for (const x of [2, 26.4]) g.fillRect(x, 5.4, 1.6, 13.8);
+  // Shingle roof with a lit ridge.
+  g.beginPath();
+  g.moveTo(-0.2, 7.4);
+  g.lineTo(4.6, 1.2);
+  g.lineTo(25.4, 1.2);
+  g.lineTo(30.2, 7.4);
+  g.closePath();
+  g.fillStyle = lin(g, 0, 1, 0, 7.4, [[0, '#c9743f'], [1, '#84401f']]);
+  g.fill();
+  g.save();
+  g.clip();
+  g.strokeStyle = 'rgba(60,24,10,0.5)';
+  g.lineWidth = 0.22;
+  for (let r = 0; r < 4; r++) {
+    const y = 2.6 + r * 1.45;
+    g.beginPath();
+    g.moveTo(-1, y);
+    g.lineTo(31, y);
+    g.stroke();
+    for (let x = (r % 2) * 1.1; x < 30; x += 2.2) {
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x, y + 1.45);
+      g.stroke();
+    }
+  }
+  g.restore();
+  g.fillStyle = '#e39a63';
+  g.fillRect(4.6, 1.1, 20.8, 0.5);
+}
+
+/** The blade, toothed all round. The renderer turns it. */
+function saw(g: CanvasRenderingContext2D): void {
+  g.beginPath();
+  for (let k = 0; k < 14; k++) {
+    const a = (k / 14) * Math.PI * 2;
+    g.lineTo(4 + Math.cos(a) * 3.7, 4 + Math.sin(a) * 3.7);
+    g.lineTo(4 + Math.cos(a + 0.12) * 2.9, 4 + Math.sin(a + 0.12) * 2.9);
+  }
+  g.closePath();
+  g.fillStyle = lin(g, 1, 1, 7, 7, [[0, '#f2f5f7'], [0.5, '#aeb8c0'], [1, '#727d87']]);
+  g.fill();
+  g.fillStyle = '#4c555d';
+  g.beginPath();
+  g.arc(4, 4, 0.9, 0, Math.PI * 2);
+  g.fill();
+  g.fillRect(1.6, 3.8, 1.2, 0.4);
+}
+
+/** A felled trunk, butt end to the left: bark, the pale cut, stubs of branches. */
+function trunk(g: CanvasRenderingContext2D, len: number): void {
+  const y = 3.6;
+  g.fillStyle = '#6a4a2c';
+  for (let k = 0; k < Math.floor(len / 6); k++) {
+    const x = 6 + k * 5.4 + hrand(k + len) * 2;
+    const up = k % 2 === 0 ? -1 : 1;
+    g.save();
+    g.translate(x, y);
+    g.rotate(0.5 * up);
+    g.fillRect(0, up < 0 ? -3.4 : 0, 1, 3.4);
+    g.restore();
+  }
+  const half = (x: number): number => 1.9 - (x / len) * 0.9;
+  g.beginPath();
+  g.moveTo(1.3, y - half(0));
+  for (let x = 3; x <= len - 0.6; x += 2) g.lineTo(x, y - half(x) + (hrand(x * 7) - 0.5) * 0.3);
+  g.lineTo(len - 0.5, y);
+  for (let x = len - 0.6; x >= 3; x -= 2) g.lineTo(x, y + half(x) + (hrand(x * 3) - 0.5) * 0.3);
+  g.lineTo(1.3, y + half(0));
+  g.closePath();
+  g.fillStyle = lin(g, 0, y - 2, 0, y + 2, [[0, '#a87b4c'], [0.45, '#7d5634'], [1, '#48301b']]);
+  g.fill();
+  g.strokeStyle = 'rgba(40,24,12,0.55)';
+  g.lineWidth = 0.22;
+  for (let k = 0; k < len / 2.2; k++) {
+    const x = 2.6 + hrand(k + 20) * (len - 6);
+    const o = (hrand(k + 60) - 0.5) * 1.8;
+    g.beginPath();
+    g.moveTo(x, y + o);
+    g.lineTo(x + 1.6 + hrand(k) * 1.4, y + o * 0.9);
+    g.stroke();
+  }
+  g.fillStyle = '#ecc88d';
+  g.beginPath();
+  g.ellipse(1.5, y, 0.95, 1.9, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#b98a50';
+  g.lineWidth = 0.25;
+  g.beginPath();
+  g.ellipse(1.5, y, 0.5, 1.05, 0, 0, Math.PI * 2);
+  g.stroke();
+}
+
 /** The pump: a beam over a cylinder, with an outlet to the side. */
 function pump(g: CanvasRenderingContext2D): void {
   g.fillStyle = '#6a6762';
@@ -934,6 +1056,11 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'foundry', w: 28, h: 21.33, draw: foundry });
   specs.push({ name: 'turbine', w: 16, h: 36, draw: turbine });
   specs.push({ name: 'lab', w: 26, h: 20, draw: lab });
+  specs.push({ name: 'sawmill', w: 30, h: 20, draw: sawmill });
+  specs.push({ name: 'saw', w: 8, h: 8, draw: saw });
+  for (const len of [16, 23, 30]) specs.push({ name: `trunk${len}`, w: len, h: 7.2, draw: (g) => trunk(g, len) });
+  // In the hands, for the slot that shows what is carried.
+  specs.push({ name: 'item7', w: 11, h: 5, draw: (g) => { g.scale(0.69, 0.69); trunk(g, 16); } });
   specs.push({ name: 'pump', w: 16, h: 18, draw: pump });
   specs.push({ name: 'battery', w: 14, h: 14, draw: battery });
   specs.push({ name: 'mast', w: 10, h: 31, draw: mast });

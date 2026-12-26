@@ -9,7 +9,7 @@ import {
   GRID_H,
   GRID_W,
 } from '../data/config';
-import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND_COUNT, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
+import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND, CHUNK_KIND_COUNT, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
 import { at, ignite, markCell, roll, setCell } from './grid';
 import { SIZE } from './settle';
 import { EK, EV, despawn, pushEvent, type World } from './world';
@@ -62,7 +62,8 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
       if (d > rSq - r * 3 && ((x * 7 + y * 13 + w.tick) & 3) === 0) continue;
       if (nearFlag(x, y)) continue;
       const yk = YIELD[m];
-      if (yk !== 255) w.digRemainder[yk]++;
+      // Timber goes up in splinters.
+      if (yk !== 255 && yk !== CHUNK_KIND.WOOD) w.digRemainder[yk]++;
       setCell(w, x, y, MAT.SKY);
     }
   }
@@ -88,7 +89,7 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
   // Blasted-out veins still pay, at the usual rate.
   for (let k = 0; k < CHUNK_KIND_COUNT; k++) {
     const per = CELLS_PER_ITEM[k];
-    if (per <= 0) continue;
+    if (per <= 0 || k === CHUNK_KIND.WOOD) continue;
     while (w.digRemainder[k] >= per) {
       w.digRemainder[k] -= per;
       const id = spawnBlastChunk(w, cx, cy, k);

@@ -1,3 +1,4 @@
+import { trunkAt } from '../sim/trunk';
 import * as Fx from '../fx/fx';
 import { Sfx } from '../audio/audio';
 import {
@@ -30,7 +31,7 @@ import {
 import { stateHash } from '../sim/hash';
 import { startRound, tickWorld, ticksRemaining } from '../sim/sim';
 import { deserialize, serialize } from '../sim/snapshot';
-import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES } from '../sim/gear';
+import { GEAR, GEAR_COUNT, GEAR_NAMES, PACK, RECIPES, hasGear } from '../sim/gear';
 import { HOSE_ACT, hoseOffer } from '../sim/hose';
 import { gridOf, onLine, wired } from '../sim/wires';
 import { BTN, TOOL } from '../sim/input';
@@ -109,11 +110,13 @@ function denyReason(code: number): string {
   if (code === 10) return 'A boat needs open water in front of you';
   if (code === 9) return 'Too high for somebody who cannot climb. Dig a slant up, build a ladder, or learn climbing';
   if (code === 8) return 'A ladder takes wood: 1 for every stretch. Chop a tree';
+  if (code === 11) return 'It takes a saw to make logs of a trunk. 5 coins, in the Base window';
+  if (code === 12) return 'Not enough coins for a saw. Sell something first';
   return 'Shaft is blocked';
 }
 
 /** What runs out comes first; axe and hammer are in the pack from the start. */
-const SHELF = [GEAR.FLINT, GEAR.STICK, GEAR.KEG, GEAR.PROP, GEAR.RAIL, GEAR.AXE, GEAR.HAMMER];
+const SHELF = [GEAR.SAW, GEAR.FLINT, GEAR.STICK, GEAR.KEG, GEAR.PROP, GEAR.RAIL, GEAR.AXE, GEAR.HAMMER];
 
 const END_NAMES = ['intake', 'drain'];
 /** What the hose button says, by what it would do. */
@@ -146,6 +149,7 @@ export class Game {
   private gapSince = 0;
   private predicted: Predicted = { x: 0, y: 0, valid: false };
   private wakeLock: WakeLockSentinelLike | null = null;
+  private towHints = 0;
   private firstDigDone = false;
   private hudFrame = 0;
   private resultShown = false;
@@ -190,7 +194,7 @@ export class Game {
       this.renderer.camera.tactical = on;
       this.overlay.hint(on ? 'Tactical view' : 'Close view', 1200);
     };
-    this.controls.atTree = () => this.treeAt() >= 0;
+    this.controls.atTree = () => this.treeAt() >= 0 || this.trunkHere() >= 0;
     this.controls.onPause = () => this.togglePause();
     this.overlay.onPause = () => this.togglePause();
     this.controls.canOrder = () => crewOf(this.world, opts.you, []) > 1;
@@ -368,6 +372,12 @@ export class Game {
     return treeInFront(w, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]) + HH, w.ents.facing[id], 0);
   }
 
+  /** The felled trunk within reach of the steered worker, or -1. */
+  private trunkHere(): number {
+    const id = this.world.playerEnt[this.opts.you];
+    return id < 0 ? -1 : trunkAt(this.world, id);
+  }
+
   /** Development hook: read-only view of simulation state for assertions. */
   probe(): Record<string, number> {
     const w = this.world;
@@ -463,7 +473,7 @@ export class Game {
     this.updateAim();
     const local = this.controls.read();
     // Someone holding the shovel at a trunk may be waiting for it to fall.
-    const idle = (local.buttons & (BTN.ACTION | BTN.CHOP)) === BTN.ACTION && local.sel === TOOL.SHOVEL && this.controls.atTree();
+    const idle = (local.buttons & (BTN.ACTION | BTN.CHOP)) === BTN.ACTION && local.sel === TOOL.SHOVEL && this.treeAt() >= 0;
     this.atTrunk = idle ? this.atTrunk + dt : 0;
     if (this.atTrunk > 0.8 && this.trunkHints < 3) {
       this.trunkHints++;
@@ -645,6 +655,21 @@ export class Game {
       } else if (type === EV.FUSE) {
         this.sfx.fuse();
         this.overlay.hint('Fuse lit. Get clear.', 1600);
+      } else if (type === EV.SAW) {
+        this.sfx.saw();
+      } else if (type === EV.THUD) {
+        this.sfx.timber();
+        const me = this.world.playerEnt[this.opts.you];
+        if (me >= 0 && !this.guide && this.towHints < 3 && Math.abs(Fx.floor(this.world.ents.x[me]) - ev[i + 1]) < 60) {
+          this.towHints++;
+          const milled = countOf(this.world, this.world.playerTeam[this.opts.you], EK.SAWMILL) > 0;
+          const hands = !this.controls.desktop ? 'Double tap Dig' : this.controls.scheme === 'keys' ? 'Double tap D' : 'Double click';
+          this.overlay.hint(
+            hasGear(this.world, me, GEAR.SAW) ? `${hands} beside the trunk and hold, to saw it into logs`
+              : milled ? (this.controls.desktop ? 'Q takes hold of the trunk. Drag it to the sawmill and press Q again' : 'Tap Dig beside the trunk to take hold. Drag it to the sawmill and tap again')
+              : 'The trunk has to be sawn into logs. A saw costs 5 coins, in the Base window',
+            6000);
+        }
       } else if (type === EV.FLING) {
         this.sfx.fling();
       } else if (type === EV.HIT) {
@@ -724,8 +749,9 @@ export class Game {
         name: GEAR_NAMES[g],
         have: w.gear[team * GEAR_COUNT + g],
         queued: w.queue[team * GEAR_COUNT + g],
-        cost: `${words(RECIPES[g].cost)} for ${RECIPES[g].n}`,
-        ok: has(RECIPES[g].cost) && (!RECIPES[g].powder || labbed),
+        coins: RECIPES[g].coins ?? 0,
+        cost: RECIPES[g].coins ? `${RECIPES[g].coins} coins` : `${words(RECIPES[g].cost)} for ${RECIPES[g].n}`,
+        ok: has(RECIPES[g].cost) && w.coins[team] >= (RECIPES[g].coins ?? 0) && (!RECIPES[g].powder || labbed),
         why: RECIPES[g].powder && !labbed ? 'Needs a powder house' : '',
       })),
       power: CONSUMERS.map((k) => ({ kind: k, name: BUILDING_NAMES[k], n: countOf(w, team, k), cut: cut(k), on: (w.off[team] & (1 << k)) === 0 })),

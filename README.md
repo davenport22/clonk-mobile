@@ -51,7 +51,7 @@ It plays without a mouse. `M` swaps to a layout with one, and the choice is reme
 | Input | Does |
 |---|---|
 | Arrows | Walk, jump, climb up and down, swim |
-| `D` | Hold to dig, and steer with the arrows: down, sideways, or two together for a slant. Straight up only takes the roof within reach: the way up is a slant or a ladder. The worker follows its own tunnel until something hard stops it. Chops trees. Works whatever tool is picked |
+| `D` | Hold to dig, and steer with the arrows: down, sideways, or two together for a slant. Straight up only takes the roof within reach: the way up is a slant or a ladder. The worker follows its own tunnel until something hard stops it. Chops trees, and saws up felled ones. Works whatever tool is picked |
 | Space | Use the tool in hand |
 | `1`-`6` | Pick a tool |
 | `Q` | Throw what you are carrying |
@@ -376,6 +376,11 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   of leaves stamped into the grid. Chopping is the same verb as digging, leaves are
   walk-through, and the first foundry costs wood - so the forest is on the critical path
   from the first minute.
+- **From tree to wood.** A felled tree stays lying as one trunk (`src/sim/trunk.ts`). A
+  hand saw, 5 coins at the base, takes one log after another off it: double tap Dig beside
+  the trunk and hold, about two and a half seconds a log. The sawmill (6 wood) does it by
+  itself: take hold of the trunk with `Q` (tap Dig on a phone), drag it there, let go. It
+  gets one log more out of each trunk and is three times as fast with power.
 - **Dynamite, with no building required.** A lit stick with a visible fuse that falls,
   rolls, chains off other charges, blows a ragged crater, throws clonks and chunks, and
   destroys a foundry outright. It costs coal and wood, both available before anything is

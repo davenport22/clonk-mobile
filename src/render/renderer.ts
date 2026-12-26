@@ -1,3 +1,4 @@
+import { dragged, onSaw, trunkAt, trunkLength } from '../sim/trunk';
 import * as Fx from "../fx/fx";
 import {
   CLONK_HP,
@@ -7,6 +8,7 @@ import {
   GRID_W,
   MAX_ENTITIES,
   MODE,
+  TREE_FALL_TICKS,
 } from "../data/config";
 import { LIQUID, SOLID, MAT, PALETTE } from "../data/materials";
 import { lorryAt } from "../sim/lorry";
@@ -17,7 +19,7 @@ import { Forest, treeAtlas } from "./trees";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF, WN } from "./worker";
 import { ROTOR_FRAMES } from "./objects";
-import { GEAR } from "../sim/gear";
+import { GEAR, hasGear } from "../sim/gear";
 import { hasLoam, loamCells } from "../sim/loam";
 import { SPECIES } from "../sim/animal";
 import { gridOf, onLine, spans, wired } from "../sim/wires";
@@ -68,9 +70,11 @@ const HOSE_OUT = [0xe0, 0x7a, 0x3a];
 const EMBER = [0xff, 0xe4, 0x8a];
 const BOLT_RGB = [0xe6, 0xf0, 0xff];
 /** Buildings that are one sprite standing on its floor. */
-const PLAIN: Record<number, string> = { [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery", [EK.MAST]: "mast" };
+const PLAIN: Record<number, string> = { [EK.SAWMILL]: "sawmill", [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery", [EK.MAST]: "mast" };
 /** Where a line is fixed to a machine, up from its middle. */
-const HOOK: Record<number, number> = { [EK.FOUNDRY]: 14, [EK.LAB]: 9, [EK.ELEVATOR]: 1, [EK.PUMP]: 8, [EK.BATTERY]: 6, [EK.TURBINE]: 12, [EK.MAST]: 12 };
+/** How far below where it left the ground a worker rolls off a landing: three times its height. */
+const ROLL_DROP = 34;
+const HOOK: Record<number, number> = { [EK.FOUNDRY]: 14, [EK.SAWMILL]: 9, [EK.LAB]: 9, [EK.ELEVATOR]: 1, [EK.PUMP]: 8, [EK.BATTERY]: 6, [EK.TURBINE]: 12, [EK.MAST]: 12 };
 const STEAM = [0xe8, 0xec, 0xf0];
 const ACID_FUME = [0xb6, 0xe8, 0x6a];
 const BLOOD = [0xc8, 0x3c, 0x34];
@@ -92,7 +96,12 @@ export class Renderer {
   /** Fastest fall since a worker left the ground, when it landed, and whether it rolls. */
   private fallV = new Float32Array(MAX_ENTITIES);
   private landT = new Float32Array(MAX_ENTITIES).fill(-1);
+  /** Where a hand saw last bit, and when. */
+  private sawAt: [number, number, number] = [0, 0, -9];
+  private towTurn = new Float32Array(MAX_ENTITIES);
   private landRoll = new Uint8Array(MAX_ENTITIES);
+  /** How high a worker last stood or held on, to tell a jump from a drop. */
+  private stoodY = new Float32Array(MAX_ENTITIES);
   private woods: SpriteBatch;
   private forest = new Forest();
   private woodAt = [0, 0, -9];
@@ -250,6 +259,16 @@ export class Renderer {
         this.particles.burst(x, y - 6, 5, 20, 0.35, 2, WHITE, 70, BIT.SPARK);
       } else if (type === EV.UNLOAD) {
         this.particles.burst(x, y - 10, 8, 34, 0.6, 2.5, GOLD_RGB, -14, BIT.SPARK);
+      } else if (type === EV.SAW) {
+        // The mill throws its own dust.
+        if (a === 1) {
+          this.sawAt = [x, y, this.time];
+          this.particles.burst(x, y, 6, 20, 0.7, 1.6, [232, 198, 140], 120, BIT.SPLINTER);
+        }
+      } else if (type === EV.THUD) {
+        this.shake = Math.min(9, this.shake + 1.5);
+        this.particles.burst(x, y, 12, 40, 0.8, 2.4, PALETTE[MAT.EARTH], 120);
+        this.particles.burst(x, y - 3, 10, 34, 1.3, 2.2, [96, 140, 58], 30, BIT.LEAF, 1.5);
       } else if (type === EV.HIT) {
         this.particles.burst(x, y, 10, 44, 0.4, 2.5, BLOOD, 70, BIT.DROP);
         this.particles.burst(x, y, 4, 20, 0.25, 4, WHITE, 0, BIT.SPARK);
@@ -437,6 +456,74 @@ export class Renderer {
   private rain = 0;
   private glowTiles: { x: number; y: number; lava: number; fire: number }[] = [];
 
+  /** At the hand saw: a trunk within reach that moved on just now. */
+  private sawsTrunk(w: World, id: number): boolean {
+    const [sx, sy, st] = this.sawAt;
+    const e = w.ents;
+    return hasGear(w, id, GEAR.SAW) && this.time - st < 0.7 && Math.abs(sx - Fx.floor(e.x[id])) < 40 && Math.abs(sy - Fx.floor(e.y[id])) < 16 && trunkAt(w, id) >= 0;
+  }
+
+  /** The ground under a point, looking a little way up and down from a height. */
+  private floorAt(w: World, x: number, y: number): number {
+    const gx = Math.max(0, Math.min(GRID_W - 1, Math.round(x)));
+    let gy = Math.max(1, Math.min(GRID_H - 2, Math.round(y)));
+    for (let k = 0; k < 14 && SOLID[w.mat[gy * GRID_W + gx]] === 1; k++) gy--;
+    for (let k = 0; k < 14 && SOLID[w.mat[(gy + 1) * GRID_W + gx]] === 0; k++) gy++;
+    return gy + 1;
+  }
+
+  /** A felled tree, lying as the ground does. While it topples, trees.ts draws all of it. */
+  private drawTrunk(w: World, i: number, x: number, y: number): void {
+    const e = w.ents;
+    if (e.timer[i] < TREE_FALL_TICKS) return;
+    const len = trunkLength(e.hp[i]);
+    const side = e.facing[i] < 0 ? -1 : 1;
+    const half = len * 0.4;
+    const a = this.floorAt(w, x - half, y);
+    const b = this.floorAt(w, x + half, y);
+    const lie = Math.max(-0.7, Math.min(0.7, Math.atan2(b - a, half * 2)));
+    const rect = this.batch.atlas.sprites[`trunk${len}`];
+    if (!rect) return;
+    const mid = Math.min((a + b) / 2, y + 3) - 1.6;
+    this.batch.turned(rect, x, mid, len, 7.2, side > 0 ? lie : lie + Math.PI);
+  }
+
+  /** A trunk in tow: one end at the worker's hip, the other trailing on the ground. */
+  private drawTow(w: World, i: number, x: number, y: number, flip: number): void {
+    const e = w.ents;
+    const len = trunkLength(e.hp[dragged(w, i)]);
+    const rect = this.batch.atlas.sprites[`trunk${len}`];
+    if (!rect) return;
+    const hx = x - flip * 1.5;
+    const hy = y + 1;
+    // Off the ground it hangs.
+    const aloft = (e.flags[i] & (EF.GROUNDED | EF.DIGGING)) === 0;
+    const side = flip < 0 ? 1 : -1;
+    let turn = side > 0 ? 1.2 : Math.PI - 1.2;
+    if (!aloft) {
+      const drop = Math.max(-len * 0.6, Math.min(len * 0.7, this.floorAt(w, hx + side * len * 0.85, y + 4) - 1.6 - hy));
+      turn = Math.atan2(drop, side * len * 0.9);
+    }
+    const was = this.towTurn[i];
+    let by = turn - was;
+    while (by > Math.PI) by -= Math.PI * 2;
+    while (by < -Math.PI) by += Math.PI * 2;
+    this.towTurn[i] = Math.abs(by) > 1.6 ? turn : was + by * 0.3;
+    const t = this.towTurn[i];
+    this.batch.turned(rect, hx + Math.cos(t) * (len / 2), hy + Math.sin(t) * (len / 2), len, 7.2, t);
+  }
+
+  /** Blade, the log on the bench, and the dust of it. */
+  private drawSaw(w: World, i: number, x: number, y: number): void {
+    const wood = onSaw(w, i);
+    const sp = this.batch.atlas.sprites;
+    const run = wood > 0 ? this.time * (powered(w, i) ? 22 : 9) : 0;
+    this.batch.turned(sp.saw, x - 2.6, y + 3.2, 8, 8, run);
+    if (wood === 0) return;
+    this.batch.turned(sp.trunk16, x - 6 + Math.sin(this.time * 2) * 0.8, y + 2.6, 16, 7.2, 0);
+    if (Math.random() < 0.35) this.particles.burst(x - 2, y + 4, 1, 26, 0.6, 1.6, [226, 188, 128], 120, BIT.SPLINTER);
+  }
+
   /** A building going up: its ghost, scaffolding, and what is still missing over it. */
   private drawSite(w: World, i: number, x: number, y: number): void {
     const kind = w.ents.aux2[i];
@@ -456,7 +543,7 @@ export class Renderer {
     else if (kind === EK.TURBINE) this.batch.named("turbine", x, y - 1, 1, 255, 255, 255, a);
     else this.batch.named("lift", x, y + 10, 1, 255, 255, 255, a);
     const tall = kind === EK.TURBINE || kind === EK.MAST ? 17 : kind === EK.ELEVATOR ? 0 : 10;
-    this.batch.named(kind === EK.LAB ? "scaffold4" : kind === EK.MAST ? "scaffold10" : plain ? "scaffold5" : `scaffold${kind}`, x, y + (kind === EK.ELEVATOR ? 2 : 0), 1);
+    this.batch.named(kind === EK.LAB || kind === EK.SAWMILL ? "scaffold4" : kind === EK.MAST ? "scaffold10" : plain ? "scaffold5" : `scaffold${kind}`, x, y + (kind === EK.ELEVATOR ? 2 : 0), 1);
     missing.forEach((k, n) => {
       this.batch.named(`item${k}`, x + (n - (missing.length - 1) / 2) * 8, y - tall - 9 + Math.sin(this.time * 3 + n) * 0.7, 1);
     });
@@ -533,8 +620,10 @@ export class Renderer {
     this.hadLoad[id] = load;
     if (had >= 0 && load !== had && e.kind[had] === EK.ITEM && (e.flags[had] & EF.THROWN) !== 0) this.throwT[id] = this.time;
     if (e.flags[id] & EF.CLIMBING) this.climbT[id] = this.time;
+    if ((flags & (EF.CLIMBING | EF.HANGING | EF.IN_LIFT)) !== 0) this.stoodY[id] = y;
     if ((flags & EF.DIGGING) !== 0) {
       this.throwT[id] = -9;
+      if (this.sawsTrunk(w, id)) return pick(WF.SAW, WN.SAW, t * 1.6);
       const [wx, wy, wt] = this.woodAt;
       if ((this.time - wt < 0.45 && Math.abs(wx - x) < 16 && Math.abs(wy - y) < 14) || this.atTrunk(w, x, y, face)) return pick(WF.CHOP, WN.CHOP, t * 1.9);
       if (this.foeAhead(w, id, face)) return pick(WF.FIGHT, WN.FIGHT, t * 2.4);
@@ -557,14 +646,17 @@ export class Renderer {
       return WF.PULL + Math.floor((over / 0.28) * WN.PULL);
     }
     if (this.fallV[id] > 0) {
-      // Just touched down: a hop needs nothing, a real drop shows.
-      if (this.fallV[id] > 2.3) {
+      // Just touched down. A jump on the level needs nothing; coming down from
+      // somewhere bends the knees, and only a real drop is rolled off.
+      const drop = y - this.stoodY[id];
+      if (this.fallV[id] > 2.3 && drop > 8) {
         this.landT[id] = this.time;
-        this.landRoll[id] = this.fallV[id] > 3.2 && Fx.abs(e.vx[id]) > Fx.ONE / 2 ? 1 : 0;
+        this.landRoll[id] = drop > ROLL_DROP && Fx.abs(e.vx[id]) > Fx.ONE / 2 ? 1 : 0;
         this.particles.burst(x, y + 6, this.landRoll[id] ? 9 : 5, 26, 0.45, 2.2, PALETTE[MAT.EARTH], 60);
       }
       this.fallV[id] = 0;
     }
+    this.stoodY[id] = y;
     if (this.landT[id] >= 0) {
       const since = this.time - this.landT[id];
       if (this.landRoll[id] === 1 && since < 0.4) return WF.ROLL + Math.floor((since / 0.4) * WN.ROLL);
@@ -933,6 +1025,7 @@ export class Renderer {
           // A pump nods while it runs.
           const nod = kind === EK.PUMP && powered(w, i) ? Math.sin(this.time * 7) * 0.5 : 0;
           this.batch.named(PLAIN[kind], x, y - 1 + nod, 1);
+          if (kind === EK.SAWMILL) this.drawSaw(w, i, x, y);
         } else if (kind === EK.TURBINE) {
           this.batch.named("turbine", x, y - 1, 1);
           const f = Math.floor(this.time * (2 + wind(w) * 0.16) + i) % ROTOR_FRAMES;
@@ -976,6 +1069,8 @@ export class Renderer {
           this.batch.named(`catapult${e.timer[i] > 24 ? 1 : 0}`, x, y - 3.5, e.facing[i] < 0 ? -1 : 1);
         } else if (kind === EK.BOAT) {
           this.batch.named('boat', x, y - 7.2 + Math.sin(this.time * 1.7 + i) * 0.25, e.facing[i] < 0 ? -1 : 1);
+        } else if (kind === EK.TRUNK) {
+          if ((e.flags[i] & EF.CARRIED) === 0) this.drawTrunk(w, i, x, y);
         } else if (kind === EK.ITEM) {
           // What somebody carries is drawn with them.
           if ((e.flags[i] & EF.CARRIED) !== 0) continue;
@@ -1024,7 +1119,8 @@ export class Renderer {
             b = 140;
           }
           // The load rides on the back, where it fits a tunnel, not over the head.
-          for (let load = e.carry[i], k = 0; load >= 0 && k < 3; load = e.carry[load], k++) {
+          if (dragged(w, i) >= 0) this.drawTow(w, i, x, y, flip);
+          else for (let load = e.carry[i], k = 0; load >= 0 && k < 3; load = e.carry[load], k++) {
             this.batch.named(`item${e.item[load]}`, x - flip * (k === 1 ? 4.4 : 3.2), y - 1.4 - (k === 2 ? 4.6 : k * 2.6), flip);
           }
           this.batch.named(`worker${e.team[i]}_${frame}`, x, y, flip, r, g, b);

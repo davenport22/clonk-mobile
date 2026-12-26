@@ -283,6 +283,17 @@ export class Sfx {
     this.tone(150, 0.12, 'triangle', 0.14, 1.3);
   }
 
+  /** A tree hits the ground: a groan, then the thump. */
+  timber(): void {
+    this.thud(0.5, 320, 0.7);
+    this.tone(70, 0.3, 'sine', 0.3, 0.6);
+  }
+
+  saw(): void {
+    this.thud(0.2, 3400, 0.09);
+    this.tone(410, 0.2, 'sawtooth', 0.02, 1.15);
+  }
+
   wreck(): void {
     this.thud(0.6, 700, 0.6);
     this.tone(130, 0.4, 'square', 0.16, 0.5);

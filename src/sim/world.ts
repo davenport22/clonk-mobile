@@ -42,6 +42,10 @@ export const EK = {
   BOAT: 18,
   /** Flings what is thrown at it (catapult.ts). */
   CATAPULT: 19,
+  /** A felled tree, lying where it fell (trunk.ts). */
+  TRUNK: 20,
+  /** Makes wood of trunks. */
+  SAWMILL: 21,
 } as const;
 
 export const EF = {
@@ -104,6 +108,10 @@ export const EV = {
   FLING: 32,
   /** Somebody found a flint in the ground. */
   FLINT: 33,
+  /** A felled trunk hit the ground, with a wood in it. */
+  THUD: 34,
+  /** A stroke of the saw. */
+  SAW: 35,
 };
 
 export interface Entities {
@@ -279,8 +287,8 @@ export function createWorld(seed: number, playerCount: number, teamCount: number
     gold: new Int32Array(MAX_TEAMS),
     pack: new Uint8Array(MAX_ENTITIES * 4),
     // GEAR_COUNT of them, which gear.ts holds and checks in its test.
-    gear: new Int32Array(MAX_TEAMS * 8),
-    queue: new Int32Array(MAX_TEAMS * 8),
+    gear: new Int32Array(MAX_TEAMS * 9),
+    queue: new Int32Array(MAX_TEAMS * 9),
     bench: new Int32Array(MAX_TEAMS),
     charge: new Int32Array(MAX_TEAMS),
     off: new Int32Array(MAX_TEAMS),

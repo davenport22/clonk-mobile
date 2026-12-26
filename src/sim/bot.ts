@@ -7,6 +7,7 @@ import { roadbed, trackGap } from './lorry';
 import { at } from './grid';
 import { TOOL, BTN, type InputFrame } from './input';
 import { navigate } from './nav';
+import { dragged, handles, looseTrunk, millOf, sawsHere } from './trunk';
 import { hire } from './crew';
 import { BUY, SELL, costOf, countOf, drawable, lacks, openSite, placeSite, plotTrouble, SIZE, buy, sell } from './settle';
 import { EF, EK, atHome, lorryLoad, teamStock, type World } from './world';
@@ -202,6 +203,13 @@ function stockUp(w: World, team: number, kind: number, want: number, keep: numbe
   if (teamStock(w, team, kind) < want && BUY[kind] > 0 && w.coins[team] >= BUY[kind] + keep) buy(w, team, kind, 1);
 }
 
+/** Saws a team has, in the store and in packs. */
+function sawsOf(w: World, team: number): number {
+  let n = inStore(w, team, GEAR.SAW);
+  for (let i = 0; i < w.entCount; i++) if (w.ents.kind[i] === EK.CLONK && w.ents.team[i] === team && hasGear(w, i, GEAR.SAW)) n++;
+  return n;
+}
+
 /** What a bot keeps of each kind before it sells the rest. */
 const HOLD = [5, 3, 0, 2, 5, 1, 3];
 
@@ -217,6 +225,9 @@ export function botTrade(w: World, p: number): void {
   }
   if (inStore(w, team, GEAR.STICK) < 4) make(w, team, GEAR.STICK);
   if (w.meta[0] !== 0 && inStore(w, team, GEAR.PROP) < 1 && teamStock(w, team, CHUNK_KIND.WOOD) >= 3) make(w, team, GEAR.PROP);
+  // No saw, no wood. The first comes before another pair of hands, a second after.
+  const saws = sawsOf(w, team);
+  if (w.mode !== MODE.MELEE && saws < (crew < 3 ? 1 : 2)) make(w, team, GEAR.SAW);
   if (crew < 4 && w.coins[team] >= HIRE_COST) hire(w, p);
   if (w.mode === MODE.MELEE) return;
   // Coins lying about dig no gold: get what the next step is waiting for.
@@ -242,6 +253,7 @@ function think(w: World, id: number, bot: boolean): void {
   };
 
   const site = openSite(w, team);
+  if (dragged(w, id) >= 0) return set(JOB.HAUL, 0, 0, millOf(w, team, cx));
   if (e.carry[id] >= 0) {
     if (site >= 0 && lacks(w, site, e.item[e.carry[id]]) > 0) return set(JOB.SUPPLY, 0, 0, site);
     return set(JOB.HAUL, 0, 0, lorryOnTheWay(w, id));
@@ -253,7 +265,7 @@ function think(w: World, id: number, bot: boolean): void {
     // The bot's own figure does the marking out; its crew does the carrying.
     if (w.mode !== MODE.MELEE && site < 0 && w.playerEnt[e.player[id]] === id && w.tick > 450) {
       // The powder house first: no charges, no gold.
-      for (const next of [EK.LAB, EK.FOUNDRY, EK.TURBINE]) {
+      for (const next of [EK.LAB, EK.FOUNDRY, EK.TURBINE, EK.SAWMILL]) {
         if (countOf(w, team, next) > 0) continue;
         // Keep to a plot once chosen, or it wanders between two for ever.
         if (e.aux2[id] === JOB.BUILD && e.ordT[id] === next && plotTrouble(w, e.ordX[id], e.ordY[id], next) === 0) return;
@@ -288,6 +300,15 @@ function think(w: World, id: number, bot: boolean): void {
 
   const item = looseChunk(w, id, 110);
   if (item >= 0) return set(JOB.FETCH, 0, 0, item);
+  const timber = handles(w, id);
+  if (timber) {
+    const mate = (i: number): boolean => {
+      for (let k = 0; k < w.entCount; k++) if (k !== id && e.kind[k] === EK.CLONK && e.team[k] === team && e.aux2[k] === JOB.FETCH && e.ordT[k] === i) return true;
+      return hot(w, Fx.floor(e.x[i]), Fx.floor(e.y[i]) + 6);
+    };
+    const trunk = looseTrunk(w, cx, cy, 260, mate);
+    if (trunk >= 0) return set(JOB.FETCH, 0, 0, trunk);
+  }
 
   // Only a rival bot blasts unasked. A person's crew waits to be sent: nobody
   // wants a hole in their settlement they did not order.
@@ -299,6 +320,8 @@ function think(w: World, id: number, bot: boolean): void {
   // Stay with a seam until it is worked out.
   if (e.aux2[id] === JOB.MINE && at(w, e.ordX[id], e.ordY[id]) === e.ordT[id]) return;
   for (const m of [...wanted(w, id, team, site), MAT.ORE, MAT.COAL, MAT.WOOD, MAT.BRIM, MAT.LOAM]) {
+    // Without a saw or a sawmill a tree is no use.
+    if (m === MAT.WOOD && !timber) continue;
     const cell = findMaterial(w, cx, cy, m, SIGHT, team);
     if (cell < 0) continue;
     let y = cell >> 10;
@@ -483,9 +506,15 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
 
   // A prop goes along on every trip, where roofs can come down.
   if (
-    w.meta[0] !== 0 && (w.tick & 15) === 0 && !hasGear(w, id, GEAR.PROP) && inStore(w, e.team[id], GEAR.PROP) > 0 &&
+    w.meta[0] !== 0 && (w.tick & 15) === 0 && !hasGear(w, id, GEAR.SAW) && !hasGear(w, id, GEAR.PROP) && inStore(w, e.team[id], GEAR.PROP) > 0 &&
     hasGear(w, id, GEAR.NONE) && atHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]))
   ) equip(w, id, GEAR.PROP);
+
+  // A saw lying in the store goes along with whoever has none.
+  if (
+    (w.tick & 15) === 0 && inStore(w, e.team[id], GEAR.SAW) > 0 && !hasGear(w, id, GEAR.SAW) &&
+    hasGear(w, id, GEAR.NONE) && atHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]))
+  ) equip(w, id, GEAR.SAW);
 
   if (takeCover(w, id, out) || mindRoof(w, id, out)) return out;
   const cx = Fx.floor(e.x[id]);
@@ -495,7 +524,8 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
 
   if (job === JOB.HAUL) {
     const flag = w.teamFlag[e.team[id]];
-    if (t >= 0 && e.kind[t] === EK.LORRY && e.carry[id] >= 0) {
+    if (t >= 0 && e.kind[t] === EK.SAWMILL && dragged(w, id) >= 0) navigate(w, id, Fx.floor(e.x[t]), Fx.floor(e.y[t]) + 3, false, out);
+    else if (t >= 0 && e.kind[t] === EK.LORRY && e.carry[id] >= 0) {
       const lx = Fx.floor(e.x[t]);
       const ly = Fx.floor(e.y[t]);
       if (Math.abs(lx - cx) <= LORRY_W >> 1 && Math.abs(ly - cy) <= 10) {
@@ -504,7 +534,8 @@ export function botWorkerInput(w: World, id: number, out: InputFrame): InputFram
       } else navigate(w, id, lx, ly - 4, false, out);
     } else if (flag >= 0 && e.carry[id] >= 0) navigate(w, id, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]) + 6, false, out);
   } else if (job === JOB.FETCH) {
-    if (t >= 0 && e.kind[t] === EK.ITEM) navigate(w, id, Fx.floor(e.x[t]), Fx.floor(e.y[t]) - 2, true, out);
+    if (t >= 0 && e.kind[t] === EK.TRUNK && sawsHere(w, id, t)) out.buttons |= BTN.CHOP;
+    else if (t >= 0 && (e.kind[t] === EK.ITEM || e.kind[t] === EK.TRUNK)) navigate(w, id, Fx.floor(e.x[t]), Fx.floor(e.y[t]) - 2, true, out);
   } else if (job === JOB.MINE) {
     const x = e.ordX[id];
     const y = e.ordY[id];

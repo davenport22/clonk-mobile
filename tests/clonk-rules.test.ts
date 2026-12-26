@@ -16,7 +16,7 @@ import { explode, hurt } from '../src/sim/explode';
 import { at, setCell } from '../src/sim/grid';
 import { BTN, TOOL, makeInput, type InputFrame } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
-import { EK, addStock, teamStock, type World } from '../src/sim/world';
+import { EK, addStock, type World } from '../src/sim/world';
 import { moveToSite } from './helpers';
 
 function input(over: Partial<InputFrame> = {}): InputFrame[] {
@@ -72,26 +72,6 @@ describe('forest and wood', () => {
     const before = Fx.floor(world.ents.x[id]);
     run(world, 20, input({ dx: 64 }));
     expect(Fx.floor(world.ents.x[id])).toBeGreaterThan(before);
-  });
-
-  it('chopping a trunk yields wood chunks', () => {
-    const { world } = startRound({ seed: 12, playerCount: 1, teamCount: 1 });
-    const id = world.playerEnt[0];
-    const cx = Fx.floor(world.ents.x[id]);
-    const cy = Fx.floor(world.ents.y[id]);
-    for (let y = cy - 6; y < cy + 8; y++) {
-      for (let x = cx + 6; x <= cx + 26; x++) setCell(world, x, y, MAT.WOOD);
-    }
-    run(world, 200, input({ dx: 64, buttons: BTN.ACTION }));
-    // Chopping next to your own flag banks the wood immediately, so count the
-    // stock as well as anything still lying about or in hand.
-    let wood = teamStock(world, 0, CHUNK_KIND.WOOD);
-    for (let i = 0; i < world.entCount; i++) {
-      if (world.ents.kind[i] === EK.ITEM && world.ents.item[i] === CHUNK_KIND.WOOD) wood++;
-    }
-    const carried = world.ents.carry[id];
-    if (carried >= 0 && world.ents.item[carried] === CHUNK_KIND.WOOD) wood++;
-    expect(wood).toBeGreaterThan(0);
   });
 
   it('a foundry costs wood, so the forest is on the critical path', () => {
