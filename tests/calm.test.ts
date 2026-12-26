@@ -43,13 +43,34 @@ describe('trees', () => {
     expect(at(w, s.x + 8, s.y - 3)).toBe(MAT.WOOD);
   });
 
-  it('come down when the ground under them is dug away', () => {
+  it('keep standing when the ground under them is dug away', () => {
     const w = startRound({ seed: 3, playerCount: 1, teamCount: 1 }).world;
     const id = w.playerEnt[0];
     const s = moveToSite(w, id);
     box(w, s.x - 1, s.x + 3, s.y - 26, s.y, MAT.WOOD);
     run(w, 60, { dy: 64, buttons: BTN.ACTION });
-    expect(at(w, s.x, s.y - 20)).toBe(MAT.SKY);
+    expect(at(w, s.x, s.y - 20)).toBe(MAT.WOOD);
+  });
+
+  it('burn down after an explosion instead of vanishing in it', () => {
+    let left = 0;
+    for (const seed of [3, 7, 12, 25]) {
+      const w = startRound({ seed, playerCount: 1, teamCount: 1 }).world;
+      const s = moveToSite(w, w.playerEnt[0]);
+      box(w, s.x + 58, s.x + 74, s.y - 38, s.y, MAT.SKY);
+      box(w, s.x + 60, s.x + 72, s.y - 36, s.y - 20, MAT.LEAVES);
+      box(w, s.x + 64, s.x + 68, s.y - 30, s.y, MAT.WOOD);
+      const wood = (): number => {
+        let n = 0;
+        for (let y = s.y - 38; y < s.y; y++) for (let x = s.x + 58; x < s.x + 74; x++) if (at(w, x, y) === MAT.WOOD) n++;
+        return n;
+      };
+      explode(w, s.x + 62, s.y - 3, 0);
+      expect(wood()).toBeGreaterThan(50);
+      run(w, 700, {});
+      left += wood();
+    }
+    expect(left).toBeLessThan(12);
   });
 });
 

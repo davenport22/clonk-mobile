@@ -1,3 +1,4 @@
+import { CHUNK_KIND } from '../data/materials';
 import { dragged, handles, idle, lies, millOf, sawsHere } from './trunk';
 import * as Fx from '../fx/fx';
 import { CREW_MAX, HIRE_COST } from '../data/config';
@@ -8,7 +9,7 @@ import { BTN, TOOL, type InputFrame } from './input';
 import { blastAt, botWorkerInput, charge, mindRoof, takeCover } from './bot';
 import { navigate } from './nav';
 import { BUILDINGS, CONSUMERS, buy, openSite, placeSite, sell } from './settle';
-import { GEAR, equip, hasGear, make, stow } from './gear';
+import { GEAR, equip, hasGear, make, purchase, stow } from './gear';
 import { useHose } from './hose';
 import { learn } from './skill';
 import { WHEELED } from './catapult';
@@ -147,11 +148,13 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     return;
   }
   if (f.cmd === CMD.MAKE) {
-    if (!make(w, w.playerTeam[p], f.cx)) {
-      if (lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), f.cx === GEAR.SAW ? 12 : 0, 0);
-    } else if (f.cx === GEAR.SAW && lead >= 0 && !hasGear(w, lead, GEAR.SAW) && hasGear(w, lead, GEAR.NONE) && atHome(w, e.team[lead], Fx.floor(e.x[lead]), Fx.floor(e.y[lead]))) {
+    // A second number of 2 pays in coins instead of material.
+    const paid = f.cy === 2 || f.cx === GEAR.SAW;
+    if (!(paid ? purchase : make)(w, w.playerTeam[p], f.cx)) {
+      if (lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), paid ? 12 : 0, 0);
+    } else if (paid && lead >= 0 && !hasGear(w, lead, f.cx) && hasGear(w, lead, GEAR.NONE) && atHome(w, e.team[lead], Fx.floor(e.x[lead]), Fx.floor(e.y[lead]))) {
       // Bought at the counter, it goes straight into the hand.
-      equip(w, lead, GEAR.SAW);
+      equip(w, lead, f.cx);
     }
     return;
   }
@@ -184,7 +187,7 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
   if (f.cmd === CMD.ORDER || f.cmd === CMD.FOLLOW || f.cmd === CMD.STOP || f.cmd === CMD.WORK) {
     const tx = Fx.clamp(f.cx, 0, 1023);
     const ty = Fx.clamp(f.cy, 0, 511);
-    const item = f.cmd === CMD.ORDER ? itemNear(w, tx, ty, 10, true) : -1;
+    const item = f.cmd === CMD.ORDER ? itemNear(w, tx, ty, 10, true, true) : -1;
     const m = at(w, tx, ty);
     let sent = false;
     // Pointing at a building site means: get it built.
@@ -251,11 +254,12 @@ export function addWorker(w: World, p: number, x: number, y: number): number {
 }
 
 /** An untouched chunk within r of a point, nearest first, or -1. */
-function itemNear(w: World, x: number, y: number, r: number, trunks: boolean): number {
+function itemNear(w: World, x: number, y: number, r: number, trunks: boolean, stones: boolean): number {
   const e = w.ents;
   let best = -1;
   let bestD = r * r + 1;
   for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] === EK.ITEM && e.item[i] === CHUNK_KIND.STONE && !stones) continue;
     if ((e.kind[i] !== EK.ITEM && !(trunks && idle(w, i))) || (e.flags[i] & (EF.CARRIED | EF.THROWN)) !== 0) continue;
     const dx = Fx.floor(e.x[i]) - x;
     const dy = Fx.floor(e.y[i]) - y;
@@ -374,7 +378,7 @@ export function crewInput(w: World, id: number, out: InputFrame): InputFrame {
     if (item < 0 || (e.kind[item] !== EK.ITEM && !lies(w, item)) || (e.flags[item] & EF.CARRIED) !== 0) {
       // Delivered, or someone else took it: fetch the next chunk lying near
       // the spot, and stop when there are none.
-      item = itemNear(w, e.ordX[id], e.ordY[id], 48, handles(w, id));
+      item = itemNear(w, e.ordX[id], e.ordY[id], 48, handles(w, id), false);
       e.ordT[id] = item;
       if (item < 0) {
         e.order[id] = ORDER.IDLE;

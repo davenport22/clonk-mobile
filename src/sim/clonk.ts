@@ -40,12 +40,12 @@ import { hurt } from './explode';
 import { atMill, dragged, grab, layTrunk, letGo, millOf, sawTrunk, trunkAt } from './trunk';
 import { aimsLoam, standing, stepLoam } from './loam';
 import { homeward, lorryAt, push } from './lorry';
-import { GEAR, findFlint, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
+import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { loadOf, roomFor, shoulder, unload } from './load';
 import { SKILL, XP, dug, gain, knows, newcomer } from './skill';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree, treeInFront } from './tree';
-import { EF, EK, EV, addStock, atHome, byHand, despawn, pushEvent, spawn, teamStock, type World } from './world';
+import { EF, EK, EV, addStock, atHome, bankGold, byHand, despawn, pushEvent, spawn, teamStock, type World } from './world';
 
 export const HW = CLONK_W >> 1;
 export const HH = CLONK_H >> 1;
@@ -711,9 +711,8 @@ function carve(w: World, id: number, tx: number, ty: number, material: number): 
     }
   }
   dug(w, id, cells);
-  findFlint(w, id, material, cells);
-  // Undermining a tree brings it down as surely as cutting it.
-  fellAround(w, tx, ty, w.ents.facing[id]);
+  // Only the axe brings a tree down. Dug under, it stands on its roots.
+  if (material === MAT.WOOD) fellAround(w, tx, ty, w.ents.facing[id]);
   spoil(w, tx, ty);
   pushEvent(w, EV.DIG, tx, ty, material, w.ents.team[id]);
 }
@@ -742,10 +741,8 @@ function digBore(w: World, id: number, b: Bore): void {
   });
   if (m < 0) return;
   dug(w, id, cells);
-  findFlint(w, id, m, cells);
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
-  fellAround(w, cx, cy, e.facing[id]);
   spoil(w, cx, cy);
   // Dust and the scrape of the blade at its edge, a few times a second.
   if (w.tick % 7 !== 0) return;
@@ -827,7 +824,7 @@ export function spawnChunk(w: World, x: number, y: number, kind: number): number
   return id;
 }
 
-function pickup(w: World, id: number): void {
+function pickup(w: World, id: number, stone = false): void {
   const e = w.ents;
   if (dragged(w, id) >= 0 || loadOf(w, id) >= roomFor(w, id)) return;
   // Somebody sent for a trunk takes it when there. By hand it takes a key.
@@ -841,6 +838,9 @@ function pickup(w: World, id: number): void {
     // before it left arm's reach, and the target would catch it instead of
     // being hit by it.
     if ((e.flags[i] & (EF.CARRIED | EF.THROWN)) !== 0) continue;
+    // Stones are everywhere. One is taken on purpose, or nobody would ever
+    // have a hand free for coal.
+    if (e.item[i] === CHUNK_KIND.STONE && !stone && (byHand(w, id) || after !== i)) continue;
     const dx = Fx.floor(e.x[i]) - cx;
     const dy = Fx.floor(e.y[i]) - cy;
     if (dx > 9 || dx < -9 || dy > 11 || dy < -11) continue;
@@ -864,7 +864,7 @@ function deposit(w: World, id: number): boolean {
   if (!atHome(w, team, Fx.floor(e.x[id]), Fx.floor(e.y[id]))) return false;
 
   const kind = e.item[item];
-  if (kind === CHUNK_KIND.GOLD) w.gold[team] += 1;
+  if (kind === CHUNK_KIND.GOLD) bankGold(w, team);
   addStock(w, team, kind, 1);
   pushEvent(w, EV.DEPOSIT, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]), kind, team);
   unload(w, id, item);
@@ -878,7 +878,7 @@ function throwCarried(w: World, id: number, sx: number, sy: number): void {
   const e = w.ents;
   const item = e.carry[id];
   if (item < 0) {
-    if (byHand(w, id)) grab(w, id, trunkAt(w, id));
+    if (byHand(w, id) && !grab(w, id, trunkAt(w, id))) pickup(w, id, true);
     return;
   }
   if (letGo(w, id)) return;

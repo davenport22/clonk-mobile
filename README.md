@@ -378,7 +378,7 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   from the first minute.
 - **From tree to wood.** A felled tree stays lying as one trunk (`src/sim/trunk.ts`). A
   hand saw, 5 coins at the base, takes one log after another off it: double tap Dig beside
-  the trunk and hold, about two and a half seconds a log. The sawmill (6 wood) does it by
+  the trunk and hold, about two and a half seconds a log. The sawmill (4 wood, 2 stones) does it by
   itself: take hold of the trunk with `Q` (tap Dig on a phone), drag it there, let go. It
   gets one log more out of each trunk and is three times as fast with power.
 - **Dynamite, with no building required.** A lit stick with a visible fuse that falls,
@@ -386,9 +386,19 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   destroys a foundry outright. It costs coal and wood, both available before anything is
   built, because PRD 5.3 puts interference at the centre of the game rather than at the
   end of a tech tree.
+- **Trees burn.** Only the axe fells a tree: digging past it or under it leaves it
+  standing. An explosion sets it alight, and it chars and burns down without leaving wood.
+- **Things in the ground.** Flints, gold nuggets and a few chests of coins lie buried
+  where they can be seen (`src/sim/finds.ts`). Dig one free and it is yours.
+- **Every material gives something.** Coal, ore, clay and brimstone drop pieces that are
+  picked up in passing. Rock drops a stone now and then, which stays where it falls until
+  it is taken with `Q` (tap Dig on a phone): a sawmill needs two. Gold still has to be
+  blasted. Earth, sand, ice and snow give nothing.
+- **Gold is money.** Each piece brought home counts for the round and pays 10 coins, and
+  the base sells tools, flints and charges for coins under Pack.
 - **Flints.** Lumps that go off on whatever they strike: floor, wall, rival or animal.
-  Three for a brimstone and a coal, no powder house needed, and now and then one turns up
-  while digging. Thrown by hand on key 7, or further from a catapult.
+  Found in the ground, three for a brimstone and a coal, or three for 9 coins. Thrown by
+  hand on key 7, or further from a catapult.
 - **Goods go in by hand.** What a player carries stays in their hands on the way past the
   base. It is put down there with `Q`, or a tap on Dig on the phone. Crew members left to
   work still unload on their own.

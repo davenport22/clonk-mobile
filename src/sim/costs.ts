@@ -10,7 +10,7 @@ export interface Cost {
  * coal to smelt metal, spend metal on wind power and on a lift to the deep.
  * Dynamite needs no building, so sabotage is there from the first minute.
  */
-export const SAWMILL_COST: Cost[] = [{ kind: CHUNK_KIND.WOOD, n: 6 }];
+export const SAWMILL_COST: Cost[] = [{ kind: CHUNK_KIND.WOOD, n: 4 }, { kind: CHUNK_KIND.STONE, n: 2 }];
 export const FOUNDRY_COST: Cost[] = [{ kind: CHUNK_KIND.WOOD, n: 4 }];
 export const TURBINE_COST: Cost[] = [
   { kind: CHUNK_KIND.WOOD, n: 3 },

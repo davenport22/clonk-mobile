@@ -1,3 +1,5 @@
+import { CHEST_COINS, GOLD_COINS } from '../data/config';
+import { FIND } from '../sim/finds';
 import { trunkAt } from '../sim/trunk';
 import * as Fx from '../fx/fx';
 import { Sfx } from '../audio/audio';
@@ -111,12 +113,25 @@ function denyReason(code: number): string {
   if (code === 9) return 'Too high for somebody who cannot climb. Dig a slant up, build a ladder, or learn climbing';
   if (code === 8) return 'A ladder takes wood: 1 for every stretch. Chop a tree';
   if (code === 11) return 'It takes a saw to make logs of a trunk. 5 coins, in the Base window';
-  if (code === 12) return 'Not enough coins for a saw. Sell something first';
+  if (code === 13) return 'Your pack is full. Put something back at the base to take the flint';
+  if (code === 12) return 'Not enough coins. Bring gold home or sell something';
   return 'Shaft is blocked';
 }
 
 /** What runs out comes first; axe and hammer are in the pack from the start. */
 const SHELF = [GEAR.SAW, GEAR.FLINT, GEAR.STICK, GEAR.KEG, GEAR.PROP, GEAR.RAIL, GEAR.AXE, GEAR.HAMMER];
+
+/** Said once, the first time a piece of it is picked up. By CHUNK_KIND. */
+const GOOD_FOR = [
+  'Coal: for smelting metal and making charges. Carry it to the base',
+  'Ore: a foundry smelts it into metal, with coal',
+  'Gold! Carry it to the base. It counts for the round and pays 10 coins',
+  'Metal: for turbines, lifts and rails',
+  'Wood: for buildings, ladders and props',
+  'Clay: one lump at the base lays one loam bridge',
+  'Brimstone: with coal it makes charges and flints',
+  'Stone: throw it at somebody, or bring it home for a sawmill',
+];
 
 const END_NAMES = ['intake', 'drain'];
 /** What the hose button says, by what it would do. */
@@ -149,6 +164,9 @@ export class Game {
   private gapSince = 0;
   private predicted: Predicted = { x: 0, y: 0, valid: false };
   private wakeLock: WakeLockSentinelLike | null = null;
+  /** Materials whose use has been explained. */
+  private told = new Set<number>();
+  private goldPaid = false;
   private towHints = 0;
   private firstDigDone = false;
   private hudFrame = 0;
@@ -626,6 +644,10 @@ export class Game {
       this.sfx.from(off * 1.4, Math.hypot(off, up) * 2);
       if (type === EV.DIG) {
         this.sfx.dig(ev[i + 3]);
+        if (ev[i + 3] === MAT.ROCK && !this.guide && !this.told.has(-1) && ev[i + 4] === this.world.playerTeam[this.opts.you]) {
+          this.told.add(-1);
+          this.overlay.hint(this.controls.desktop ? 'Rock breaks into stones. Q picks one up' : 'Rock breaks into stones. Tap Dig beside one to pick it up', 4500);
+        }
         if (!this.firstDigDone && !this.guide) {
           this.firstDigDone = true;
           this.overlay.hint('Carry what you dig into your winding house to bank it.', 4500);
@@ -637,6 +659,10 @@ export class Game {
             ((ev[i + 1] - cam.x) / cam.viewW) * this.canvas.clientWidth,
             ((ev[i + 2] - cam.y) / cam.viewH) * this.canvas.clientHeight,
           );
+          if (!this.goldPaid && !this.guide) {
+            this.goldPaid = true;
+            this.overlay.hint(`Gold home: ${GOLD_COINS} coins. Spend them in the Base window`, 4500);
+          }
         }
       } else if (type === EV.MEAL) {
         this.sfx.splash();
@@ -657,6 +683,17 @@ export class Game {
         this.overlay.hint('Fuse lit. Get clear.', 1600);
       } else if (type === EV.SAW) {
         this.sfx.saw();
+      } else if (type === EV.PICKUP) {
+        const me = this.world.playerEnt[this.opts.you];
+        const kind = ev[i + 3];
+        const e = this.world.ents;
+        if (me >= 0 && !this.guide && GOOD_FOR[kind] && !this.told.has(kind) && e.carry[me] >= 0 && e.item[e.carry[me]] === kind && Math.abs(Fx.floor(e.x[me]) - ev[i + 1]) < 4) {
+          this.told.add(kind);
+          this.overlay.hint(GOOD_FOR[kind], 4500);
+        }
+      } else if (type === EV.FIND) {
+        this.sfx.deposit();
+        if (ev[i + 3] === FIND.CHEST && ev[i + 4] === this.world.playerTeam[this.opts.you]) this.overlay.hint(`A buried chest! ${CHEST_COINS} coins for the base`, 4000);
       } else if (type === EV.THUD) {
         this.sfx.timber();
         const me = this.world.playerEnt[this.opts.you];
@@ -665,7 +702,7 @@ export class Game {
           const milled = countOf(this.world, this.world.playerTeam[this.opts.you], EK.SAWMILL) > 0;
           const hands = !this.controls.desktop ? 'Double tap Dig' : this.controls.scheme === 'keys' ? 'Double tap D' : 'Double click';
           this.overlay.hint(
-            hasGear(this.world, me, GEAR.SAW) ? `${hands} beside the trunk and hold, to saw it into logs`
+            hasGear(this.world, me, GEAR.SAW) ? `${hands} beside the trunk and hold, to saw it into logs. ${this.controls.desktop ? 'Q takes hold of it, to drag it along' : 'One tap takes hold of it, to drag it along'}`
               : milled ? (this.controls.desktop ? 'Q takes hold of the trunk. Drag it to the sawmill and press Q again' : 'Tap Dig beside the trunk to take hold. Drag it to the sawmill and tap again')
               : 'The trunk has to be sawn into logs. A saw costs 5 coins, in the Base window',
             6000);
@@ -749,9 +786,10 @@ export class Game {
         name: GEAR_NAMES[g],
         have: w.gear[team * GEAR_COUNT + g],
         queued: w.queue[team * GEAR_COUNT + g],
-        coins: RECIPES[g].coins ?? 0,
-        cost: RECIPES[g].coins ? `${RECIPES[g].coins} coins` : `${words(RECIPES[g].cost)} for ${RECIPES[g].n}`,
-        ok: has(RECIPES[g].cost) && w.coins[team] >= (RECIPES[g].coins ?? 0) && (!RECIPES[g].powder || labbed),
+        coins: RECIPES[g].coins,
+        n: RECIPES[g].n,
+        cost: RECIPES[g].cost.length === 0 ? '' : `${words(RECIPES[g].cost)} for ${RECIPES[g].n}`,
+        ok: has(RECIPES[g].cost) && (!RECIPES[g].powder || labbed),
         why: RECIPES[g].powder && !labbed ? 'Needs a powder house' : '',
       })),
       power: CONSUMERS.map((k) => ({ kind: k, name: BUILDING_NAMES[k], n: countOf(w, team, k), cut: cut(k), on: (w.off[team] & (1 << k)) === 0 })),

@@ -11,7 +11,7 @@ import { elevatorAt } from './build';
 import { at } from './grid';
 import { moveY, stepLooseBody } from './physics';
 import { powered } from './settle';
-import { EF, EK, EV, addStock, atHome, despawn, lorryLoad, pushEvent, type World } from './world';
+import { EF, EK, EV, addStock, atHome, bankGold, despawn, lorryLoad, pushEvent, type World } from './world';
 
 export const LORRY_HW = LORRY_W >> 1;
 export const LORRY_HH = LORRY_H >> 1;
@@ -59,6 +59,8 @@ export function stepLorry(w: World, id: number): void {
     const ly = Fx.floor(e.y[id]);
     for (let i = 0; i < w.entCount; i++) {
       if (e.kind[i] !== EK.ITEM || (e.flags[i] & EF.CARRIED) !== 0) continue;
+      // Stones lie about everywhere: only the ones thrown in.
+      if (e.item[i] === CHUNK_KIND.STONE && (e.flags[i] & EF.THROWN) === 0) continue;
       const dx = Fx.floor(e.x[i]) - lx;
       const dy = Fx.floor(e.y[i]) - ly;
       if (dx > LORRY_HW + 2 || dx < -LORRY_HW - 2) continue;
@@ -79,7 +81,7 @@ export function stepLorry(w: World, id: number): void {
     for (let k = 0; k < CHUNK_KIND_COUNT; k++) {
       if (w.lorryStore[id * CHUNK_KIND_COUNT + k] <= 0) continue;
       w.lorryStore[id * CHUNK_KIND_COUNT + k]--;
-      if (k === CHUNK_KIND.GOLD) w.gold[t] += 1;
+      if (k === CHUNK_KIND.GOLD) bankGold(w, t);
       addStock(w, t, k, 1);
       pushEvent(w, EV.UNLOAD, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]), k, t);
       return;

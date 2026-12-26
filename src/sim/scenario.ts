@@ -73,7 +73,7 @@ export const SCENARIOS: Scenario[] = [
       { say: 'Build a powder house, where charges are made', met: has(EK.LAB) },
       { say: `Hire a crew of ${CREW_MAX - 1}`, met: crew(CREW_MAX - 1) },
       { say: 'Blast out 5 gold', met: gold(5) },
-      { say: 'Earn 80 coins by selling goods at the base', met: (w, t) => w.coins[t] >= 80 },
+      { say: 'Have 130 coins at the base. Gold and goods both pay', met: (w, t) => w.coins[t] >= 130 },
     ],
   },
   {
@@ -173,7 +173,7 @@ export const SCENARIOS: Scenario[] = [
       FOUNDRY,
       { say: 'Build a wind turbine', met: has(EK.TURBINE) },
       { say: 'Blast out 10 gold', met: gold(10) },
-      { say: 'Earn 80 coins by selling goods at the base', met: (w, t) => w.coins[t] >= 80 },
+      { say: 'Have 130 coins at the base. Gold and goods both pay', met: (w, t) => w.coins[t] >= 130 },
     ],
   },
   {
@@ -186,7 +186,7 @@ export const SCENARIOS: Scenario[] = [
       FOUNDRY,
       { say: 'Hire a crew of 3', met: crew(3) },
       { say: 'Blast out 10 gold', met: gold(10) },
-      { say: 'Earn 80 coins by selling goods at the base', met: (w, t) => w.coins[t] >= 80 },
+      { say: 'Have 130 coins at the base. Gold and goods both pay', met: (w, t) => w.coins[t] >= 130 },
     ],
   },
   {

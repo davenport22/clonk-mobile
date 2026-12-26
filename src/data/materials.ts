@@ -42,20 +42,21 @@ export const CHUNK_KIND = {
   WOOD: 4,
   LOAM: 5,
   BRIM: 6,
+  STONE: 7,
 } as const;
 
-export const CHUNK_KIND_COUNT = 7;
+export const CHUNK_KIND_COUNT = 8;
 
-export const CHUNK_NAMES = ['Coal', 'Ore', 'Gold', 'Metal', 'Wood', 'Loam', 'Brimstone'];
-export const CHUNK_SHORT = ['Co', 'Or', 'Au', 'Me', 'Wd', 'Lo', 'Br'];
+export const CHUNK_NAMES = ['Coal', 'Ore', 'Gold', 'Metal', 'Wood', 'Loam', 'Brimstone', 'Stone'];
+export const CHUNK_SHORT = ['Co', 'Or', 'Au', 'Me', 'Wd', 'Lo', 'Br', 'St'];
 
 /**
  * Valuable cells that must be removed before one carryable chunk drops, per
  * kind. Tuned against the dig brush area (about 113 cells) so that tunnelling
- * through a vein yields one or two chunks, not a stream of them. Rock yields
- * nothing: it is an obstacle, not a resource. Metal is never dug, only smelted.
+ * through a vein yields one or two chunks, not a stream of them. Rock gives a
+ * stone now and then: there is a lot of rock. Metal is never dug, only smelted.
  */
-export const CELLS_PER_ITEM = [60, 60, 45, 0, 45, 50, 50];
+export const CELLS_PER_ITEM = [60, 60, 45, 0, 45, 50, 50, 190];
 
 function table(values: readonly number[]): Uint8Array {
   const a = new Uint8Array(MAT_COUNT);
@@ -86,7 +87,7 @@ export const VISCOSITY = table([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 4, 1, 
  * Flammability: the chance, out of 256 per tick, that fire next to the cell
  * catches it. Zero means it never burns.
  */
-export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 14, 70, 0, 0, 0, 160, 0, 0, 0, 20, 6, 255, 0, 10]);
+export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, 0, 160, 0, 0, 0, 20, 6, 255, 0, 10]);
 /** Eaten by acid, as a chance out of 256 per tick of contact. */
 export const DISSOLVES = table([0, 26, 4, 10, 6, 0, 40, 0, 0, 40, 8, 22, 60, 30, 0, 0, 0, 30, 60, 0]);
 /** Melts to water next to lava or fire. */
@@ -100,7 +101,7 @@ export const EMISSIVE = table([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0
 
 /** Chunk kind yielded when a cell is dug out, or 255 for nothing. */
 //                         sky  ea   rk   co ore gld  sa   wa   gr   el   st  wd   lv  lm  la   ac   oi   ic   sn   fi
-export const YIELD = table([255, 255, 255, 0, 1, 2, 255, 255, 255, 255, 255, 4, 255, 5, 255, 255, 255, 255, 255, 255, 255, 6, 255, 255, 255]);
+export const YIELD = table([255, 255, 7, 0, 1, 2, 255, 255, 255, 255, 255, 4, 255, 5, 255, 255, 255, 255, 255, 255, 255, 6, 255, 255, 255]);
 
 /**
  * Material colours.

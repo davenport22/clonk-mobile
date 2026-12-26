@@ -400,6 +400,10 @@ interface Tree {
   /** Toppling: seconds since the cut, or -1, and the side. */
   fell: number;
   dir: number;
+  /** How far the fire has got with it: 0 untouched, 1 burnt black. */
+  char: number;
+  /** Seconds the flames on it are still shown for. */
+  hot: number;
 }
 
 const FALL = 0.95;
@@ -407,6 +411,8 @@ const FADE = 0.45;
 
 export class Forest {
   private trees: Tree[] = [];
+  /** Grid cells flames are to be drawn on, for the blaze. */
+  readonly flames: number[] = [];
   private scans = 0;
   private wait = 0;
 
@@ -443,11 +449,29 @@ export class Forest {
     }
   }
 
+  /** Fire anywhere on a tree blackens it bit by bit. */
+  private scorch(w: World, t: Tree): void {
+    let fire = 0;
+    for (let y = Math.max(0, Math.floor(t.y - t.most - 8)); y < t.y; y += 2) {
+      for (let x = Math.max(0, Math.floor(t.x - 8)); x < Math.min(GRID_W, t.x + 9); x++) if (w.mat[y * GRID_W + x] === MAT.FIRE) fire++;
+    }
+    if (fire > 1) {
+      t.char = Math.min(1, t.char + 0.018);
+      t.hot = 0.5;
+    }
+  }
+
   private met(w: World, x: number, y: number, h: number, leafy: boolean): void {
     let t = this.trees.find((o) => o.fell < 0 && Math.abs(o.x - x) < 6 && Math.abs(o.y - y) < 9);
+    // What the flames have left of a trunk is still the same tree.
+    const burning = this.trees.find((o) => o.char > 0 && Math.abs(o.x - x) < 9 && y < o.y + 9 && y > o.y - o.most - 9);
+    if (burning) {
+      burning.seen = this.scans;
+      return;
+    }
     if (!t) {
       const roll = (Math.imul(Math.floor(x) * 7 + w.seed, 2654435761) >>> 8) % 1000;
-      t = { x, y, h, most: h, leafy, kind: this.kindOf(w, y, roll, leafy), size: h / 34, flip: roll & 1 ? 1 : -1, seen: 0, fell: -1, dir: 1 };
+      t = { x, y, h, most: h, leafy, kind: this.kindOf(w, y, roll, leafy), size: h / 34, flip: roll & 1 ? 1 : -1, seen: 0, fell: -1, dir: 1, char: 0, hot: 0 };
       this.trees.push(t);
     }
     t.seen = this.scans;
@@ -475,6 +499,7 @@ export class Forest {
     this.wait -= dt;
     if (this.wait <= 0) {
       this.wait = 0.1;
+      for (const t of this.trees) if (t.fell < 0) this.scorch(w, t);
       this.scan(w);
       for (const t of this.trees) {
         if (t.seen === this.scans || t.fell >= 0) continue;
@@ -492,7 +517,21 @@ export class Forest {
         }
       }
     }
+    this.flames.length = 0;
     for (const t of this.trees) {
+      if (t.hot > 0) {
+        t.hot -= dt;
+        const tall = FULL * t.size;
+        const up = Math.min(1, 0.35 + t.char * 1.6);
+        for (let k = 0; k < 9; k++) {
+          // Flames wander over the tree, higher as it burns on.
+          const h = ((k * 0.618 + Math.floor(time * 5 + k * 0.37) * 0.383) % 1) * up;
+          const side = Math.sin(k * 2.4 + Math.floor(time * 5 + k * 0.37) * 1.7) * (h > 0.3 ? 6 * (1.2 - h) : 1);
+          const y = Math.floor(t.y - 2 - h * tall * 0.85);
+          if (y > 12 && y < GRID_H - 2) this.flames.push(y * GRID_W + Math.floor(t.x + side));
+        }
+        if (Math.random() < dt * 9) particles.burst(t.x, t.y - tall * 0.8, 1, 5, 1.6, 3.2, [70, 66, 64], -22);
+      }
       const want = Math.min(1.12, Math.max(0.12, (t.most + 6) / 34));
       t.size += (want - t.size) * Math.min(1, dt * 1.5);
       let angle = Math.sin(time * 1.1 + t.x * 0.07) * 0.006 * (1 + gust);
@@ -501,12 +540,15 @@ export class Forest {
       if (t.fell >= 0) {
         const before = t.fell;
         t.fell += dt;
-        const u = Math.min(1, t.fell / FALL);
+        // Burnt down, there is nothing left to topple: it falls to ash.
+        const u = t.char > 0 ? 0 : Math.min(1, t.fell / FALL);
         // Slow to go and then all at once, with a small bounce at the end.
         const settle = Math.max(0, t.fell - FALL);
         angle = t.dir * 1.40 * (Math.pow(u, 2.6) - 0.05 * Math.exp(-settle * 9) * Math.sin(settle * 26));
         alpha = Math.max(0, 1 - settle / FADE);
-        if (before < FALL && t.fell >= FALL) {
+        if (t.char > 0) {
+          if (before === 0) for (let k = 0.1; k < 0.9; k += 0.13) particles.burst(t.x, t.y - FULL * t.size * k, 5, 16, 0.9, 2.2, [62, 56, 52], 30);
+        } else if (before < FALL && t.fell >= FALL) {
           const len = FULL * t.size;
           for (let k = 0.2; k < 1.05; k += 0.16) {
             particles.burst(t.x + t.dir * len * k, t.y - 2, 5, 26, 0.7, 2.6, [126, 98, 70], 40);
@@ -516,8 +558,8 @@ export class Forest {
       }
       // Cut through halfway up, only that much of the trunk is left.
       const stump = !t.leafy && t.fell < 0 && t.h < t.most * 0.6;
-      const g = 255 - 60 * grey;
-      batch.planted(`tree${t.kind}`, t.x, t.y, t.size, t.flip, angle, t.fell >= 0 ? 0 : bend, FOOT, stump ? (t.h + FOOT) / (TH * t.size) : 1, g, g, Math.min(255, g + 8), alpha * 255);
+      const g = (255 - 60 * grey) * (1 - 0.82 * t.char);
+      batch.planted(`tree${t.kind}`, t.x, t.y, t.size, t.flip, angle, t.fell >= 0 ? 0 : bend, FOOT, stump ? (t.h + FOOT) / (TH * t.size) : 1, g, g, t.char > 0 ? g : Math.min(255, g + 8), alpha * 255);
     }
     this.trees = this.trees.filter((t) => t.fell < FALL + FADE);
   }

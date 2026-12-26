@@ -464,6 +464,29 @@ function noline(g: CanvasRenderingContext2D): void {
   g.stroke();
 }
 
+/** An old chest, iron bound, that somebody buried once. */
+function chest(g: CanvasRenderingContext2D): void {
+  g.fillStyle = lin(g, 0, 3, 0, 8, [[0, '#a8683a'], [1, '#633719']]);
+  rrect(g, 0.6, 3.4, 9.8, 4.6, 0.5);
+  g.fill();
+  g.beginPath();
+  g.moveTo(0.4, 3.8);
+  g.quadraticCurveTo(0.6, 0.6, 3, 0.6);
+  g.lineTo(8, 0.6);
+  g.quadraticCurveTo(10.4, 0.6, 10.6, 3.8);
+  g.closePath();
+  g.fillStyle = lin(g, 0, 0.6, 0, 3.8, [[0, '#c98a4e'], [1, '#85491f']]);
+  g.fill();
+  g.fillStyle = '#4a4f57';
+  g.fillRect(0.4, 3.5, 10.2, 0.7);
+  for (const x of [1.7, 8.3]) g.fillRect(x, 0.8, 1, 7.2);
+  g.fillStyle = '#ffd25a';
+  rrect(g, 4.6, 3, 1.8, 2.2, 0.4);
+  g.fill();
+  g.fillStyle = '#5a3a10';
+  g.fillRect(5.25, 3.8, 0.5, 0.9);
+}
+
 /** A flint: a knapped, angular lump that has a spark in it. */
 function flint(g: CanvasRenderingContext2D): void {
   const face = (pts: number[], c: string): void => {
@@ -977,7 +1000,7 @@ function chunk(g: CanvasRenderingContext2D, kind: number): void {
     }
     return;
   }
-  const base = ['#2c2a28', '#8a624e', '#d8a83c', '#b8c0cb', '', '#9a7452', '#c4b43a'][kind];
+  const base = ['#2c2a28', '#8a624e', '#d8a83c', '#b8c0cb', '', '#9a7452', '#c4b43a', '#98958f'][kind];
   // An irregular polygon, facets lit from the upper left.
   const pts: Array<[number, number]> = [];
   for (let i = 0; i < 7; i++) {
@@ -1060,11 +1083,12 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'saw', w: 8, h: 8, draw: saw });
   for (const len of [16, 23, 30]) specs.push({ name: `trunk${len}`, w: len, h: 7.2, draw: (g) => trunk(g, len) });
   // In the hands, for the slot that shows what is carried.
-  specs.push({ name: 'item7', w: 11, h: 5, draw: (g) => { g.scale(0.69, 0.69); trunk(g, 16); } });
+  specs.push({ name: 'item8', w: 11, h: 5, draw: (g) => { g.scale(0.69, 0.69); trunk(g, 16); } });
   specs.push({ name: 'pump', w: 16, h: 18, draw: pump });
   specs.push({ name: 'battery', w: 14, h: 14, draw: battery });
   specs.push({ name: 'mast', w: 10, h: 31, draw: mast });
   specs.push({ name: 'noline', w: 13, h: 14, draw: (g) => { g.scale(1.55, 1.55); noline(g); } });
+  specs.push({ name: 'chest', w: 11, h: 8.4, draw: chest });
   specs.push({ name: 'flint', w: 8.2, h: 8, draw: flint });
   for (let l = 0; l < 2; l++) specs.push({ name: `keg${l}`, w: 9, h: 13.4, draw: (g) => keg(g, l) });
   for (let f = 0; f < ROTOR_FRAMES; f++) {
@@ -1087,7 +1111,7 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   }
   specs.push({ name: 'chevron', w: 4, h: 3, draw: chevron });
   specs.push({ name: 'pin', w: 5, h: 8, draw: pin });
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < 8; k++) {
     const wood = k === 4;
     specs.push({ name: `item${k}`, w: wood ? 8.67 : 7.33, h: wood ? 5.67 : 6, draw: (g) => chunk(g, k) });
   }
