@@ -22,6 +22,8 @@ function far(gap: number): { w: World; id: number; b: number } {
   const x = hx < 512 ? hx + gap : hx - gap;
   const floor = Fx.floor(w.ents.y[w.teamFlag[0]]) + 12;
   for (let y = 60; y < floor + 30; y++) for (let k = -60; k <= 60; k++) setCell(w, x + k, y, y >= floor ? MAT.GRANITE : MAT.SKY);
+  // Nothing but the ground itself.
+  for (let i = 0; i < w.entCount; i++) if (w.ents.kind[i] === EK.FIND) w.ents.kind[i] = EK.NONE;
   const b = spawn(w, EK.FOUNDRY);
   w.ents.team[b] = 0;
   w.ents.x[b] = Fx.of(x);

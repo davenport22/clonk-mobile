@@ -3,8 +3,8 @@ import * as Fx from '../src/fx/fx';
 import { CHEST_COINS, GOLD_COINS, START_COINS } from '../src/data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../src/data/materials';
 import { CMD } from '../src/sim/crew';
-import { FIND } from '../src/sim/finds';
-import { GEAR, PACK, RECIPES, hasGear } from '../src/sim/gear';
+import { FIND, LOOSE } from '../src/sim/finds';
+import { GEAR, equip, PACK, RECIPES, hasGear } from '../src/sim/gear';
 import { at, setCell } from '../src/sim/grid';
 import { BTN, makeInput, type InputFrame } from '../src/sim/input';
 import { spawnChunk } from '../src/sim/clonk';
@@ -38,14 +38,26 @@ describe('what lies in the ground', () => {
     for (const seed of [1, 5, 12, 31, 77]) {
       const w = start(seed);
       const hx = Fx.floor(w.ents.x[w.teamFlag[0]]);
-      expect(all(w, FIND.FLINT).length, `flints ${seed}`).toBeGreaterThan(8);
-      expect(all(w, FIND.NUGGET).length, `nuggets ${seed}`).toBeGreaterThan(3);
+      expect(all(w, FIND.FLINT).length, `flints ${seed}`).toBeGreaterThan(20);
+      expect(all(w, FIND.NUGGET).length, `nuggets ${seed}`).toBeGreaterThan(8);
+      expect(all(w, FIND.STONE).length, `stones ${seed}`).toBeGreaterThan(20);
+      for (const k of [FIND.LOAM, FIND.COAL, FIND.ORE]) expect(all(w, k).length, `kind ${k} ${seed}`).toBeGreaterThan(6);
       expect(all(w, FIND.CHEST).length, `chests ${seed}`).toBeGreaterThan(0);
       expect(all(w, FIND.FLINT).some((i) => Math.abs(Fx.floor(w.ents.x[i]) - hx) <= 120)).toBe(true);
       const where = all(w, FIND.FLINT).map((i) => w.ents.y[i]);
       for (const i of all(w, FIND.FLINT)) expect(SOLID[at(w, Fx.floor(w.ents.x[i]), Fx.floor(w.ents.y[i]))]).toBe(1);
       run(w, 60);
       expect(all(w, FIND.FLINT).map((i) => w.ents.y[i])).toEqual(where);
+    }
+  });
+
+  it('turns stones, loam, coal and ore loose as chunks', () => {
+    for (const what of [FIND.STONE, FIND.LOAM, FIND.COAL, FIND.ORE]) {
+      const { w, f } = facing(what);
+      const kind = LOOSE[what];
+      dig(w, 40);
+      expect(w.ents.kind[f] === EK.FIND && w.ents.item[f] === what).toBe(false);
+      expect(Array.from(w.ents.kind).some((k, i) => k === EK.ITEM && w.ents.item[i] === kind) || w.stock[kind] > 0).toBe(true);
     }
   });
 
@@ -101,19 +113,31 @@ describe('what lies in the ground', () => {
 });
 
 describe('digging', () => {
+  it('goes back into the store when a full pack is to take a charge', () => {
+    const { w, id } = facing(FIND.FLINT);
+    w.ents.x[id] = w.ents.x[w.teamFlag[0]];
+    w.ents.y[id] = w.ents.y[w.teamFlag[0]];
+    w.pack.set([GEAR.AXE, GEAR.HAMMER, GEAR.SAW, GEAR.FLINT], id * PACK);
+    w.gear[GEAR.STICK] = 1;
+    const flints = w.gear[GEAR.FLINT];
+    expect(equip(w, id, GEAR.STICK)).toBe(true);
+    expect(Array.from(w.pack.subarray(id * PACK, (id + 1) * PACK))).toEqual([GEAR.AXE, GEAR.HAMMER, GEAR.SAW, GEAR.STICK]);
+    expect(w.gear[GEAR.FLINT]).toBe(flints + 1);
+  });
+
   it('brings something to light in every material worth having', () => {
     for (const [mat, kind] of [[MAT.COAL, CHUNK_KIND.COAL], [MAT.ORE, CHUNK_KIND.ORE], [MAT.LOAM, CHUNK_KIND.LOAM], [MAT.BRIM, CHUNK_KIND.BRIM], [MAT.ROCK, CHUNK_KIND.STONE]]) {
       const { w, id } = facing(FIND.FLINT);
-      for (const f of all(w, FIND.FLINT)) w.ents.kind[f] = EK.NONE;
+      for (let f = 0; f < w.entCount; f++) if (w.ents.kind[f] === EK.FIND) w.ents.kind[f] = EK.NONE;
       const x = Fx.floor(w.ents.x[id]);
       const y = Fx.floor(w.ents.y[id]);
       for (let yy = y - 14; yy < y + 7; yy++) for (let xx = x + 7; xx < x + 40; xx++) setCell(w, xx, yy, mat);
       dig(w, 160);
       const n = Array.from(w.ents.kind).filter((k, i) => k === EK.ITEM && w.ents.item[i] === kind).length;
       expect(n, `material ${mat}`).toBeGreaterThan(0);
-      // Stones stay where they fall until somebody wants one.
+      // Stones and loam stay where they fall until somebody wants one.
       const carry = w.ents.carry[id];
-      if (kind !== CHUNK_KIND.STONE) expect(w.ents.item[carry]).toBe(kind);
+      if (kind !== CHUNK_KIND.STONE && kind !== CHUNK_KIND.LOAM) expect(w.ents.item[carry]).toBe(kind);
       else {
         expect(carry).toBe(-1);
         const s = Array.from(w.ents.kind).findIndex((k, i) => k === EK.ITEM && w.ents.item[i] === kind);

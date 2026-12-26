@@ -1,3 +1,4 @@
+import { GEAR } from '../sim/gear';
 import { RANK_NAMES, SKILL_RANK } from '../sim/skill';
 import { CHUNK_KIND, CHUNK_NAMES } from '../data/materials';
 
@@ -682,7 +683,7 @@ export class GameOverlay {
         `<div class="note">${p.home ? 'Pick a place to put it back. Four places in all.' : 'Go to the base to change what you carry.'}</div>` +
         `<div class="packrow">${p.pack.map((g, i) => `<div class="mb slot${g ? '' : ' no'}" data-act="stow" data-k="${i}">${gearIcon(g)}</div>`).join('')}</div>` +
         p.gear
-          .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.have} at the base${g.n > 1 ? `, ${g.n} for ${g.coins} coins` : ''}</small></span>${btn('make', g.id, `Buy −${g.coins}`, p.coins >= g.coins, 2)}${btn('equip', g.id, 'Take', p.home && g.have > 0 && p.pack.includes(0))}</div>`)
+          .map((g) => `<div class="mr b">${gearIcon(g.id)}<span>${g.name}<small>${g.have} at the base${g.n > 1 ? `, ${g.n} for ${g.coins} coins` : ''}</small></span>${btn('make', g.id, `Buy −${g.coins}`, p.coins >= g.coins, 2)}${btn('equip', g.id, 'Take', p.home && g.have > 0 && (p.pack.includes(0) || (g.id !== GEAR.FLINT && p.pack.includes(GEAR.FLINT))))}</div>`)
           .join('') +
         `<div class="mr b">${ICONS.goal}<span>Second base<small>${p.flag.bar === 17 ? 'Stand in one of your buildings, far from home, to raise a flag on it' : p.flag.bar === 18 ? 'Too close to a base you already have' : 'A flag on this building lets you bring gold and goods here'}</small></span>${btn('flag', 0, `Flag −${p.flag.coins}`, p.flag.bar === 0)}</div>`;
     } else if (this.tab === 1) {

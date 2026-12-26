@@ -943,22 +943,26 @@ function pickup(w: World, id: number, stone = false): void {
   if (!byHand(w, id) && after >= 0 && e.kind[after] === EK.TRUNK && !hasGear(w, id, GEAR.SAW) && trunkAt(w, id) === after && grab(w, id, after)) return;
   const cx = Fx.floor(e.x[id]);
   const cy = Fx.floor(e.y[id]);
+  let best = -1;
+  let near = 99;
   for (let i = 0; i < w.entCount; i++) {
     if (e.kind[i] !== EK.ITEM) continue;
     // Nor a chunk still in flight: the thrower would catch its own throw
     // before it left arm's reach, and the target would catch it instead of
     // being hit by it.
     if ((e.flags[i] & (EF.CARRIED | EF.THROWN)) !== 0) continue;
-    // Stones are everywhere. One is taken on purpose, or nobody would ever
-    // have a hand free for coal.
-    if (e.item[i] === CHUNK_KIND.STONE && !stone && (byHand(w, id) || after !== i)) continue;
+    // Stones and loam are everywhere. They are taken on purpose, or nobody
+    // would ever have a hand free for gold.
+    if ((e.item[i] === CHUNK_KIND.STONE || (e.item[i] === CHUNK_KIND.LOAM && byHand(w, id))) && !stone && (byHand(w, id) || after !== i)) continue;
     const dx = Fx.floor(e.x[i]) - cx;
     const dy = Fx.floor(e.y[i]) - cy;
-    if (dx > 9 || dx < -9 || dy > 11 || dy < -11) continue;
-    shoulder(w, id, i);
-    pushEvent(w, EV.PICKUP, cx, cy, e.item[i], e.team[id]);
-    return;
+    if (dx > 9 || dx < -9 || dy > 11 || dy < -11 || Fx.abs(dx) + Fx.abs(dy) >= near) continue;
+    near = Fx.abs(dx) + Fx.abs(dy);
+    best = i;
   }
+  if (best < 0) return;
+  shoulder(w, id, best);
+  pushEvent(w, EV.PICKUP, cx, cy, e.item[best], e.team[id]);
 }
 
 function deposit(w: World, id: number): boolean {

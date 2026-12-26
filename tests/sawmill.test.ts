@@ -24,6 +24,7 @@ function grove(): { w: World; id: number; x: number; ground: number } {
   const w = startRound({ seed: 3, playerCount: 1, teamCount: 1, hazards: false }).world;
   const id = w.playerEnt[0];
   const { x, y } = moveToSite(w, id);
+  for (let i = 0; i < w.entCount; i++) if (w.ents.kind[i] === EK.FIND) w.ents.kind[i] = EK.NONE;
   for (let xx = x - 80; xx <= x + 80; xx++) {
     for (let yy = y - 40; yy < y; yy++) setCell(w, xx, yy, MAT.SKY);
     for (let yy = y; yy < y + 30; yy++) setCell(w, xx, yy, MAT.EARTH);
