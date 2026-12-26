@@ -60,6 +60,8 @@ export const EF = {
   IN_LIFT: 32,
   /** A chunk in flight from a throw; its thrower is in aux2, plus one. */
   THROWN: 64,
+  /** The same bit on a worker: inside the base, out of reach of everything. */
+  INSIDE: 64,
   /** Hanging from a ceiling by the hands. */
   HANGING: 128,
 };
@@ -119,6 +121,15 @@ export const EV = {
   FIND: 36,
   /** An animal brought down by a throw: species, player. */
   HUNT: 37,
+  /** A building catches fire, and is saved. */
+  BURN: 38,
+  QUENCH: 39,
+  /** The ground shakes. */
+  QUAKE: 40,
+  /** Somebody goes into the base (a = 1) or comes out. */
+  ENTER: 41,
+  /** Healed for a coin: amount, player. */
+  HEAL: 42,
 };
 
 export interface Entities {

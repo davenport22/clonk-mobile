@@ -11,8 +11,8 @@ import {
 } from '../data/config';
 import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND, CHUNK_KIND_COUNT, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
 import { at, ignite, markCell, roll, setCell } from './grid';
-import { SIZE } from './settle';
-import { EK, EV, despawn, pushEvent, type World } from './world';
+import { SIZE, costOf } from './settle';
+import { EF, EK, EV, despawn, pushEvent, type World } from './world';
 
 /**
  * Terrain-reshaping explosion.
@@ -118,6 +118,7 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
 
     if (kind === EK.ELEVATOR || kind === EK.SITE || SIZE[kind] !== undefined) {
       if (dist <= r) wreck(w, i);
+      else if (dist <= r + 14 && roll(w, ex, ey, 43) < 150) kindle(w, i);
       continue;
     }
 
@@ -174,6 +175,17 @@ function spawnBlastChunk(w: World, x: number, y: number, kind: number): number {
   return -1;
 }
 
+/** Buildings of wood, which catch fire. */
+export const BURNS: Record<number, boolean> = { [EK.FOUNDRY]: true, [EK.LAB]: true, [EK.SAWMILL]: true, [EK.TURBINE]: true, [EK.PUMP]: true };
+
+/** Sets a building on fire (burn.ts), unless it burns already. */
+export function kindle(w: World, id: number): void {
+  const e = w.ents;
+  if (!BURNS[e.kind[id]] || e.breath[id] > 0) return;
+  e.breath[id] = 1;
+  pushEvent(w, EV.BURN, Fx.floor(e.x[id]), Fx.floor(e.y[id]), e.kind[id], e.team[id]);
+}
+
 /** Destroys a structure, clearing the cells it stamped into the terrain. */
 export function wreck(w: World, id: number): void {
   const e = w.ents;
@@ -190,14 +202,19 @@ export function wreck(w: World, id: number): void {
     }
   }
   pushEvent(w, EV.WRECK, cx, cy, kind, e.team[id]);
+  // Half of what went into it comes out again, and whatever lay inside.
+  const spill: number[] = [];
+  if (SIZE[kind] !== undefined) for (const c of costOf(kind)) for (let k = 0; k < c.n >> 1; k++) spill.push(c.kind);
+  for (let k = 0; k < CHUNK_KIND_COUNT; k++) for (let n = Math.min(4, w.lorryStore[id * CHUNK_KIND_COUNT + k]); n > 0; n--) spill.push(k);
   despawn(w, id);
+  for (const k of spill) spawnBlastChunk(w, cx, cy, k);
   markCell(w, cx, cy);
 }
 
 /** Applies damage to a clonk, killing it if the health runs out. */
 export function hurt(w: World, id: number, amount: number, byTeam: number): void {
   const e = w.ents;
-  if (e.kind[id] !== EK.CLONK || amount <= 0) return;
+  if (e.kind[id] !== EK.CLONK || amount <= 0 || (e.flags[id] & EF.INSIDE) !== 0) return;
   if (knows(w, id, SKILL.TOUGH)) amount = (amount + 1) >> 1;
   e.hp[id] -= amount;
   pushEvent(w, EV.HURT, Fx.floor(e.x[id]), Fx.floor(e.y[id]), amount, e.team[id]);
