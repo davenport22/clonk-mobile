@@ -101,6 +101,21 @@ describe('materials and physics', () => {
     expect(count(w, MAT.FIRE)).toBe(0);
   });
 
+  it('oil catches quickly all along its top, and burns for a good while', () => {
+    const w = emptyWorld();
+    basin(w, 500, 541, 40);
+    fill(w, 501, 541, GRID_H - 11, GRID_H - 1, MAT.OIL);
+    const oil = count(w, MAT.OIL);
+    setCell(w, 503, GRID_H - 12, MAT.FIRE);
+    step(w, 250);
+    let lit = 0;
+    for (let x = 501; x < 541; x++) for (let y = GRID_H - 20; y < GRID_H; y++) if (at(w, x, y) === MAT.FIRE) { lit++; break; }
+    expect(lit).toBeGreaterThan(25);
+    expect(count(w, MAT.OIL)).toBeGreaterThan(oil >> 1);
+    step(w, 1500);
+    expect(count(w, MAT.OIL) + count(w, MAT.FIRE)).toBeLessThan(oil >> 3);
+  });
+
   it('water puts fire out', () => {
     const w = emptyWorld();
     fill(w, 600, 640, GRID_H - 10, GRID_H - 1, MAT.WOOD);

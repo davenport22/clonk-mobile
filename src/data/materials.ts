@@ -85,9 +85,10 @@ export const DENSITY = table([0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 4, 3, 1,
 export const VISCOSITY = table([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 4, 1, 2, 0, 0, 0]);
 /**
  * Flammability: the chance, out of 256 per tick, that fire next to the cell
- * catches it. Zero means it never burns.
+ * catches it. Zero means it never burns. Oil has rules of its own in grid.ts:
+ * the flames run over it quickly and eat their way down slowly.
  */
-export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, 0, 160, 0, 0, 0, 20, 6, 255, 0, 10]);
+export const FLAMMABLE = table([0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 5, 5, 0, 0, 0, 24, 0, 0, 0, 20, 6, 255, 0, 10]);
 /** Eaten by acid, as a chance out of 256 per tick of contact. */
 export const DISSOLVES = table([0, 26, 4, 10, 6, 0, 40, 0, 0, 40, 8, 22, 60, 30, 0, 0, 0, 30, 60, 0]);
 /** Melts to water next to lava or fire. */

@@ -27,7 +27,7 @@ import { Controls } from '../input/controls';
 import type { Relay } from '../net/client';
 import { BOAT_COST } from '../sim/boat';
 import { WHEELED } from '../sim/catapult';
-import { HH } from '../sim/clonk';
+import { HH, timberAt } from '../sim/clonk';
 import { Lockstep } from '../net/lockstep';
 import type { Bundle, ServerMsg } from '../net/protocol';
 import {
@@ -125,6 +125,7 @@ function denyReason(code: number): string {
   if (code === 9) return 'Too high for somebody who cannot climb. Dig a slant up, build a ladder, or learn climbing';
   if (code === 8) return 'A ladder takes wood: 1 for every stretch. Chop a tree';
   if (code === 11) return 'It takes a saw to make logs of a trunk. 5 coins, in the Base window';
+  if (code === 16) return 'Your pack is full and the flint slips from your hands. Run!';
   if (code === 13) return 'Your pack is full. Put something back at the base to take the flint';
   if (code === 12) return 'Not enough coins. Bring gold home or sell something';
   return 'Shaft is blocked';
@@ -400,7 +401,8 @@ export class Game {
     const w = this.world;
     const id = w.playerEnt[this.opts.you];
     if (id < 0) return -1;
-    return treeInFront(w, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]) + HH, w.ents.facing[id], 0);
+    const cell = timberAt(w, id, w.ents.facing[id]);
+    return cell >= 0 ? cell : treeInFront(w, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]) + HH, w.ents.facing[id], 0);
   }
 
   /** The felled trunk within reach of the steered worker, or -1. */
@@ -509,7 +511,7 @@ export class Game {
     if (this.atTrunk > 0.8 && this.trunkHints < 3) {
       this.trunkHints++;
       this.atTrunk = -6;
-      this.overlay.hint(!this.controls.desktop ? 'Double tap Dig to fell the tree' : this.controls.scheme === 'keys' ? 'Double tap D to fell the tree' : 'Double click to fell the tree', 2600);
+      this.overlay.hint(!this.controls.desktop ? 'To fell the tree, stand still and double tap Dig' : this.controls.scheme === 'keys' ? 'To fell the tree, stand still and double tap D' : 'To fell the tree, stand still and double click', 2600);
     }
     if (this.opts.onSave && !resting) {
       this.saveTimer += dt;

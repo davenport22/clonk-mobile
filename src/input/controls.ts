@@ -222,8 +222,12 @@ export class Controls {
   /** The shovel was pressed. Twice in quick succession at a tree takes the axe to it. */
   private strike(): void {
     const now = performance.now();
-    this.chop = now - this.struck < DOUBLE_TAP && this.atTree();
-    this.struck = this.chop ? -1e9 : now;
+    // On the move, or with the shovel pointed down, taps are digging: nobody
+    // passing a tree brings it down by that.
+    const still = Math.abs(this.frame.dx) < 16 && !this.keys.has('arrowup') && !this.keys.has('arrowdown');
+    this.chop = still && now - this.struck < DOUBLE_TAP && this.atTree();
+    // A tap on the move is no first half of a double tap either.
+    this.struck = this.chop || !still ? -1e9 : now;
   }
 
   private isAction(ev: PointerEvent): boolean {
@@ -537,7 +541,7 @@ export class Controls {
     }
     if (this.keys.has('q')) buttons |= BTN.THROW;
     if (this.ladder || this.keys.has('r') || this.keys.has('l')) buttons |= BTN.LADDER;
-    if (this.chop && !this.atTree()) this.chop = false;
+    if (this.chop && (Math.abs(this.frame.dx) >= 16 || !this.atTree())) this.chop = false;
     if (this.chop) buttons |= BTN.CHOP;
     this.frame.buttons = buttons;
     if (!this.desktop) {

@@ -52,6 +52,35 @@ describe('trees', () => {
     expect(at(w, s.x, s.y - 20)).toBe(MAT.WOOD);
   });
 
+  it('are never felled by digging past them, only when asked', () => {
+    // A real tree of wood cells, on the flat, in a bank of earth and with nothing to dig at all.
+    for (const bank of [true, false]) {
+      const w = startRound({ seed: 3, playerCount: 1, teamCount: 1 }).world;
+      const id = w.playerEnt[0];
+      const s = moveToSite(w, id);
+      if (bank) box(w, s.x + 6, s.x + 60, s.y - 7, s.y, MAT.EARTH);
+      box(w, s.x + 14, s.x + 18, s.y - 30, s.y, MAT.WOOD);
+      const cells = (): number => {
+        let n = 0;
+        for (let y = s.y - 30; y < s.y; y++) for (let x = s.x + 14; x < s.x + 18; x++) if (at(w, x, y) === MAT.WOOD) n++;
+        return n;
+      };
+      const before = cells();
+      // On the way past, held and in taps, standing and walking.
+      run(w, 40, { ax: 64, buttons: BTN.ACTION });
+      run(w, 40, { dx: 64, ax: 64, buttons: BTN.ACTION });
+      for (let k = 0; k < 12; k++) run(w, 4, { dx: 64, ax: 64, buttons: k & 1 ? BTN.ACTION : 0 });
+      expect(cells()).toBe(before);
+      expect(Fx.floor(w.ents.x[id])).toBeGreaterThan(s.x + 18);
+      w.ents.x[id] = Fx.of(s.x + 8);
+      w.ents.y[id] = Fx.of(s.y - 6);
+      run(w, 10, { dx: 1 });
+      w.ents.facing[id] = 1;
+      run(w, 120, { ax: 64, buttons: BTN.ACTION | BTN.CHOP });
+      expect(cells()).toBeLessThan(before);
+    }
+  });
+
   it('burn down after an explosion instead of vanishing in it', () => {
     let left = 0;
     for (const seed of [3, 7, 12, 25]) {

@@ -1,3 +1,4 @@
+import { BTN } from "../sim/input";
 import { coldness } from '../sim/season';
 import { burnOf } from '../sim/skill';
 import { SIZE } from '../sim/settle';
@@ -19,7 +20,7 @@ import { LIQUID, SOLID, MAT, PALETTE } from "../data/materials";
 import { lorryAt } from "../sim/lorry";
 import { catapultAt, shotOf, wound } from "../sim/catapult";
 import { boatUnder } from "../sim/boat";
-import { EF, EK, EV, lorryLoad, type World } from "../sim/world";
+import { byHand, EF, EK, EV, lorryLoad, type World } from "../sim/world";
 import { Forest, treeAtlas } from "./trees";
 import { TEAM_COLORS_RGB, buildAtlas } from "./atlas";
 import { WF, WN } from "./worker";
@@ -646,7 +647,7 @@ export class Renderer {
       this.throwT[id] = -9;
       if (this.sawsTrunk(w, id)) return pick(WF.SAW, WN.SAW, t * 1.6);
       const [wx, wy, wt] = this.woodAt;
-      if ((this.time - wt < 0.45 && Math.abs(wx - x) < 16 && Math.abs(wy - y) < 14) || this.atTrunk(w, x, y, face)) return pick(WF.CHOP, WN.CHOP, t * 1.9);
+      if ((this.time - wt < 0.45 && Math.abs(wx - x) < 16 && Math.abs(wy - y) < 14) || ((!byHand(w, id) || (w.prevBtn[w.ents.player[id]] & BTN.CHOP) !== 0) && this.atTrunk(w, x, y, face))) return pick(WF.CHOP, WN.CHOP, t * 1.9);
       if (this.foeAhead(w, id, face)) return pick(WF.FIGHT, WN.FIGHT, t * 2.4);
       return pick(WF.DIG, WN.DIG, t * 2.1);
     }
@@ -1163,6 +1164,15 @@ export class Renderer {
           if ((e.flags[i] & EF.CARRIED) === 0) this.drawTrunk(w, i, x, y);
         } else if (kind === EK.FIND) {
           const what = e.item[i];
+          const lit = what === FIND.FLINT && e.timer[i] > 0;
+          if (lit) {
+            // It has struck the ground and is about to go off.
+            const shake = Math.sin(this.time * 70) * 0.5;
+            const g = (w.tick >> 1) & 1 ? 255 : 150;
+            this.batch.turned(this.batch.atlas.sprites.flint, x + shake, y, 5.6, 5.4, shake * 0.3, 255, g, g);
+            this.particles.spawn(x, y - 2, (Math.random() - 0.5) * 40, -24 - Math.random() * 24, 0.45, 2.2, EMBER, 60, BIT.SPARK);
+            continue;
+          }
           this.batch.named(what === FIND.FLINT ? "flint" : what === FIND.NUGGET ? "item2" : "chest", x, y, 1);
           // A glint now and then, or it is lost among the pebbles.
           if (Math.random() < 0.006) this.particles.spawn(x + (Math.random() - 0.5) * 4, y - 1, 0, -3, 0.5, 2.2, what === FIND.FLINT ? EMBER : GOLD_RGB, 0, BIT.SPARK);
