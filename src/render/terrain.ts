@@ -60,6 +60,10 @@ uniform float uRain;
 uniform int uClimate;
 /** Winter in the valley, 0 to 1. */
 uniform float uCold;
+/** Night, red light, and where the sun and the moon stand (daytime.ts). */
+uniform vec4 uDay;
+/** How far a pixel shines by itself: it goes out as the alpha the night in post.ts reads. */
+float gShine = 0.0;
 uniform vec2 uGrid;
 uniform vec2 uCam;
 uniform vec2 uView;
@@ -382,15 +386,42 @@ vec3 sky(vec2 world, vec2 screen) {
   }
   zenith = mix(zenith, vec3(0.44, 0.62, 0.84), uCold);
   horizon = mix(horizon, vec3(0.90, 0.94, 0.98), uCold);
+  // Morning and evening: red over the hills, violet above.
+  horizon = mix(horizon, vec3(1.0, 0.60, 0.34), uDay.y * 0.85);
+  zenith = mix(zenith, vec3(0.42, 0.38, 0.62), uDay.y * 0.6);
   vec3 col = mix(zenith, horizon, pow(h, 1.6));
 
-  vec2 sunScreen = vec2(0.78, 0.12);
   float aspect = uView.x / max(uView.y, 1.0);
+  // The sun climbs from one side and sinks on the other.
+  vec2 sunScreen = vec2(0.06 + 0.92 * uDay.z, 0.12 + 1.5 * pow(abs(uDay.z - 0.5), 2.6) * 2.0);
+  if (uDay.x > 0.01) {
+    // Stars, a few of them bright, that twinkle.
+    vec2 g = vec2(screen.x * aspect, screen.y) * 26.0;
+    ivec2 gi = ivec2(floor(g));
+    float pick = hash1(gi + ivec2(11, 401));
+    if (pick > 0.62) {
+      vec2 off = fract(g) - vec2(0.2 + 0.6 * hash1(gi + ivec2(3, 9)), 0.2 + 0.6 * hash1(gi + ivec2(7, 5)));
+      float size = pick > 0.95 ? 0.085 : 0.05;
+      float star = smoothstep(size, size * 0.3, length(off)) * (0.7 + 0.3 * sin(uTime * (1.0 + 2.0 * pick) + pick * 90.0)) * uDay.x * (1.0 - h * 0.7);
+      col = mix(col, vec3(0.93, 0.95, 1.0), star);
+      gShine = max(gShine, star);
+    }
+    if (uDay.w > 0.0 && uDay.w < 1.0) {
+      vec2 at0 = vec2(0.10 + 0.80 * uDay.w, 0.25 + 0.5 * pow(abs(uDay.w - 0.5), 2.2) * 2.0);
+      vec2 md = (screen - at0) * vec2(aspect, 1.0);
+      float disc = smoothstep(0.036, 0.033, length(md)) * uDay.x;
+      float halo = pow(max(0.0, 1.0 - length(md) / 0.30), 3.0) * uDay.x;
+      col = mix(col, vec3(0.80, 0.87, 1.0), halo * 0.55);
+      col = mix(col, vec3(0.97, 0.96, 0.88) * (0.86 + 0.14 * vnoise(md * 95.0)), disc);
+      gShine = max(gShine, max(disc, halo * 0.5));
+    }
+  }
   float sd = length((screen - sunScreen) * vec2(aspect, 1.0));
   // A warm disc in a wide glow. Mixed, not added: added to blue it goes green.
   vec3 sunCol = uClimate == 3 ? vec3(1.0, 0.72, 0.50) : vec3(1.0, 0.965, 0.84);
-  col = mix(col, sunCol, 0.34 * pow(max(0.0, 1.0 - sd / 0.62), 2.2) + 0.40 * pow(max(0.0, 1.0 - sd / 0.13), 2.0));
-  col = mix(col, vec3(1.0, 0.985, 0.93), smoothstep(0.034, 0.027, sd));
+  float up = 1.0 - uDay.x;
+  col = mix(col, sunCol, up * 0.34 * pow(max(0.0, 1.0 - sd / 0.62), 2.2) + up * 0.40 * pow(max(0.0, 1.0 - sd / 0.13), 2.0));
+  col = mix(col, vec3(1.0, 0.985, 0.93), up * smoothstep(0.034, 0.027, sd));
 
   // Fair-weather cumulus in two rows, the far one smaller, paler and slower.
   vec2 sp = vec2(screen.x * aspect, screen.y);
@@ -410,7 +441,9 @@ vec3 sky(vec2 world, vec2 screen) {
     vec4 c = back(vec2((kind + f.x) * 512.0, 768.0 + f.y * 512.0), 512.0 / (size * big * uView.y));
     vec3 cloud = mix(vec3(0.56, 0.65, 0.79), vec3(1.0, 0.99, 0.965), smoothstep(0.26, 0.86, c.r));
     cloud = mix(cloud, col, row == 0 ? 0.34 : 0.06);
+    cloudTint = mix(cloudTint, vec3(1.0, 0.74, 0.62), uDay.y * 0.35);
     col = mix(col, cloud * cloudTint, c.a * (uClimate == 1 ? 0.55 : 1.0));
+    gShine *= 1.0 - c.a;
   }
 
   // The range on the horizon and two lines of hills before it. Each slides
@@ -451,7 +484,12 @@ vec3 sky(vec2 world, vec2 screen) {
       haze = (L == 1 ? 0.46 : 0.24) + 0.26 * down + 0.16 * foot;
     }
     col = mix(col, mix(c, horizon, haze), b.a);
+    gShine *= 1.0 - b.a;
   }
+  // Night darkens the sky right here, all but the stars and the moon. It goes
+  // out as shining by itself, or the lamps of a camp would light the mountains.
+  col *= mix(mix(vec3(1.0), vec3(0.17, 0.23, 0.46), uDay.x * uDay.x), vec3(1.0), gShine);
+  gShine = 1.0;
   return col;
 }
 
@@ -844,6 +882,7 @@ void main() {
   // step of it would throw a straight dark column down through the soil.
   if (fill < 0.999) {
     col = airColour(c, soft, open);
+    gShine *= smoothstep(0.80, 0.99, open);
     if (open > 0.99) lit = false;
     // The surface rises and falls by a fraction of a cell.
     float wave = sin(vWorld.x * 0.21 + uTime * 1.7) * 0.22 + sin(vWorld.x * 0.47 - uTime * 2.6) * 0.13;
@@ -856,6 +895,7 @@ void main() {
       vec4 lq = liquid(uint(wet.y + 0.5), c, wet.x, open);
       if (in_ > 0.0) {
         col = mix(col, lq.rgb, in_ * lq.a);
+        gShine = mix(gShine, wet.y > 13.5 && wet.y < 14.5 ? 0.92 : 0.0, in_);
         lit = wet.y < 13.5 || wet.y > 14.5;
       }
     }
@@ -881,6 +921,7 @@ void main() {
     uint sm = isVoid(m) ? nearestSolid(c) : m;
     if (sm != 0u) {
       col = mix(col, solidColour(sm, c, soft, open, cov, grad), fill);
+      gShine *= 1.0 - fill;
       if (fill > 0.5) lit = true;
     }
   }
@@ -888,11 +929,13 @@ void main() {
   if (isVoid(m) && !wetCell && fill < 0.5) {
     vec4 gb = grassBlade(c, surf);
     col = mix(col, gb.rgb * (1.0 - 0.18 * sunShadow(c, surf)), gb.w);
+    gShine *= 1.0 - gb.w;
   }
 
   if (lit) col *= 1.0 + lightAt(vWorld);
 
   // Ladders: two rails and a rung every fourth cell, over whatever is behind.
+  if (m == 20u || m == 24u || m == 23u) gShine = 0.0;
   if (m == 20u) {
     int lx = c.x & 7;
     bool rung = (c.y & 3) == 1 && fract(vWorld.y) < 0.75;
@@ -923,13 +966,14 @@ void main() {
     flame = mix(flame, vec3(1.65, 1.22, 0.55), smoothstep(0.36, 0.86, f));
     col += vec3(0.34, 0.13, 0.03) * heat * heat;
     col = mix(col, flame, smoothstep(-0.02, 0.16, f) * 0.94 * (1.0 - fill));
+    gShine = max(gShine, smoothstep(-0.02, 0.2, f) * (1.0 - fill));
   }
 
   // Rain: the light goes grey, and streaks fall wherever there is open sky.
   if (uRain > 0.01 && (uClimate == 2 || uCold > 0.5)) {
     // Snow: flakes of two sizes drifting down, and a softer light.
     float open = 1.0 - smoothstep(0.0, 30.0, float(c.y) - surf);
-    col = mix(col, vec3(0.84, 0.88, 0.94), 0.16 * uRain * open);
+    col = mix(col, vec3(0.84, 0.88, 0.94) * (1.0 - 0.7 * uDay.x * gShine), 0.16 * uRain * open);
     if (isVoid(m) && float(c.y) < surf + 2.0) {
       for (int k = 0; k < 2; k++) {
         float size = k == 0 ? 7.0 : 11.0;
@@ -937,7 +981,7 @@ void main() {
         ivec2 id = ivec2(floor(f));
         vec2 at0 = vec2(0.2 + 0.6 * hash1(id), 0.2 + 0.6 * hash1(id + ivec2(31, 7)));
         float d = length((fract(f) - at0) * size);
-        col = mix(col, vec3(1.0), step(0.45, hash1(id + ivec2(5, 71))) * smoothstep(k == 0 ? 0.8 : 1.15, 0.2, d) * uRain);
+        col = mix(col, vec3(1.0 - 0.5 * uDay.x * gShine), step(0.45, hash1(id + ivec2(5, 71))) * smoothstep(k == 0 ? 0.8 : 1.15, 0.2, d) * uRain);
       }
     }
   } else if (uRain > 0.01) {
@@ -950,11 +994,11 @@ void main() {
       float h = hash1(ivec2(int(lane), 91));
       float drop = fract(r.y * 0.022 - uTime * (1.5 + h) + h * 7.0);
       float streak = step(0.72, h) * smoothstep(0.86, 0.98, drop) * step(abs(fract(r.x * 0.8) - 0.5), 0.22);
-      col += vec3(0.30, 0.36, 0.42) * streak * uRain;
+      col += vec3(0.30, 0.36, 0.42) * streak * uRain * (1.0 - 0.6 * uDay.x * gShine);
     }
   }
 
-  oColor = vec4(col, 1.0);
+  oColor = vec4(col, 1.0 - gShine);
 }
 `;
 
@@ -1030,8 +1074,8 @@ export class TerrainRenderer {
   private bgCaptured = false;
   private scratch = new Uint8Array(CHUNK * CHUNK);
   private stamp = new Int32Array(CHUNK_COUNT).fill(-2);
-  private lightData = new Float32Array(MAX_LIGHTS * 4);
-  private lightCols = new Float32Array(MAX_LIGHTS * 3);
+  readonly lightData = new Float32Array(MAX_LIGHTS * 4);
+  readonly lightCols = new Float32Array(MAX_LIGHTS * 3);
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -1053,6 +1097,7 @@ export class TerrainRenderer {
       'uCold',
       'uGrid',
       'uSea',
+      'uDay',
       'uLights',
       'uLightCol',
       'uLightCount',
@@ -1280,6 +1325,7 @@ export class TerrainRenderer {
   private climate = 0;
   /** Winter, 0 to 1. The renderer sets it every frame. */
   cold = 0;
+  day: [number, number, number, number] = [0, 0, 0.72, 0];
 
   reset(w: World, surface: Int32Array): void {
     this.climate = climateOf(w);
@@ -1390,6 +1436,7 @@ export class TerrainRenderer {
     gl.uniform1f(this.u.uRain, rain);
     gl.uniform1i(this.u.uClimate, this.climate);
     gl.uniform1f(this.u.uCold, this.cold);
+    gl.uniform4f(this.u.uDay, ...this.day);
 
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {

@@ -24,7 +24,7 @@ import { stepLorry } from './lorry';
 import { GEAR, YIELD_RADIUS } from './gear';
 import { stepHazard, stepHazards } from './hazard';
 import { goalsMet, setUp } from './scenario';
-import { powered, stepPump, stepSapling, stepWorld } from './settle';
+import { stepEngine, powered, stepPump, stepSapling, stepWorld } from './settle';
 import { stepTree } from './tree';
 import { generate, type Spawn } from './gen';
 import { at, markAllChunks, updateMaterial } from './grid';
@@ -100,7 +100,7 @@ export function startRound(opts: RoundOpts): RoundInfo {
 
   setUp(w, opts.scenario ?? 0, opts.hazards ?? w.mode !== MODE.SETTLE);
   buryFinds(w);
-  if (w.mode === MODE.SETTLE) stockAnimals(w, 300, 60);
+  if (w.mode === MODE.SETTLE) stockAnimals(w, 375, 60);
   markAllChunks(w);
   return { world: w, spawns: gen.spawns };
 }
@@ -153,6 +153,7 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
       else if (e.kind[i] === EK.TREE) stepTree(w, i);
       else if (e.kind[i] === EK.SAPLING) stepSapling(w, i);
       else if (e.kind[i] === EK.PUMP) stepPump(w, i);
+      else if (e.kind[i] === EK.ENGINE) stepEngine(w, i);
       else if (e.kind[i] === EK.HAZARD) stepHazard(w, i);
       else if (e.kind[i] === EK.ANIMAL) stepAnimal(w, i);
     }

@@ -725,7 +725,7 @@ export class Game {
       } else if (type === EV.MEAL) {
         if (ev[i + 3] === SPECIES.FISH) this.sfx.splash();
         else this.sfx.load();
-        if (ev[i + 4] === this.opts.you) this.overlay.hint(ev[i + 3] === SPECIES.FISH ? 'A fresh fish. That does you good.' : 'Roast hare. That does you good.', 2000);
+        if (ev[i + 4] === this.opts.you) this.overlay.hint(ev[i + 3] === SPECIES.FISH ? 'A fresh fish. That does you good.' : ev[i + 3] === SPECIES.SHROOM ? 'A cave mushroom. That does you good.' : 'Roast hare. That does you good.', 2000);
       } else if (type === EV.HUNT) {
         this.sfx.clang();
         if (ev[i + 4] === this.opts.you) this.overlay.hint('Got it! Walk over the hare when you are hurt, it heals you.', 3500);
@@ -899,7 +899,7 @@ export class Game {
         why: RECIPES[g].powder && !labbed ? 'Needs a powder house' : '',
       })),
       flag: { bar: me >= 0 ? flagBar(w, me) : 17, coins: FLAG_COINS },
-      power: CONSUMERS.map((k) => ({ kind: k, name: BUILDING_NAMES[k], n: countOf(w, team, k), cut: cut(k), on: (w.off[team] & (1 << k)) === 0 })),
+      power: [EK.ENGINE, ...CONSUMERS].map((k) => ({ kind: k, name: BUILDING_NAMES[k], n: countOf(w, team, k), cut: cut(k), on: (w.off[team] & (1 << k)) === 0 })),
       made: powerOf(w, team),
       used: demandOf(w, team),
       charge: w.charge[team],

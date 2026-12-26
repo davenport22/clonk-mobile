@@ -101,7 +101,14 @@ export function stepFind(w: World, id: number): void {
   const x = Fx.floor(e.x[id]);
   const y = Fx.floor(e.y[id]);
   const kind = e.item[id];
-  if (SOLID[at(w, x, y)] === 1) return;
+  if (SOLID[at(w, x, y)] === 1) {
+    // Lit by a blast close by, it goes off in the ground.
+    if (kind === FIND.FLINT && e.timer[id] > 0 && --e.timer[id] === 0) {
+      despawn(w, id);
+      explode(w, x, y, 255, YIELD_RADIUS[GEAR.FLINT]);
+    }
+    return;
+  }
   if (LOOSE[kind] !== undefined) {
     despawn(w, id);
     spawnChunk(w, x, y, LOOSE[kind]);

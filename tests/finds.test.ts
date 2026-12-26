@@ -10,7 +10,8 @@ import { BTN, makeInput, type InputFrame } from '../src/sim/input';
 import { spawnChunk } from '../src/sim/clonk';
 import { shoulder } from '../src/sim/load';
 import { startRound, tickWorld } from '../src/sim/sim';
-import { EK, type World } from '../src/sim/world';
+import { explode } from '../src/sim/explode';
+import { EK, spawn, type World } from '../src/sim/world';
 import { moveToSite } from './helpers';
 
 const start = (seed = 3): World => startRound({ seed, playerCount: 1, teamCount: 1, hazards: false }).world;
@@ -164,5 +165,24 @@ describe('gold at home', () => {
     expect(hasGear(w, id, GEAR.STICK)).toBe(true);
     expect(w.gear[GEAR.STICK]).toBe(had + 1);
     expect(w.coins[0]).toBe(START_COINS + GOLD_COINS - RECIPES[GEAR.STICK].coins);
+  });
+
+  it('goes off in a blast, flint after flint, but not one out of reach', () => {
+    const w = start();
+    const e = w.ents;
+    for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.FIND) e.kind[i] = EK.NONE;
+    for (let y = 300; y < 360; y++) for (let x = 400; x < 520; x++) setCell(w, x, y, MAT.EARTH);
+    const ids = [412, 424, 436, 490].map((x) => {
+      const i = spawn(w, EK.FIND);
+      e.item[i] = FIND.FLINT;
+      e.x[i] = Fx.of(x);
+      e.y[i] = Fx.of(330);
+      return i;
+    });
+    explode(w, 402, 330, 255, 11);
+    expect(all(w, FIND.FLINT).length).toBe(4);
+    run(w, 40);
+    expect(all(w, FIND.FLINT)).toEqual([ids[3]]);
+    expect(at(w, 436, 330)).toBe(MAT.SKY);
   });
 });

@@ -17,14 +17,20 @@ import { EK, EV, despawn, pushEvent, spawn, type World } from './world';
  * it stays lying, and feeds the first hurt worker to come by. Beetles mind their own business, unless dangers are on: then
  * they bite whoever comes close. Far down lives the gnawer (gnawer.ts). A blast is the end of any of them.
  *
+ * Mushrooms grow in caves and are no animals at all, but they come back the same
+ * way: out of sight, a few at a time. They mend whoever is hurt and walks by.
+ *
  * Fields: aux is the species, aux2 what it is doing, timer how long it keeps
  * at it, breath how long a fish has been dry.
  */
-export const SPECIES = { HARE: 0, FISH: 1, BEETLE: 2, GNAWER: 3 } as const;
-const CAP = [6, 8, 5, 2];
+export const SPECIES = { HARE: 0, FISH: 1, BEETLE: 2, GNAWER: 3, SHROOM: 4 } as const;
+const KINDS = 5;
+const CAP = [6, 8, 5, 2, 7];
 /** Nothing appears closer than this to somebody who could see it happen. */
 export const UNSEEN = 150;
 export const MEAL = 30;
+/** What a mushroom out of a cave mends. */
+export const SNACK = 20;
 /** Cells looked at for one animal, and how far one keeps from the next of its kind to begin with. */
 const TRIES = 24;
 const APART = 28;
@@ -43,8 +49,8 @@ const DRY = 360;
 const LIES = 2700;
 
 /** Half sizes per species. */
-const HW = [2, 2, 2, 5];
-const HH = [2, 1, 1, 4];
+const HW = [2, 2, 2, 5, 2];
+const HH = [2, 1, 1, 4, 1];
 
 function nearest(w: World, x: number, y: number, reach: number): number {
   const e = w.ents;
@@ -109,10 +115,10 @@ function crowded(w: World, kind: number, x: number, y: number): boolean {
 /** Brings the numbers up again, one animal at a time and out of sight. */
 export function stockAnimals(w: World, tries: number, unseen: number): void {
   const e = w.ents;
-  const n = [0, 0, 0, 0];
+  const n = [0, 0, 0, 0, 0];
   for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.ANIMAL) n[e.aux[i]]++;
   for (let k = 0; k < tries; k++) {
-    const kind = (k + w.tick) % 4;
+    const kind = (k + Fx.idiv(w.tick, 50)) % KINDS;
     if (n[kind] >= CAP[kind]) continue;
     let c = -1;
     for (let t = 0; t < TRIES && c < 0; t++) c = home(w, kind, k * TRIES + t + 3);
@@ -141,6 +147,7 @@ export function stepAnimal(w: World, id: number): void {
   if (kind === SPECIES.HARE) stepHare(w, id);
   else if (kind === SPECIES.FISH) stepFish(w, id);
   else if (kind === SPECIES.GNAWER) stepGnawer(w, id);
+  else if (kind === SPECIES.SHROOM) stepShroom(w, id);
   else stepBeetle(w, id);
 }
 
@@ -213,6 +220,19 @@ function stepHare(w: World, id: number): void {
     e.timer[id] = (r & 16) === 0 ? 110 + (r >>> 8) % 150 : 8 + (r >>> 8) % 10;
   }
   if (e.vy[id] < 0) fall(w, id, 2, 2);
+}
+
+function stepShroom(w: World, id: number): void {
+  const e = w.ents;
+  if (!grounded(w, id, 2, 1)) return fall(w, id, 2, 1);
+  e.vx[id] = 0;
+  e.vy[id] = 0;
+  const x = Fx.floor(e.x[id]);
+  const y = Fx.floor(e.y[id]);
+  for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] !== EK.CLONK || e.hp[i] >= CLONK_HP) continue;
+    if (Fx.abs(Fx.floor(e.x[i]) - x) <= 5 && Fx.abs(Fx.floor(e.y[i]) - y) <= 9) return eat(w, i, id);
+  }
 }
 
 function stepFish(w: World, id: number): void {
@@ -313,7 +333,7 @@ function stepBeetle(w: World, id: number): void {
 
 function eat(w: World, id: number, animal: number): void {
   const e = w.ents;
-  e.hp[id] = Math.min(CLONK_HP, e.hp[id] + MEAL);
+  e.hp[id] = Math.min(CLONK_HP, e.hp[id] + (e.aux[animal] === SPECIES.SHROOM ? SNACK : MEAL));
   pushEvent(w, EV.MEAL, Fx.floor(e.x[animal]), Fx.floor(e.y[animal]), e.aux[animal], e.player[id]);
   despawn(w, animal);
 }

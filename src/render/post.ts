@@ -1,4 +1,6 @@
 import { program, uniforms } from './gl';
+import { LAND_LEVEL } from '../data/config';
+import { MAX_LIGHTS } from './terrain';
 
 /**
  * Post-processing: bloom, vignette and a light colour grade.
@@ -34,6 +36,36 @@ uniform vec2 uTexel;
 uniform float uBloom;
 uniform float uThreshold;
 uniform float uVignette;
+/** 0 by day to 1 at night, and what gives light then, as the ground knows it. */
+uniform float uNight;
+uniform float uGlow;
+uniform vec2 uCam;
+uniform vec2 uView;
+uniform vec4 uLights[${MAX_LIGHTS}];
+uniform vec3 uLightCol[${MAX_LIGHTS}];
+uniform int uLightCount;
+
+/**
+ * Night falls over the finished picture, so whatever is drawn goes dark
+ * together. What shines by itself says so in its alpha and stays as it is.
+ */
+vec3 dusk(vec3 c, float shine) {
+  vec2 p = uCam + vec2(vUV.x, 1.0 - vUV.y) * uView;
+  // Down in the ground it is much the same by day and by night.
+  float day = 1.0 - smoothstep(${LAND_LEVEL + 20}.0, ${LAND_LEVEL + 130}.0, p.y);
+  float night = uNight * mix(0.3, 1.0, day);
+  vec3 light = mix(vec3(1.0), vec3(1.05, 0.90, 0.80), uGlow * (1.0 - uNight) * day);
+  if (night > 0.0) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+      if (i >= uLightCount) break;
+      float f = clamp(1.0 - length(p - uLights[i].xy) / max(uLights[i].z * 1.15, 1.0), 0.0, 1.0);
+      sum += mix(vec3(1.0), uLightCol[i], 0.6) * f * f * (3.0 - 2.0 * f) * min(1.0, uLights[i].w * 1.3);
+    }
+    light = mix(light, min(vec3(1.0), vec3(0.27, 0.34, 0.58) + sum * 0.85), night);
+  }
+  return c * mix(light, vec3(1.0), shine);
+}
 
 /** Golden-angle spiral, so a small number of taps still covers the disc. */
 const vec2 TAPS[16] = vec2[16](
@@ -56,8 +88,9 @@ vec3 bloomAt(vec2 uv, float radius) {
 }
 
 void main() {
-  vec3 scene = texture(uScene, vUV).rgb;
-  vec3 glow = bloomAt(vUV, 9.0);
+  vec4 raw = texture(uScene, vUV);
+  vec3 scene = dusk(raw.rgb, 1.0 - raw.a);
+  vec3 glow = bloomAt(vUV, 9.0) * mix(1.0, 1.0 - raw.a * 0.7, uNight);
 
   vec3 col = scene + glow * uBloom;
 
@@ -77,6 +110,18 @@ void main() {
 
   oColor = vec4(col, 1.0);
 }`;
+
+export interface Night {
+  night: number;
+  glow: number;
+  camX: number;
+  camY: number;
+  viewW: number;
+  viewH: number;
+  lights: Float32Array;
+  cols: Float32Array;
+  count: number;
+}
 
 export class PostFx {
   private gl: WebGL2RenderingContext;
@@ -102,7 +147,7 @@ export class PostFx {
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.prog = program(gl, VS, FS);
-    this.u = uniforms(gl, this.prog, ['uScene', 'uTexel', 'uBloom', 'uThreshold', 'uVignette']);
+    this.u = uniforms(gl, this.prog, ['uScene', 'uTexel', 'uBloom', 'uThreshold', 'uVignette', 'uNight', 'uGlow', 'uCam', 'uView', 'uLights', 'uLightCol', 'uLightCount']);
 
     this.vao = gl.createVertexArray()!;
     gl.bindVertexArray(this.vao);
@@ -145,7 +190,7 @@ export class PostFx {
   }
 
   /** Composites the offscreen target to the screen. */
-  end(w: number, h: number): void {
+  end(w: number, h: number, night: Night): void {
     if (this.bloom <= 0 && this.vignette <= 0) return;
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -159,6 +204,13 @@ export class PostFx {
     gl.uniform1f(this.u.uBloom, this.bloom);
     gl.uniform1f(this.u.uThreshold, this.threshold);
     gl.uniform1f(this.u.uVignette, this.vignette);
+    gl.uniform1f(this.u.uNight, night.night);
+    gl.uniform1f(this.u.uGlow, night.glow);
+    gl.uniform2f(this.u.uCam, night.camX, night.camY);
+    gl.uniform2f(this.u.uView, night.viewW, night.viewH);
+    gl.uniform4fv(this.u.uLights, night.lights);
+    gl.uniform3fv(this.u.uLightCol, night.cols);
+    gl.uniform1i(this.u.uLightCount, night.count);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
   }

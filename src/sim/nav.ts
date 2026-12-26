@@ -395,7 +395,8 @@ export function navigate(w: World, id: number, tx: number, ty: number, eager: bo
   if (eager && e.stall[id] === 0 && Math.abs(dx) <= 16 && Math.abs(dy) <= 18) {
     const ax = dx > 3 ? 1 : dx < -3 ? -1 : 0;
     const ay = dy > 5 ? 1 : dy < -5 ? -1 : 0;
-    if ((ax !== 0 || ay !== 0) && swingAt(w, cx, cy, ax, ay, out)) return;
+    // Not down from a ladder's end with only air below: the shovel meets nothing there, and it would hang for ever.
+    if ((ax !== 0 || ay !== 0) && (ay < 1 || under(w, cx, cy)) && swingAt(w, cx, cy, ax, ay, out)) return;
   }
   if (here !== goal) {
     let way = (e.nav[id] & 0xffff) - 1;

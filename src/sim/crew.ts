@@ -181,7 +181,7 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     return;
   }
   if (f.cmd === CMD.SWITCH) {
-    if (CONSUMERS.includes(f.cx)) w.off[w.playerTeam[p]] ^= 1 << f.cx;
+    if (CONSUMERS.includes(f.cx) || f.cx === EK.ENGINE) w.off[w.playerTeam[p]] ^= 1 << f.cx;
     return;
   }
   if (f.cmd === CMD.FLAG) {

@@ -260,6 +260,104 @@ function lab(g: CanvasRenderingContext2D): void {
   g.fillRect(20.6, 15, 3.2, 4.4);
 }
 
+/** The steam engine: a boiler house of brick with a tall chimney, and a bay for the flywheel. */
+function engine(g: CanvasRenderingContext2D): void {
+  // Chimney, banded with iron.
+  g.fillStyle = lin(g, 3, 0, 8, 0, [[0, '#c77a56'], [0.45, '#a4573a'], [1, '#6d3526']]);
+  g.fillRect(3.2, 1.6, 4.6, 14);
+  g.fillStyle = '#4a4e57';
+  g.fillRect(2.6, 0.6, 5.8, 1.6);
+  g.fillRect(2.9, 6.4, 5.2, 0.8);
+  // Walls, course on course.
+  g.fillStyle = lin(g, 0, 11, 0, 29, [[0, '#b96b4a'], [1, '#7c4030']]);
+  g.fillRect(1, 12.6, 28, 16.2);
+  g.fillStyle = 'rgba(40,16,10,0.28)';
+  for (let r = 0; r < 8; r++) {
+    g.fillRect(1, 14.4 + r * 1.9, 28, 0.25);
+    for (let k = 0; k < 9; k++) g.fillRect(1.6 + k * 3.3 + (r % 2) * 1.6, 12.6 + r * 1.9, 0.25, 1.9);
+  }
+  // Roof of sheet iron.
+  g.fillStyle = lin(g, 0, 9, 0, 13.4, [[0, '#8b98a6'], [1, '#525d6a']]);
+  g.beginPath();
+  g.moveTo(9.4, 9.2);
+  g.lineTo(27.4, 9.2);
+  g.lineTo(30, 13.4);
+  g.lineTo(0, 13.4);
+  g.lineTo(3, 11);
+  g.lineTo(9, 11);
+  g.closePath();
+  g.fill();
+  // The fire door.
+  g.fillStyle = '#2b2527';
+  rrect(g, 3.4, 20.8, 8.2, 6.2, 1.6);
+  g.fill();
+  g.fillStyle = '#5a2a18';
+  rrect(g, 4.4, 21.8, 6.2, 4.4, 1);
+  g.fill();
+  // Boiler and its gauge behind an arch, dark enough for the wheel to stand out.
+  g.fillStyle = '#33272a';
+  rrect(g, 15.8, 15.4, 12, 13.4, 3);
+  g.fill();
+  g.fillStyle = lin(g, 0, 15, 0, 20, [[0, '#e4b456'], [1, '#8f6424']]);
+  rrect(g, 12.2, 16.2, 6.4, 3, 1.4);
+  g.fill();
+  g.fillStyle = '#f6efdc';
+  g.beginPath();
+  g.arc(13.6, 22.8, 1.5, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#a02c22';
+  g.lineWidth = 0.4;
+  g.beginPath();
+  g.moveTo(13.6, 22.8);
+  g.lineTo(14.5, 22);
+  g.stroke();
+}
+
+function flywheel(g: CanvasRenderingContext2D): void {
+  g.translate(5, 5);
+  g.strokeStyle = '#c3cad2';
+  g.lineWidth = 0.8;
+  for (let k = 0; k < 6; k++) {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.lineTo(Math.cos((k * Math.PI) / 3) * 3.8, Math.sin((k * Math.PI) / 3) * 3.8);
+    g.stroke();
+  }
+  g.strokeStyle = '#8f99a5';
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.arc(0, 0, 3.9, 0, Math.PI * 2);
+  g.stroke();
+  g.fillStyle = '#d9a43c';
+  g.beginPath();
+  g.arc(0, 0, 1.2, 0, Math.PI * 2);
+  g.fill();
+}
+
+/** Cave mushrooms, one big and one small, blue as nothing above ground is. */
+function shroom(g: CanvasRenderingContext2D): void {
+  const cap = (x: number, y: number, r: number): void => {
+    g.fillStyle = lin(g, x - r * 0.3, 0, x + r * 0.4, 0, [[0, '#f3ead2'], [1, '#b7a58a']]);
+    rrect(g, x - r * 0.26, y, r * 0.52, 7.4 - y, 0.3);
+    g.fill();
+    g.fillStyle = lin(g, 0, y - r, 0, y + 0.6, [[0, '#a9f3ff'], [0.5, '#46b4e0'], [1, '#2a62a8']]);
+    g.beginPath();
+    g.moveTo(x - r, y + 0.5);
+    g.quadraticCurveTo(x - r * 0.9, y - r, x, y - r);
+    g.quadraticCurveTo(x + r * 0.9, y - r, x + r, y + 0.5);
+    g.closePath();
+    g.fill();
+    g.fillStyle = 'rgba(240,255,255,0.9)';
+    for (const [dx, dy, s] of [[-0.35, -0.4, 0.17], [0.25, -0.55, 0.13], [0.5, -0.12, 0.12]]) {
+      g.beginPath();
+      g.arc(x + dx * r, y + dy * r, s * r, 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  cap(6.2, 5.2, 1.6);
+  cap(3.2, 3.6, 2.7);
+}
+
 /** The sawmill: an open shed on posts, a bench with a slot for the blade, planks at the back. */
 function sawmill(g: CanvasRenderingContext2D): void {
   // Back wall, in the shade.
@@ -1257,6 +1355,9 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'lab', w: 26, h: 20, draw: lab });
   specs.push({ name: 'sawmill', w: 30, h: 20, draw: sawmill });
   specs.push({ name: 'saw', w: 8, h: 8, draw: saw });
+  specs.push({ name: 'engine', w: 30, h: 30, draw: engine });
+  specs.push({ name: 'flywheel', w: 10, h: 10, draw: flywheel });
+  specs.push({ name: 'shroom', w: 9, h: 8, draw: shroom });
   for (const len of [16, 23, 30]) specs.push({ name: `trunk${len}`, w: len, h: 7.2, draw: (g) => trunk(g, len) });
   // In the hands, for the slot that shows what is carried.
   specs.push({ name: 'item8', w: 11, h: 5, draw: (g) => { g.scale(0.69, 0.69); trunk(g, 16); } });
