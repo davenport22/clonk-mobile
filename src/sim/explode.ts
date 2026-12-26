@@ -128,6 +128,8 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
       continue;
     }
 
+    if (kind === EK.TRUNK && dist <= r + 10 && e.breath[i] === 0 && roll(w, ex, ey, 47) < 170) e.breath[i] = 1;
+
     // Push away from the blast, hardest at the centre.
     const power = reach - dist;
     const dx = ex - cx;
@@ -214,7 +216,8 @@ export function wreck(w: World, id: number): void {
 /** Applies damage to a clonk, killing it if the health runs out. */
 export function hurt(w: World, id: number, amount: number, byTeam: number): void {
   const e = w.ents;
-  if (e.kind[id] !== EK.CLONK || amount <= 0 || (e.flags[id] & EF.INSIDE) !== 0) return;
+  // Movement prediction looks ahead, and must not hurt anybody by that.
+  if (w.silent || e.kind[id] !== EK.CLONK || amount <= 0 || (e.flags[id] & EF.INSIDE) !== 0) return;
   if (knows(w, id, SKILL.TOUGH)) amount = (amount + 1) >> 1;
   e.hp[id] -= amount;
   pushEvent(w, EV.HURT, Fx.floor(e.x[id]), Fx.floor(e.y[id]), amount, e.team[id]);

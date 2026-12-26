@@ -134,6 +134,10 @@ export const EV = {
   HEAL: 42,
   /** A team learns to build something (plans.ts). */
   PLAN: 43,
+  /** A worker catches fire: team, player. */
+  ALIGHT: 44,
+  /** Practice pays: what (skill.ts), player. */
+  TRAIN: 45,
 };
 
 export interface Entities {

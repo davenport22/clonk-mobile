@@ -34,6 +34,7 @@ import {
   placeLorry,
 } from './build';
 import { pelt, strike } from './animal';
+import { stepAlight } from './alight';
 import { balloonUnder, fly } from './balloon';
 import { noteGoods } from './plans';
 import { beatFire } from './burn';
@@ -46,7 +47,7 @@ import { aimsLoam, standing, stepLoam } from './loam';
 import { homeward, lorryAt, push } from './lorry';
 import { GEAR, PACK, equip, giveGear, hasGear, layRails, setCharge, setProp } from './gear';
 import { loadOf, roomFor, shoulder, unload } from './load';
-import { SKILL, XP, dug, gain, knows, newcomer } from './skill';
+import { PRACTICE, SKILL, XP, dug, gain, eased, knows, newcomer, practise } from './skill';
 import { powered, placeSite, supply, takeSupply } from './settle';
 import { chopTree, treeInFront } from './tree';
 import { EF, EK, EV, addStock, atHome, bankGold, byHand, despawn, pushEvent, spawn, teamStock, type World } from './world';
@@ -396,7 +397,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (py >= top + ELEVATOR_LEN && e.vy[id] > 0) e.vy[id] = 0;
   } else if (wet) {
     setFlag(w, id, EF.IN_LIFT, false);
-    e.vx[id] = sx * SWIM_X;
+    e.vx[id] = sx * (human ? eased(w, id, PRACTICE.SWIM, SWIM_X) : SWIM_X);
     e.vy[id] += WATER_GRAV;
     if (sy < 0) e.vy[id] = SWIM_UP;
     else if (sy > 0) e.vy[id] += WATER_GRAV * 2;
@@ -407,7 +408,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     climbing = true;
     onGround = false;
     e.vx[id] = sx * LADDER_SPEED;
-    e.vy[id] = sy * (human ? RUNG_SPEED : LADDER_SPEED);
+    e.vy[id] = sy * (human ? eased(w, id, PRACTICE.CLIMB, RUNG_SPEED) : LADDER_SPEED);
   } else if (human && knows(w, id, SKILL.HANG) && !onGround && !follows && hangs(w, id, px, py, sy, (inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0)) {
     setFlag(w, id, EF.IN_LIFT, false);
     hanging = true;
@@ -444,7 +445,7 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     if (grip >= 0) {
       climbing = true;
       onGround = false;
-      e.vy[id] = grip * CLIMB;
+      e.vy[id] = grip * (human ? eased(w, id, PRACTICE.CLIMB, CLIMB) : CLIMB);
       if (grip === 0 && (w.tick & 63) === 0) pushEvent(w, EV.DENY, px, py, 9, p);
     } else if (onGround && e.vy[id] >= 0) {
       // Standing is standing: pulling a body into the floor every tick only
@@ -502,6 +503,12 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const bore = boring(w, id, inp);
   if (bore !== null) digBore(w, id, bore);
   moveClonk(w, id, inp);
+  if (e.kind[id] === EK.CLONK) stepAlight(w, id);
+  if (e.kind[id] !== EK.CLONK) return;
+  if (e.vx[id] !== 0 || e.vy[id] !== 0) {
+    if ((e.flags[id] & EF.CLIMBING) !== 0) practise(w, id, PRACTICE.CLIMB, 1);
+    else if ((e.flags[id] & EF.IN_WATER) !== 0) practise(w, id, PRACTICE.SWIM, 1);
+  }
   if ((e.flags[id] & EF.INSIDE) !== 0) {
     // Whatever is brought along is put down, and a coin buys a good rest.
     if (e.carry[id] >= 0) deposit(w, id);

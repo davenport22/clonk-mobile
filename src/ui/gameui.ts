@@ -1,3 +1,4 @@
+import { RANK_NAMES, SKILL_RANK } from '../sim/skill';
 import { CHUNK_KIND, CHUNK_NAMES } from '../data/materials';
 
 import { EK } from '../sim/world';
@@ -141,6 +142,9 @@ export interface WorkerState {
   next: number;
   points: number;
   known: boolean[];
+  level: number;
+  /** Climbing, swimming, digging, 0 to 3. */
+  practice: number[];
 }
 
 /** By number, as skill.ts has them. */
@@ -652,13 +656,17 @@ export class GameOverlay {
         who +
         (m
           ? `<div class="xp" role="img" aria-label="${top ? 'Highest rank' : `${m.xp} of ${m.next} experience`}"><i style="width:${part}%"></i></div>` +
-            `<div class="note">${m.points > 0 ? `<b>Pick ${m.points === 1 ? 'a skill' : `${m.points} skills`}.</b> ` : ''}${top ? 'There is no higher rank.' : `${m.next - m.xp} more experience to the next rank and skill. Dig, fell, build and bring goods home.`}</div>` +
+            `<div class="note">${m.points > 0 ? `<b>Pick ${m.points === 1 ? 'a skill' : `${m.points} skills`}.</b> ` : ''}${top ? 'There is no higher rank.' : `${m.next - m.xp} more experience to the next rank. Every other rank brings a skill, four in all, so choose well. Dig, fell, build and bring goods home.`}</div>` +
             SKILLS.map(
               (s, k) =>
                 `<div class="mr b">${s.icon}<span>${s.name}<small>${s.what}</small></span>` +
-                (m.known[k] ? '<b class="known">Learned</b>' : `<div class="mb${m.points > 0 ? '' : ' no'}" data-act="learn" data-k="${k}" data-n="${m.id + 1}" role="button">Learn${m.points > 0 ? `<kbd>${k + 1}</kbd>` : ''}</div>`) +
+                (m.known[k] ? '<b class="known">Learned</b>' : m.level < SKILL_RANK[k] ? `<b class="known later">From ${RANK_NAMES[SKILL_RANK[k]]}</b>` : `<div class="mb${m.points > 0 ? '' : ' no'}" data-act="learn" data-k="${k}" data-n="${m.id + 1}" role="button">Learn${m.points > 0 ? `<kbd>${k + 1}</kbd>` : ''}</div>`) +
                 '</div>',
-            ).join('')
+            ).join('') +
+            `<div class="note"><b>By doing.</b> These come with practice, up to three steps.</div>` +
+            [[ICONS.climb, 'Climbing speed'], [ICONS.lungs, 'Swimming speed'], [ICONS.shovel, 'Digging speed']]
+              .map(([icon, name], k) => `<div class="mr b">${icon}<span>${name}</span><b class="pips" role="img" aria-label="step ${m.practice[k]} of 3">${[0, 1, 2].map((n) => `<i class="${n < m.practice[k] ? 'on' : ''}"></i>`).join('')}</b></div>`)
+              .join('')
           : '');
       this.paintCur();
       return;

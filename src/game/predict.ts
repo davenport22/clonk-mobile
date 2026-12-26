@@ -31,6 +31,7 @@ const saved = {
   x: 0,
   y: 0,
   vy: 0,
+  breath: 0,
   flags: 0,
   facing: 0,
   prevBtn: 0,
@@ -52,6 +53,7 @@ export function predictLocal(
   saved.x = e.x[id];
   saved.y = e.y[id];
   saved.vy = e.vy[id];
+  saved.breath = e.breath[id];
   saved.flags = e.flags[id];
   saved.facing = e.facing[id];
   saved.prevBtn = p >= 0 ? w.prevBtn[p] : 0;
@@ -77,6 +79,7 @@ export function predictLocal(
   e.y[id] = saved.y;
   e.vx.set(speeds);
   e.vy[id] = saved.vy;
+  e.breath[id] = saved.breath;
   e.flags[id] = saved.flags;
   e.facing[id] = saved.facing;
   if (p >= 0) {
