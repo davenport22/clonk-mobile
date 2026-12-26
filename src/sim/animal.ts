@@ -2,7 +2,8 @@ import { CLONK_HP, GRID_H, GRID_W, SEA_LEVEL } from '../data/config';
 import { CHUNK_KIND, LIQUID, MAT, SOLID } from '../data/materials';
 import * as Fx from '../fx/fx';
 import { hurt } from './explode';
-import { at } from './grid';
+import { BLOW, GNAWER_HP, den, stepGnawer, wound } from './gnawer';
+import { at, setCell } from './grid';
 import { grounded, moveX, moveY } from './physics';
 import { hash2 } from './rng';
 import { EK, EV, despawn, pushEvent, spawn, type World } from './world';
@@ -14,13 +15,13 @@ import { EK, EV, despawn, pushEvent, spawn, type World } from './world';
  * down in the caves. A fish caught with the shovel is a meal and mends the one
  * who caught it. A hare is too quick for the shovel, but not for a thrown stone:
  * it stays lying, and feeds the first hurt worker to come by. Beetles mind their own business, unless dangers are on: then
- * they bite whoever comes close. A blast is the end of any of them.
+ * they bite whoever comes close. Far down lives the gnawer (gnawer.ts). A blast is the end of any of them.
  *
  * Fields: aux is the species, aux2 what it is doing, timer how long it keeps
  * at it, breath how long a fish has been dry.
  */
-export const SPECIES = { HARE: 0, FISH: 1, BEETLE: 2 } as const;
-const CAP = [6, 8, 5];
+export const SPECIES = { HARE: 0, FISH: 1, BEETLE: 2, GNAWER: 3 } as const;
+const CAP = [6, 8, 5, 2];
 /** Nothing appears closer than this to somebody who could see it happen. */
 export const UNSEEN = 150;
 export const MEAL = 30;
@@ -42,8 +43,8 @@ const DRY = 360;
 const LIES = 2700;
 
 /** Half sizes per species. */
-const HW = [2, 2, 2];
-const HH = [2, 1, 1];
+const HW = [2, 2, 2, 5];
+const HH = [2, 1, 1, 4];
 
 function nearest(w: World, x: number, y: number, reach: number): number {
   const e = w.ents;
@@ -81,6 +82,7 @@ function home(w: World, kind: number, salt: number): number {
     return y < SEA_LEVEL && (m === MAT.EARTH || m === MAT.SNOW || m === MAT.SAND) ? (y - 3) * GRID_W + x : -1;
   }
   let y = 100 + (hash2(salt, w.tick, w.seed ^ 0x77a3) % (GRID_H - 140));
+  if (kind === SPECIES.GNAWER) return den(w, x, y) ? y * GRID_W + x : -1;
   if (kind === SPECIES.FISH) {
     // Room to swim, not a puddle.
     for (const [dx, dy] of [[0, 0], [-9, 0], [9, 0], [0, -4], [0, 4]]) if (at(w, x + dx, y + dy) !== MAT.WATER) return -1;
@@ -107,17 +109,17 @@ function crowded(w: World, kind: number, x: number, y: number): boolean {
 /** Brings the numbers up again, one animal at a time and out of sight. */
 export function stockAnimals(w: World, tries: number, unseen: number): void {
   const e = w.ents;
-  const n = [0, 0, 0];
+  const n = [0, 0, 0, 0];
   for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.ANIMAL) n[e.aux[i]]++;
   for (let k = 0; k < tries; k++) {
-    const kind = (k + w.tick) % 3;
+    const kind = (k + w.tick) % 4;
     if (n[kind] >= CAP[kind]) continue;
     let c = -1;
     for (let t = 0; t < TRIES && c < 0; t++) c = home(w, kind, k * TRIES + t + 3);
     if (c < 0) continue;
     const x = c % GRID_W;
     const y = c >> 10;
-    if (!fits(w, kind, x, y) || nearest(w, x, y, unseen) >= 0 || crowded(w, kind, x, y)) continue;
+    if ((kind !== SPECIES.GNAWER && !fits(w, kind, x, y)) || nearest(w, x, y, unseen) >= 0 || crowded(w, kind, x, y)) continue;
     const id = spawn(w, EK.ANIMAL);
     if (id < 0) return;
     e.team[id] = 255;
@@ -125,6 +127,10 @@ export function stockAnimals(w: World, tries: number, unseen: number): void {
     e.x[id] = Fx.of(x);
     e.y[id] = Fx.of(y);
     e.facing[id] = (hash2(k, w.tick, 5) & 1) === 0 ? 1 : -1;
+    if (kind === SPECIES.GNAWER) {
+      e.hp[id] = GNAWER_HP;
+      for (let dy = -HH[kind]; dy <= HH[kind]; dy++) for (let dx = -HW[kind]; dx <= HW[kind]; dx++) setCell(w, x + dx, y + dy, MAT.SKY);
+    }
     n[kind]++;
   }
 }
@@ -134,6 +140,7 @@ export function stepAnimal(w: World, id: number): void {
   if (w.ents.timer[id] > 0) w.ents.timer[id]--;
   if (kind === SPECIES.HARE) stepHare(w, id);
   else if (kind === SPECIES.FISH) stepFish(w, id);
+  else if (kind === SPECIES.GNAWER) stepGnawer(w, id);
   else stepBeetle(w, id);
 }
 
@@ -316,6 +323,7 @@ export function pelt(w: World, item: number, thrower: number, animal: number): b
   const e = w.ents;
   const x = Fx.floor(e.x[animal]);
   const y = Fx.floor(e.y[animal]);
+  if (e.aux[animal] === SPECIES.GNAWER) return wound(w, animal, BLOW + 4);
   if (e.aux[animal] === SPECIES.BEETLE) return thrower >= 0 && strike(w, thrower, animal);
   if (e.aux[animal] !== SPECIES.HARE || e.aux2[animal] === 1) return false;
   e.aux2[animal] = 1;
@@ -334,6 +342,10 @@ export function strike(w: World, id: number, animal: number): boolean {
   if (e.aux[animal] === SPECIES.FISH) {
     eat(w, id, animal);
     return true;
+  }
+  if (e.aux[animal] === SPECIES.GNAWER) {
+    pushEvent(w, EV.HIT, x, y, BLOW, e.team[id]);
+    return wound(w, animal, BLOW);
   }
   if (e.aux[animal] !== SPECIES.BEETLE || w.meta[0] === 0) return false;
   pushEvent(w, EV.HIT, x, y, 0, e.team[id]);

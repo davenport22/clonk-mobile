@@ -138,6 +138,10 @@ export const EV = {
   ALIGHT: 44,
   /** Practice pays: what (skill.ts), player. */
   TRAIN: 45,
+  /** Winter draws near (1) or is over (0). */
+  SEASON: 46,
+  /** The gnawer: eats (0), hears somebody (1, player), is hit (2), dies (3). */
+  GNAW: 47,
 };
 
 export interface Entities {

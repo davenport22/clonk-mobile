@@ -58,6 +58,8 @@ uniform float uTime;
 uniform float uRain;
 /** Kind of country (sim/climate.ts): 0 valley, 1 desert, 2 frost, 3 fire. */
 uniform int uClimate;
+/** Winter in the valley, 0 to 1. */
+uniform float uCold;
 uniform vec2 uGrid;
 uniform vec2 uCam;
 uniform vec2 uView;
@@ -378,6 +380,8 @@ vec3 sky(vec2 world, vec2 screen) {
     zenith = vec3(0.36, 0.27, 0.38); horizon = vec3(0.97, 0.62, 0.38);
     cloudTint = vec3(0.72, 0.52, 0.50);
   }
+  zenith = mix(zenith, vec3(0.44, 0.62, 0.84), uCold);
+  horizon = mix(horizon, vec3(0.90, 0.94, 0.98), uCold);
   vec3 col = mix(zenith, horizon, pow(h, 1.6));
 
   vec2 sunScreen = vec2(0.78, 0.12);
@@ -440,8 +444,10 @@ vec3 sky(vec2 world, vec2 screen) {
       if (uClimate == 1) { lea = mix(vec3(0.62, 0.40, 0.22), vec3(0.98, 0.78, 0.48), b.r); wood = mix(lea * 0.62, vec3(0.42, 0.44, 0.20), 0.45); }
       else if (uClimate == 2) { lea = mix(vec3(0.62, 0.72, 0.86), vec3(0.98, 0.98, 0.98), b.r); wood = mix(wood, vec3(0.86, 0.91, 0.97), smoothstep(0.30, 0.6, b.r) * 0.75); }
       else if (uClimate == 3) { lea = mix(vec3(0.16, 0.10, 0.10), vec3(0.42, 0.28, 0.24), b.r); wood = lea * 0.45; }
+      lea = mix(lea, mix(vec3(0.62, 0.72, 0.86), vec3(0.98), b.r), uCold * 0.92);
+      wood = mix(wood, vec3(0.86, 0.91, 0.97), smoothstep(0.30, 0.6, b.r) * 0.75 * uCold);
       c = mix(wood, lea, b.g);
-      if (foot > 0.0) c = mix(c, mix(vec3(0.20, 0.34, 0.18), vec3(0.45, 0.55, 0.28), 0.35 + 0.4 * fbm(lp * vec2(0.022, 0.06) + float(L) * 9.0)) * (uClimate == 0 ? 1.0 : 0.0) + (uClimate == 0 ? vec3(0.0) : mix(wood, lea, 0.7)), foot);
+      if (foot > 0.0) c = mix(c, (mix(vec3(0.20, 0.34, 0.18), vec3(0.45, 0.55, 0.28), 0.35 + 0.4 * fbm(lp * vec2(0.022, 0.06) + float(L) * 9.0)) * (1.0 - uCold) + uCold * mix(wood, lea, 0.7)) * (uClimate == 0 ? 1.0 : 0.0) + (uClimate == 0 ? vec3(0.0) : mix(wood, lea, 0.7)), foot);
       haze = (L == 1 ? 0.46 : 0.24) + 0.26 * down + 0.16 * foot;
     }
     col = mix(col, mix(c, horizon, haze), b.a);
@@ -517,7 +523,7 @@ bool grassy(uint m) { return m == 1u || m == 9u || m == 13u; }
  * Returns alpha in w.
  */
 vec4 grassBlade(ivec2 c, float surf) {
-  if (uClimate == 1 || uClimate == 2 || float(c.y) > surf + 3.0) return vec4(0.0);
+  if (uClimate == 1 || uClimate == 2 || uCold > 0.62 || float(c.y) > surf + 3.0) return vec4(0.0);
   int g = -1;
   for (int k = 1; k <= 3; k++) {
     uint m = matAt(c + ivec2(0, k));
@@ -772,6 +778,7 @@ vec3 solidColour(uint m, ivec2 c, float surf, float open_, float cov, vec2 grad)
     col = mix(col, col * vec3(0.62, 0.55, 0.48), humus * 0.8);
     // A green cap where the soil meets daylight, or what grows there instead.
     vec3 cap = uClimate == 1 ? vec3(0.80, 0.66, 0.40) : uClimate == 3 ? vec3(0.42, 0.33, 0.24) : mix(vec3(0.17, 0.31, 0.10), vec3(0.31, 0.42, 0.15), vnoise(vec2(vWorld.x * 0.07, 1.0)));
+    cap = mix(cap, vec3(0.86, 0.90, 0.97), uCold);
     if (open_ > 0.6 && (isVoid(matAt(c + ivec2(0, -1))) || isVoid(matAt(c + ivec2(0, -2))) || isVoid(matAt(c + ivec2(0, -3))))) {
       // Turf hangs over the edge in tufts of uneven length, following the
       // rounded outline and not the cells.
@@ -919,7 +926,7 @@ void main() {
   }
 
   // Rain: the light goes grey, and streaks fall wherever there is open sky.
-  if (uRain > 0.01 && uClimate == 2) {
+  if (uRain > 0.01 && (uClimate == 2 || uCold > 0.5)) {
     // Snow: flakes of two sizes drifting down, and a softer light.
     float open = 1.0 - smoothstep(0.0, 30.0, float(c.y) - surf);
     col = mix(col, vec3(0.84, 0.88, 0.94), 0.16 * uRain * open);
@@ -1043,6 +1050,7 @@ export class TerrainRenderer {
       'uTime',
       'uRain',
       'uClimate',
+      'uCold',
       'uGrid',
       'uSea',
       'uLights',
@@ -1270,6 +1278,8 @@ export class TerrainRenderer {
    * every client generated it from the same seed.
    */
   private climate = 0;
+  /** Winter, 0 to 1. The renderer sets it every frame. */
+  cold = 0;
 
   reset(w: World, surface: Int32Array): void {
     this.climate = climateOf(w);
@@ -1379,6 +1389,7 @@ export class TerrainRenderer {
     gl.uniform1f(this.u.uTime, time);
     gl.uniform1f(this.u.uRain, rain);
     gl.uniform1i(this.u.uClimate, this.climate);
+    gl.uniform1f(this.u.uCold, this.cold);
 
     const n = Math.min(lights.length, MAX_LIGHTS);
     for (let i = 0; i < n; i++) {

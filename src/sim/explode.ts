@@ -11,6 +11,8 @@ import {
 } from '../data/config';
 import { BLAST_PROOF, CELLS_PER_ITEM, CHUNK_KIND, CHUNK_KIND_COUNT, FLAMMABLE, LIQUID, MAT, YIELD } from '../data/materials';
 import { at, ignite, markCell, roll, setCell } from './grid';
+import { SPECIES } from './animal';
+import { wound } from './gnawer';
 import { SIZE, costOf } from './settle';
 import { EF, EK, EV, despawn, pushEvent, type World } from './world';
 
@@ -112,7 +114,10 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
     if (dist > reach || kind === EK.HAZARD || kind === EK.SAPLING) continue;
 
     if (kind === EK.ANIMAL) {
-      if (dist <= r + 6) despawn(w, i);
+      if (dist <= r + 6) {
+        if (e.aux[i] === SPECIES.GNAWER) wound(w, i, 100);
+        else despawn(w, i);
+      }
       continue;
     }
 

@@ -171,6 +171,8 @@ export function swims(w: World, id: number): boolean {
   const x = Fx.floor(w.ents.x[id]);
   const y = Fx.floor(w.ents.y[id]);
   if (onLadder(w, x, y)) return false;
+  // Under the ice one may break it, or a frozen lake would be a trap.
+  for (let k = 0; k < 8; k++) if (at(w, x, y - HH - k) === MAT.ICE) return false;
   return !grounded(w, id, HW, HH) || LIQUID[at(w, x, y - HH + 1)] === 1;
 }
 

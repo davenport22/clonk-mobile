@@ -1,3 +1,4 @@
+import { coldness, stepSeason } from './season';
 import { noteBuilt } from './plans';
 import { loadOf, roomFor, shoulder, unload } from './load';
 import { XP, gain } from './skill';
@@ -416,24 +417,27 @@ export function raining(w: World): boolean {
 }
 
 /** First cell from the sky down that rain would hit. */
-function skyfall(w: World, x: number): number {
+export function skyfall(w: World, x: number): number {
   let y = 0;
   while (y < GRID_H - 1 && (at(w, x, y) === MAT.SKY || at(w, x, y) === MAT.LADDER)) y++;
   return y;
 }
 
 /** Snow settles where it falls, up to a depth, and leaves a base its doorstep. */
-function snowOn(w: World, x: number, y: number): void {
+export function snowOn(w: World, x: number, y: number, most = 9): void {
   if (y < 2 || SOLID[at(w, x, y)] === 0) return;
   let deep = 0;
   while (at(w, x, y + deep) === MAT.SNOW) deep++;
-  if (deep >= 9) return;
+  if (deep >= most) return;
   for (let t = 0; t < w.teamCount; t++) if (Math.abs(Fx.floor(w.ents.x[w.teamFlag[t]]) - x) < 40) return;
+  // Nobody is snowed in for standing still.
+  const e = w.ents;
+  for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.CLONK && Math.abs(Fx.floor(e.x[i]) - x) < 6 && Math.abs(Fx.floor(e.y[i]) - y) < 12) return;
   setCell(w, x, y - 1, MAT.SNOW);
 }
 
 function stepRain(w: World): void {
-  const snow = climateOf(w) === CLIMATE.FROST;
+  const snow = climateOf(w) === CLIMATE.FROST || coldness(w) >= 50;
   for (let k = 0; k < 6; k++) {
     const x = hash2(w.tick, k + 21, w.seed) % GRID_W;
     const y = skyfall(w, x);
@@ -442,7 +446,7 @@ function stepRain(w: World): void {
     else if (m === MAT.LAVA) setCell(w, x, y, MAT.ROCK);
     // A drop in six stays: enough to fill a shaft left open for an hour's
     // rain, not enough to drown a base in one shower.
-    else if (snow) snowOn(w, x, y);
+    else if (snow) snowOn(w, x, y, coldness(w) > 0 ? 2 : 9);
     else if (k === 0 && y > 1 && y > LAND_LEVEL - 34 && SOLID[m] === 1) setCell(w, x, y - 1, MAT.WATER);
   }
 }
@@ -506,6 +510,7 @@ export function stepSapling(w: World, id: number): void {
 
 export function stepWorld(w: World): void {
   if (raining(w)) stepRain(w);
+  stepSeason(w);
   if (w.tick % 240 === 0) seedForest(w);
   for (let t = 0; t < w.teamCount; t++) {
     if (w.tick % 30 === 0) stepPower(w, t);

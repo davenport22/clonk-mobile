@@ -400,6 +400,10 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   or the base's door put a worker out. A trunk burns down log by log to a lump of coal.
 - **Skills** (`src/sim/skill.ts`): every other rank gives one, four of seven in all, and the
   strong ones need a higher rank. Climbing, swimming and digging also get faster by doing.
+- **Winter** (`src/sim/season.ts`) comes to the valley every eight minutes in a settlement:
+  open water freezes and carries, showers fall as snow, and then it thaws.
+- **The gnawer** (`src/sim/gnawer.ts`) lives in the deep, hears digging, comes through earth
+  and bites. Rock and props stop it, blows and throws drive it off, and it drops gold.
 - **Buildings burn.** Blasts and flames set wooden buildings alight (`src/sim/burn.ts`). Beat
   the fire out with the dig key beside them, or in half a minute they come down and half
   the material lies about. A powder house explodes.
