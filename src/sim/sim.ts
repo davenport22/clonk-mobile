@@ -1,3 +1,4 @@
+import { stepBalloon } from './balloon';
 import { stepFires } from './burn';
 import { buryFinds, stepFind } from './finds';
 import { stepSawmill, stepTrunk } from './trunk';
@@ -148,6 +149,7 @@ export function tickWorld(w: World, inputs: InputFrame[]): void {
       else if (e.kind[i] === EK.LORRY) stepLorry(w, i);
       else if (e.kind[i] === EK.CATAPULT) stepCatapult(w, i);
       else if (e.kind[i] === EK.BOAT) stepBoat(w, i);
+      else if (e.kind[i] === EK.BALLOON) stepBalloon(w, i);
       else if (e.kind[i] === EK.TREE) stepTree(w, i);
       else if (e.kind[i] === EK.SAPLING) stepSapling(w, i);
       else if (e.kind[i] === EK.PUMP) stepPump(w, i);

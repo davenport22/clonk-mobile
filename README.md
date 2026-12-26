@@ -392,6 +392,10 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   where they can be seen (`src/sim/finds.ts`). Dig one free and it is yours.
 - **The base is a house.** Up at its door goes in: goods are put away, nothing can hit you,
   and a coin heals 20. Stepping aside or down goes out again.
+- **Plans.** A settlement starts with the simple buildings. Every other one opens through a
+  small deed (`src/sim/plans.ts`) or for 25 coins. Rounds for gold have everything open.
+- **The balloon** (`src/sim/balloon.ts`): up beside it climbs in and rises, down sinks, the
+  wind carries it. Land and walk off, or jump out.
 - **Buildings burn.** Blasts and flames set wooden buildings alight (`src/sim/burn.ts`). Beat
   the fire out with the dig key beside them, or in half a minute they come down and half
   the material lies about. A powder house explodes.

@@ -1,3 +1,4 @@
+import { buyPlan, knowsPlan } from './plans';
 import { CHUNK_KIND } from '../data/materials';
 import { dragged, handles, idle, lies, millOf, sawsHere } from './trunk';
 import * as Fx from '../fx/fx';
@@ -76,6 +77,8 @@ export const CMD = {
   HOSE: 16,
   /** The steered worker learns skill cx, if it has earned one (skill.ts). */
   LEARN: 17,
+  /** Buy the plan for building kind cx (plans.ts). */
+  PLAN: 18,
 };
 
 /** Fills out with the player's workers, lowest entity id first, and returns how many. */
@@ -132,8 +135,16 @@ export function applyCommand(w: World, p: number, f: InputFrame): void {
     if (!ok && lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), 0, 0);
     return;
   }
+  if (f.cmd === CMD.PLAN) {
+    if (!buyPlan(w, w.playerTeam[p], f.cx) && lead >= 0) pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), 12, 0);
+    return;
+  }
   if (f.cmd === CMD.MARK) {
     if (lead < 0) return;
+    if (!knowsPlan(w, w.playerTeam[p], f.cx)) {
+      pushEvent(w, EV.DENY, Fx.floor(e.x[lead]), Fx.floor(e.y[lead]), 15, 0);
+      return;
+    }
     if (WHEELED[f.cx] !== undefined) {
       placeLorry(w, lead, f.cx, WHEELED[f.cx]);
       return;

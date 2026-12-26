@@ -1,3 +1,4 @@
+import { PLANS, PLAN_COINS, knowsPlan, planDone, planOf } from '../sim/plans';
 import { SPECIES } from '../sim/animal';
 import { CHEST_COINS, GOLD_COINS } from '../data/config';
 import { FIND } from '../sim/finds';
@@ -105,7 +106,15 @@ function surfaceFrom(w: World): Int32Array {
 /** What comes finished rather than as a site to supply. */
 const ready = (k: number) => (k === EK.BOAT ? BOAT_COST : WHEELED[k]);
 
+/** What still opens a building, or null when it is open. */
+function planState(w: World, team: number, kind: number): { say: string; done: number; need: number; coins: number; ok: boolean } | null {
+  if (knowsPlan(w, team, kind)) return null;
+  const k = planOf(kind);
+  return { say: PLANS[k].say, done: planDone(w, team, k), need: PLANS[k].need, coins: PLAN_COINS, ok: w.coins[team] >= PLAN_COINS };
+}
+
 function denyReason(code: number): string {
+  if (code === 15) return 'You have no plan for that yet. The Build window says how to get it';
   if (code === 14) return 'You need your arms to swim. Get your feet on the ground to dig';
   if (code === 0) return 'Not enough material. Chop wood, mine coal';
   if (code === 1) return 'No room here';
@@ -229,7 +238,7 @@ export class Game {
     this.overlay.onTake = (k) => this.controls.issue(CMD.TAKE, k);
     this.overlay.onCall = () => this.controls.issue(CMD.FOLLOW);
     const panelCmd: Record<string, number> = {
-      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK, learn: CMD.LEARN,
+      sell: CMD.SELL, buy: CMD.BUY, make: CMD.MAKE, equip: CMD.EQUIP, stow: CMD.STOW, switch: CMD.SWITCH, mark: CMD.MARK, learn: CMD.LEARN, plan: CMD.PLAN,
     };
     this.overlay.onPanel = (act, k, n) => this.controls.issue(panelCmd[act], k, n);
     this.overlay.onHose = () => this.controls.issue(CMD.HOSE);
@@ -728,6 +737,11 @@ export class Game {
         } else this.sfx.clang();
         if (ev[i + 3] === HAZARD.ROOF) this.overlay.hint('The roof creaks. Prop it or get out.', 2500);
         if (ev[i + 3] === HAZARD.BOMB) this.overlay.hint('The mountain spits. Watch the sky.', 2500);
+      } else if (type === EV.PLAN) {
+        if (ev[i + 4] === this.world.playerTeam[this.opts.you]) {
+          this.sfx.goal();
+          this.overlay.cheer(`New plan: ${BUILDING_NAMES[ev[i + 3]]}. ${ev[i + 3] === EK.BALLOON ? 'Up beside it climbs in' : 'You can build it now'}`);
+        }
       } else if (type === EV.QUAKE) {
         this.sfx.timber();
       } else if (type === EV.BURN) {
@@ -824,7 +838,8 @@ export class Game {
       charge: w.charge[team],
       room: countOf(w, team, EK.BATTERY) * BATTERY_CHARGE,
       wind: wind(w),
-      buildings: [...BUILDINGS.filter((k) => k !== EK.MAST || w.mode === MODE.SETTLE), EK.LORRY, EK.CATAPULT, EK.BOAT].map((k) => ({
+      buildings: [...BUILDINGS.filter((k) => k !== EK.MAST || w.mode === MODE.SETTLE), EK.LORRY, EK.CATAPULT, EK.BOAT, EK.BALLOON].map((k) => ({
+        plan: planState(w, team, k),
         kind: k,
         name: BUILDING_NAMES[k],
         cost: words(ready(k) ?? costOf(k)),

@@ -5,6 +5,7 @@
  * throwing: a carried chunk, or a charge with its fuse already burning. The
  * stick sets the arc: up for steep, down for flat.
  */
+import { BALLOON_COST } from './balloon';
 import * as Fx from '../fx/fx';
 import { LORRY_COST, type Cost } from './costs';
 import { CHUNK_KIND, SOLID } from '../data/materials';
@@ -18,7 +19,7 @@ export const CATAPULT_COST: Cost[] = [
   { kind: CHUNK_KIND.METAL, n: 1 },
 ];
 /** What the things on wheels cost. */
-export const WHEELED: Record<number, Cost[]> = { [EK.LORRY]: LORRY_COST, [EK.CATAPULT]: CATAPULT_COST };
+export const WHEELED: Record<number, Cost[]> = { [EK.LORRY]: LORRY_COST, [EK.CATAPULT]: CATAPULT_COST, [EK.BALLOON]: BALLOON_COST };
 
 export const CATAPULT_HW = 8;
 export const CATAPULT_HH = 5;

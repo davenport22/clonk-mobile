@@ -49,6 +49,8 @@ export const EK = {
   SAWMILL: 21,
   /** Something in the ground: a flint, a nugget, a chest (finds.ts). */
   FIND: 22,
+  /** Flown by whoever stands in its basket (balloon.ts). */
+  BALLOON: 23,
 } as const;
 
 export const EF = {
@@ -130,6 +132,8 @@ export const EV = {
   ENTER: 41,
   /** Healed for a coin: amount, player. */
   HEAL: 42,
+  /** A team learns to build something (plans.ts). */
+  PLAN: 43,
 };
 
 export interface Entities {
@@ -216,6 +220,8 @@ export interface World {
   off: Int32Array;
   /** Whether dangers are on, and which scenario this is. */
   meta: Uint8Array;
+  /** Progress towards each building plan, PLAN_SLOTS per team (plans.ts). */
+  plans: Uint8Array;
   /** Kills per team, which is the score in Melee. */
   kills: Int32Array;
   /** One of MODE. Decides what ends the round. */
@@ -311,6 +317,7 @@ export function createWorld(seed: number, playerCount: number, teamCount: number
     charge: new Int32Array(MAX_TEAMS),
     off: new Int32Array(MAX_TEAMS),
     meta: new Uint8Array(2),
+    plans: new Uint8Array(MAX_TEAMS * 16),
     coins: new Int32Array(MAX_TEAMS).fill(START_COINS),
     kills: new Int32Array(MAX_TEAMS),
     mode: 0,
@@ -425,7 +432,7 @@ export function lorryLoad(w: World, id: number): number {
 
 /** Settlement state kept outside the entities, for the snapshot and the hash to walk through alike. */
 export function settlementState(w: World): Array<Int32Array | Uint8Array> {
-  return [w.pack, w.gear, w.queue, w.bench, w.charge, w.off, w.meta];
+  return [w.pack, w.gear, w.queue, w.bench, w.charge, w.off, w.meta, w.plans];
 }
 
 /** Somebody steered by hand, not a bot and not a worker on its own. */

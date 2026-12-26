@@ -1,3 +1,4 @@
+import { openPlan } from './plans';
 import * as Fx from '../fx/fx';
 import { CREW_MAX, GRID_W } from '../data/config';
 import { CHUNK_KIND, MAT, SOLID } from '../data/materials';
@@ -23,6 +24,8 @@ export interface Scenario {
   /** 0 for a fresh island each time. */
   seed: number;
   hazards: boolean;
+  /** Buildings open from the start, because the place needs them. */
+  plans?: number[];
   setup: (w: World) => void;
   goals: Goal[];
 }
@@ -79,6 +82,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: 'The drowned seam',
     blurb: 'Rich gold, under water. Bring a pump.',
+    plans: [EK.TURBINE, EK.PUMP],
     seed: 77,
     hazards: false,
     setup: (w) => {
@@ -114,6 +118,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: 'The long haul',
     blurb: 'The gold is far off. Lay track, fill the lorry.',
+    plans: [EK.LORRY],
     seed: 42,
     hazards: false,
     setup: (w) => {
@@ -192,6 +197,7 @@ export const SCENARIOS: Scenario[] = [
   {
     name: 'Fire mountain',
     blurb: 'Lava close by, and more of it from above.',
+    plans: [EK.LAB],
     seed: 0,
     hazards: true,
     setup: (w) => {
@@ -219,5 +225,6 @@ export function setUp(w: World, scenario: number, hazards: boolean): void {
     w.gear[t * GEAR_COUNT + GEAR.PROP] = 2;
   }
   SCENARIOS[scenario]?.setup(w);
+  for (const k of SCENARIOS[scenario]?.plans ?? []) openPlan(w, 0, k);
 }
 

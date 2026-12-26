@@ -45,7 +45,7 @@ const toolIcon = (i: number): string => {
 
 const BUILDING_ICON: Record<number, string> = {
   [EK.SAWMILL]: 'sawmill', [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
-  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1', [EK.BOAT]: 'boat', [EK.CATAPULT]: 'catapult0',
+  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1', [EK.BOAT]: 'boat', [EK.CATAPULT]: 'catapult0', [EK.BALLOON]: 'balloon',
 };
 
 type Help = 'keys' | 'mouse' | 'touch';
@@ -65,6 +65,7 @@ const CREW_KEYS: Array<[string, string]> = [
   ['Hire, next worker', K('H', 'X')],
   ['Rank and skills', K('K')],
   ['Catapult', `beside it ${K('Q')} or a charge`],
+  ['Balloon', 'up beside it climbs in and rises, down sinks'],
   ['Boat', 'arrows sail it, up jumps off, down gets out'],
   ['Zoom, overview', K('+', '−', 'Tab')],
   ['Send crew to a spot', K('T')],
@@ -124,7 +125,7 @@ export interface PanelState {
   charge: number;
   room: number;
   wind: number;
-  buildings: Array<{ kind: number; name: string; cost: string; ok: boolean }>;
+  buildings: Array<{ plan: { say: string; done: number; need: number; coins: number; ok: boolean } | null; kind: number; name: string; cost: string; ok: boolean }>;
   buildNote: string;
   crew: WorkerState[];
 }
@@ -573,7 +574,7 @@ export class GameOverlay {
   /** The number keys pick from an open build window. True when that used the key. */
   pressNumber(n: number): boolean {
     if (!this.panelOpen) return false;
-    const rows = this.market.querySelectorAll<HTMLElement>(this.panel === 'build' ? '[data-act=mark]' : this.panel === 'skills' ? '[data-act=learn]' : '[data-act=tab]');
+    const rows = this.market.querySelectorAll<HTMLElement>(this.panel === 'build' ? '[data-act=mark],[data-act=plan]' : this.panel === 'skills' ? '[data-act=learn]' : '[data-act=tab]');
     const b = this.panel === 'skills' ? [...rows].find((r) => Number(r.dataset.k) === n - 1) : rows[n - 1];
     if (b && !b.classList.contains('no')) this.press(b.dataset.act!, Number(b.dataset.k), Number(b.dataset.n ?? 0));
     return true;
@@ -631,7 +632,7 @@ export class GameOverlay {
       this.market.innerHTML =
         `<div class="mh"><b>Build here</b><span></span>${close}</div><div class="note">${p.buildNote}</div>` +
         p.buildings
-          .map((b, i) => `<div class="mr b">${sprite(BUILDING_ICON[b.kind])}<span>${b.name}<small>${b.cost}</small></span>${btn('mark', b.kind, `Mark out<kbd>${i + 1}</kbd>`, b.ok)}</div>`)
+          .map((b, i) => b.plan ? `<div class="mr b lock">${sprite(BUILDING_ICON[b.kind])}<span>${b.name}<small>${b.plan.say}${b.plan.need > 1 ? `, ${b.plan.done} of ${b.plan.need}` : ''}</small><i class="deed" role="img" aria-label="${b.plan.done} of ${b.plan.need} done"><i style="width:${Math.floor((b.plan.done * 100) / b.plan.need)}%"></i></i></span>${btn('plan', b.kind, `Plan −${b.plan.coins}`, b.plan.ok)}</div>` : `<div class="mr b">${sprite(BUILDING_ICON[b.kind])}<span>${b.name}<small>${b.cost}</small></span>${btn('mark', b.kind, `Mark out<kbd>${i + 1}</kbd>`, b.ok)}</div>`)
           .join('');
       this.paintCur();
       return;
