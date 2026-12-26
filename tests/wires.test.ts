@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
-import { MODE } from '../src/data/config';
+import { ENGINE_COAL, ENGINE_POWER, MODE } from '../src/data/config';
+import { CHUNK_KIND } from '../src/data/materials';
 import { explode } from '../src/sim/explode';
 import { makeInput } from '../src/sim/input';
-import { powered, wind } from '../src/sim/settle';
+import { powered, stepEngine, wind } from '../src/sim/settle';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { MAST_SPAN, SPAN, gridOf, onLine } from '../src/sim/wires';
 import { EK, spawn, type World } from '../src/sim/world';
@@ -82,5 +83,30 @@ describe('power lines', () => {
     stand(w, EK.TURBINE, 100);
     expect(powered(w, stand(w, EK.PUMP, 900))).toBe(true);
     expect(gridOf(w, 0).lines).toEqual([]);
+  });
+
+  it('a steam engine burns coal when the wind does not do, and only then', () => {
+    const w = solo();
+    while (wind(w) >= 15) w.tick++;
+    const engine = stand(w, EK.ENGINE, 200);
+    const idle = w.stock[CHUNK_KIND.COAL] = 2;
+    const fire = (): void => {
+      w.tick -= w.tick % 30;
+      stepEngine(w, engine);
+    };
+    fire();
+    expect(w.stock[CHUNK_KIND.COAL]).toBe(idle);
+    const mills = [120, 140, 160, 180].map((x) => stand(w, EK.FOUNDRY, x));
+    expect(mills.some((i) => powered(w, i))).toBe(false);
+    w.off[0] = 1 << EK.ENGINE;
+    fire();
+    expect(w.stock[CHUNK_KIND.COAL]).toBe(idle);
+    w.off[0] = 0;
+    fire();
+    expect(w.stock[CHUNK_KIND.COAL]).toBe(idle - 1);
+    expect(mills.filter((i) => powered(w, i)).length).toBe(ENGINE_POWER);
+    for (let i = 0; i < ENGINE_COAL; i++) stepEngine(w, engine);
+    expect(w.ents.timer[engine]).toBe(0);
+    expect(mills.some((i) => powered(w, i))).toBe(false);
   });
 });

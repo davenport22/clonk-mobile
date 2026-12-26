@@ -30,6 +30,7 @@ export const PLANS: Plan[] = [
   { kind: EK.BATTERY, goods: CHUNK_KIND.BRIM, need: 3, say: 'Bring home 3 brimstone' },
   { kind: EK.CATAPULT, built: EK.LAB, need: 1, say: 'Build a powder house' },
   { kind: EK.BALLOON, goods: CHUNK_KIND.GOLD, need: 6, say: 'Bring home 6 gold' },
+  { kind: EK.ENGINE, goods: CHUNK_KIND.COAL, need: 6, say: 'Bring home 6 coal' },
 ];
 /** Places kept per team, with room for more plans. */
 export const PLAN_SLOTS = 16;

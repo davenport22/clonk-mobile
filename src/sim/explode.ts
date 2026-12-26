@@ -135,6 +135,12 @@ export function explode(w: World, cx: number, cy: number, team: number, r = BLAS
 
     if (kind === EK.TRUNK && dist <= r + 10 && e.breath[i] === 0 && roll(w, ex, ey, 47) < 170) e.breath[i] = 1;
 
+    // A flint in the ground goes off a moment later, and may set off the next.
+    if (kind === EK.FIND) {
+      if (e.item[i] === FLINT_FIND && dist <= r + 4 && (e.timer[i] === 0 || e.timer[i] > 6)) e.timer[i] = 6;
+      continue;
+    }
+
     // Push away from the blast, hardest at the centre.
     const power = reach - dist;
     const dx = ex - cx;
@@ -181,6 +187,9 @@ function spawnBlastChunk(w: World, x: number, y: number, kind: number): number {
   }
   return -1;
 }
+
+/** FIND.FLINT of finds.ts, which imports this file. */
+const FLINT_FIND = 0;
 
 /** Buildings of wood, which catch fire. */
 export const BURNS: Record<number, boolean> = { [EK.FOUNDRY]: true, [EK.LAB]: true, [EK.SAWMILL]: true, [EK.TURBINE]: true, [EK.PUMP]: true };

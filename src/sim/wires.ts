@@ -19,7 +19,7 @@ export const SPAN = 140;
 export const MAST_SPAN = 220;
 
 const WIRED = new Uint8Array(32);
-for (const k of [EK.FOUNDRY, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.TURBINE, EK.BATTERY, EK.MAST]) WIRED[k] = 1;
+for (const k of [EK.FOUNDRY, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.TURBINE, EK.ENGINE, EK.BATTERY, EK.MAST]) WIRED[k] = 1;
 
 export function wired(kind: number): boolean {
   return WIRED[kind] === 1;
@@ -84,8 +84,8 @@ export function gridOf(w: World, team: number): Grid {
   return { nodes, net, lines };
 }
 
-/** Whether a machine hangs on a line with a turbine or a battery on it. */
+/** Whether a machine hangs on a line with a turbine, an engine or a battery on it. */
 export function onLine(w: World, g: Grid, id: number): boolean {
   const mine = g.net[g.nodes.indexOf(id)];
-  return g.nodes.some((o, k) => g.net[k] === mine && (w.ents.kind[o] === EK.TURBINE || w.ents.kind[o] === EK.BATTERY));
+  return g.nodes.some((o, k) => g.net[k] === mine && (w.ents.kind[o] === EK.TURBINE || w.ents.kind[o] === EK.ENGINE || w.ents.kind[o] === EK.BATTERY));
 }

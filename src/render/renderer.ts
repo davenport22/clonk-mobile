@@ -1,3 +1,4 @@
+import { daylight, type Daylight } from './daytime';
 import { BTN } from "../sim/input";
 import { coldness } from '../sim/season';
 import { burnOf } from '../sim/skill';
@@ -76,11 +77,11 @@ const HOSE_OUT = [0xe0, 0x7a, 0x3a];
 const EMBER = [0xff, 0xe4, 0x8a];
 const BOLT_RGB = [0xe6, 0xf0, 0xff];
 /** Buildings that are one sprite standing on its floor. */
-const PLAIN: Record<number, string> = { [EK.SAWMILL]: "sawmill", [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery", [EK.MAST]: "mast" };
+const PLAIN: Record<number, string> = { [EK.SAWMILL]: "sawmill", [EK.LAB]: "lab", [EK.PUMP]: "pump", [EK.BATTERY]: "battery", [EK.ENGINE]: "engine", [EK.MAST]: "mast" };
 /** Where a line is fixed to a machine, up from its middle. */
 /** How far below where it left the ground a worker rolls off a landing: three times its height. */
 const ROLL_DROP = 34;
-const HOOK: Record<number, number> = { [EK.FOUNDRY]: 14, [EK.SAWMILL]: 9, [EK.LAB]: 9, [EK.ELEVATOR]: 1, [EK.PUMP]: 8, [EK.BATTERY]: 6, [EK.TURBINE]: 12, [EK.MAST]: 12 };
+const HOOK: Record<number, number> = { [EK.FOUNDRY]: 14, [EK.SAWMILL]: 9, [EK.LAB]: 9, [EK.ELEVATOR]: 1, [EK.PUMP]: 8, [EK.BATTERY]: 6, [EK.ENGINE]: 9, [EK.TURBINE]: 12, [EK.MAST]: 12 };
 const STEAM = [0xe8, 0xec, 0xf0];
 const ACID_FUME = [0xb6, 0xe8, 0x6a];
 const BLOOD = [0xc8, 0x3c, 0x34];
@@ -403,16 +404,21 @@ export class Renderer {
     const cy = this.camera.y + this.camera.viewH / 2;
     const reach = this.camera.viewW * 0.8;
     this.emissiveLights(w, out);
+    this.lamps(w, out, cx, cy, reach);
     for (let i = 0; i < w.entCount && out.length < MAX_LIGHTS; i++) {
       const kind = e.kind[i];
-      const glows = kind === EK.ANIMAL && e.aux[i] === SPECIES.BEETLE;
-      if (kind !== EK.FOUNDRY && kind !== EK.DYNAMITE && !glows) continue;
+      const shroom = kind === EK.ANIMAL && e.aux[i] === SPECIES.SHROOM;
+      const glows = shroom || (kind === EK.ANIMAL && e.aux[i] === SPECIES.BEETLE);
+      if (kind !== EK.FOUNDRY && kind !== EK.ENGINE && kind !== EK.DYNAMITE && !glows) continue;
       const x = Fx.floor(e.x[i]);
       const y = Fx.floor(e.y[i]);
       if (Math.abs(x - cx) > reach || Math.abs(y - cy) > reach) continue;
-      if (glows) {
+      if (shroom) out.push({ x, y: y - 2, radius: 34, intensity: 0.55 + 0.08 * Math.sin(this.time * 0.9 + i), r: 0.36, g: 0.86, b: 1.0 });
+      else if (glows) {
         const pulse = 0.75 + 0.25 * Math.sin(this.time * 1.7 + i);
         out.push({ x, y: y - 1, radius: 46, intensity: 0.8 * pulse, r: 0.62, g: 1.0, b: 0.5 });
+      } else if (kind === EK.ENGINE) {
+        if (e.timer[i] > 0) out.push({ x: x - 7, y: y + 4, radius: 60, intensity: 0.8 + 0.12 * Math.sin(this.time * 9 + i), r: 1.0, g: 0.6, b: 0.24 });
       } else if (kind === EK.FOUNDRY) {
         const flicker = 0.82 + 0.18 * Math.sin(this.time * 6 + i);
         out.push({ x, y: y + 2, radius: 84, intensity: 0.95 * flicker, r: 1.0, g: 0.62, b: 0.24 });
@@ -484,6 +490,26 @@ export class Renderer {
         const pulse = 0.88 + 0.12 * Math.sin(this.time * 1.7 + t.x * 0.05);
         out.push({ x: t.x, y: t.y, radius: 46 + 30 * strength, intensity: 0.45 * strength * pulse, r: 1.0, g: 0.45, b: 0.15 });
       }
+    }
+  }
+
+  private day: Daylight = { night: 0, glow: 0, sun: 0.72, moon: 0 };
+
+  /** By night lamps burn in every house, and on the helmets of the whole crew. */
+  private lamps(w: World, out: Light[], cx: number, cy: number, reach: number): void {
+    const on = Math.min(1, this.day.night * 1.6);
+    if (on <= 0.02) return;
+    const e = w.ents;
+    // Room is left for furnaces and fuses.
+    for (let i = 0; i < w.entCount && out.length < MAX_LIGHTS - 4; i++) {
+      const kind = e.kind[i];
+      const house = kind === EK.FLAG || kind === EK.SAWMILL || kind === EK.LAB || kind === EK.ENGINE;
+      if (!house && kind !== EK.CLONK) continue;
+      const x = Fx.floor(e.x[i]);
+      const y = Fx.floor(e.y[i]);
+      if (Math.abs(x - cx) > reach || Math.abs(y - cy) > reach) continue;
+      if (house) out.push({ x, y: y + 1, radius: kind === EK.FLAG ? 78 : 56, intensity: 0.9 * on, r: 1.0, g: 0.78, b: 0.42 });
+      else out.push({ x: x + e.facing[i] * 7, y: y - 4, radius: 44, intensity: 0.75 * on, r: 1.0, g: 0.93, b: 0.74 });
     }
   }
 
@@ -920,6 +946,19 @@ export class Renderer {
     }
   }
 
+  /** The flywheel turns, the fire glows and the chimney smokes while there is coal under it. */
+  private drawEngine(w: World, i: number, x: number, y: number): void {
+    const runs = w.ents.timer[i] > 0;
+    const turn = runs ? this.time * 5 : 0.6;
+    this.batch.turned(this.batch.atlas.sprites.flywheel, x + 7.6, y + 2.4, 10, 10, turn);
+    if (!runs) return;
+    const dot = this.batch.atlas.sprites.particle;
+    const f = 0.85 + 0.15 * Math.sin(this.time * 13 + i);
+    this.batch.pushWorld(dot, x - 7.6, y + 4.6, 5.5 * f, 3.6 * f, 255, 150, 40);
+    this.batch.pushWorld(dot, x - 7.6, y + 5, 3 * f, 2 * f, 255, 236, 160);
+    if ((w.tick & 3) === 0) this.particles.spawn(x - 9.5, y - 17, (Math.random() - 0.5) * 5, -16 - Math.random() * 8, 2, 7, SMOKE, -6, 1, 0.9);
+  }
+
   /** A pump's two hoses, hanging slack from it, with a pulse running along while something flows. */
   /** The power lines, sagging from hook to hook, and a sign over whatever hangs on none. */
   private drawLines(w: World): void {
@@ -942,7 +981,7 @@ export class Renderer {
     for (let team = 0; team < w.teamCount; team++) {
       const g = gridOf(w, team);
       for (let k = 0; k < g.lines.length; k += 2) line(g.lines[k], e.kind[g.lines[k]], g.lines[k + 1], e.kind[g.lines[k + 1]], 255);
-      const source = g.nodes.some((i) => e.kind[i] === EK.TURBINE || e.kind[i] === EK.BATTERY);
+      const source = g.nodes.some((i) => e.kind[i] === EK.TURBINE || e.kind[i] === EK.ENGINE || e.kind[i] === EK.BATTERY);
       if (source) {
         for (const i of g.nodes) {
           if (!CONSUMERS.includes(e.kind[i]) || onLine(w, g, i)) continue;
@@ -1012,6 +1051,8 @@ export class Renderer {
     this.splashes(w);
     this.particles.update(dt, (x, y) => x >= 0 && x < GRID_W && y >= 0 && y < GRID_H && SOLID[w.mat[(y | 0) * GRID_W + (x | 0)]] === 1);
     this.terrain.cold = coldness(w) / 100;
+    this.day = daylight(w);
+    this.terrain.day = [this.day.night, this.day.glow, this.day.sun, this.day.moon];
     this.rain += ((raining(w) ? 1 : this.terrain.cold > 0.5 ? 0.45 : 0) - this.rain) * Math.min(1, dt * 0.8);
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 22);
     if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 4);
@@ -1121,12 +1162,14 @@ export class Renderer {
           else if (e.aux[i] === SPECIES.GNAWER) {
             const busy = e.vx[i] !== 0 || e.timer[i] > 34;
             this.batch.named(`gnawer${busy ? Math.floor(this.time * 9) & 1 : 0}`, x, y - 0.6, flip);
-          } else this.batch.named(`beetle${e.vx[i] !== 0 ? f : 0}`, x + 0.5, y - 0.6, flip);
+          } else if (e.aux[i] === SPECIES.SHROOM) this.batch.named('shroom', x + 0.5, y - 2.4, i & 1 ? 1 : -1);
+          else this.batch.named(`beetle${e.vx[i] !== 0 ? f : 0}`, x + 0.5, y - 0.6, flip);
         } else if (PLAIN[kind]) {
           // A pump nods while it runs.
           const nod = kind === EK.PUMP && powered(w, i) ? Math.sin(this.time * 7) * 0.5 : 0;
-          this.batch.named(PLAIN[kind], x, y - 1 + nod, 1);
+          this.batch.named(PLAIN[kind], x, y - (kind === EK.ENGINE ? 5.5 : 1) + nod, 1);
           if (kind === EK.SAWMILL) this.drawSaw(w, i, x, y);
+          if (kind === EK.ENGINE) this.drawEngine(w, i, x, y);
         } else if (kind === EK.TURBINE) {
           this.batch.named("turbine", x, y - 1, 1);
           const f = Math.floor(this.time * (2 + wind(w) * 0.16) + i) % ROTOR_FRAMES;
@@ -1280,7 +1323,17 @@ export class Renderer {
     this.drawArc(w, view);
     this.particles.draw(this.batch);
     this.batch.flush(camX, camY, this.camera.viewW, this.camera.viewH);
-    this.post.end(this.canvas.width, this.canvas.height);
+    this.post.end(this.canvas.width, this.canvas.height, {
+      night: this.day.night,
+      glow: this.day.glow,
+      camX,
+      camY,
+      viewW: this.camera.viewW,
+      viewH: this.camera.viewH,
+      lights: this.terrain.lightData,
+      cols: this.terrain.lightCols,
+      count: Math.min(this.lights.length, MAX_LIGHTS),
+    });
 
     const ms = performance.now() - t0;
     this.frameMs += (ms - this.frameMs) * 0.1;

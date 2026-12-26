@@ -176,6 +176,12 @@ export const BATTERY_CHARGE = 90;
 export const MAST_W = 6;
 export const MAST_H = 30;
 
+export const ENGINE_W = 28;
+export const ENGINE_H = 18;
+/** Units a fired steam engine makes, and the ticks one lump of coal lasts it. */
+export const ENGINE_POWER = 3;
+export const ENGINE_COAL = 1200;
+
 export const TURBINE_W = 12;
 export const TURBINE_H = 34;
 

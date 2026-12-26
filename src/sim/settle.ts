@@ -4,14 +4,14 @@ import { loadOf, roomFor, shoulder, unload } from './load';
 import { XP, gain } from './skill';
 import * as Fx from '../fx/fx';
 import {
-  BATTERY_CHARGE, BATTERY_H, BATTERY_W, CLONK_H, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAB_H, LAB_W, LAND_LEVEL, SAWMILL_H, SAWMILL_W,
+  ENGINE_COAL, ENGINE_H, ENGINE_POWER, ENGINE_W, BATTERY_CHARGE, BATTERY_H, BATTERY_W, CLONK_H, ELEVATOR_LEN, ELEVATOR_W, FOUNDRY_H, FOUNDRY_W, GRID_H, GRID_W, LAB_H, LAB_W, LAND_LEVEL, SAWMILL_H, SAWMILL_W,
   MAST_H, MAST_W, PUMP_H, PUMP_W,  TURBINE_H, TURBINE_W,
 } from '../data/config';
 import { CHUNK_KIND, CHUNK_KIND_COUNT, DIGGABLE, LIQUID, MAT, SOLID } from '../data/materials';
 import { CLIMATE, climateOf } from './climate';
 import { gridOf } from './wires';
 import { hosed, pumpThrough, stepHose } from './hose';
-import { BATTERY_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, MAST_COST, PUMP_COST, SAWMILL_COST, TURBINE_COST, type Cost } from './costs';
+import { BATTERY_COST, ENGINE_COST, ELEVATOR_COST, FOUNDRY_COST, LAB_COST, MAST_COST, PUMP_COST, SAWMILL_COST, TURBINE_COST, type Cost } from './costs';
 import { GEAR, hasGear, stepBench } from './gear';
 import { at, setCell } from './grid';
 import { hash2 } from './rng';
@@ -32,6 +32,7 @@ const COSTS: Record<number, Cost[]> = {
   [EK.LAB]: LAB_COST,
   [EK.PUMP]: PUMP_COST,
   [EK.BATTERY]: BATTERY_COST,
+  [EK.ENGINE]: ENGINE_COST,
   [EK.MAST]: MAST_COST,
 };
 
@@ -43,11 +44,12 @@ export const SIZE: Record<number, [number, number]> = {
   [EK.LAB]: [LAB_W, LAB_H],
   [EK.PUMP]: [PUMP_W, PUMP_H],
   [EK.BATTERY]: [BATTERY_W, BATTERY_H],
+  [EK.ENGINE]: [ENGINE_W, ENGINE_H],
   [EK.MAST]: [MAST_W, MAST_H],
 };
 
 /** Everything a hammer can mark out, in the order it makes sense. */
-export const BUILDINGS: number[] = [EK.SAWMILL, EK.FOUNDRY, EK.TURBINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY, EK.MAST];
+export const BUILDINGS: number[] = [EK.SAWMILL, EK.FOUNDRY, EK.TURBINE, EK.ENGINE, EK.LAB, EK.ELEVATOR, EK.PUMP, EK.BATTERY, EK.MAST];
 export const BUILDING_NAMES: Record<number, string> = {
   [EK.SAWMILL]: 'Sawmill',
   [EK.FOUNDRY]: 'Foundry',
@@ -56,6 +58,7 @@ export const BUILDING_NAMES: Record<number, string> = {
   [EK.ELEVATOR]: 'Lift',
   [EK.PUMP]: 'Pump',
   [EK.BATTERY]: 'Battery',
+  [EK.ENGINE]: 'Steam engine',
   [EK.MAST]: 'Power mast',
   [EK.LORRY]: 'Lorry',
   [EK.BOAT]: 'Boat',
@@ -309,9 +312,44 @@ function perTurbine(w: World): number {
   return v < 15 ? 0 : v < 50 ? 1 : 2;
 }
 
-/** Power units all of a team's turbines make. */
+/** What a machine puts into its line right now, batteries aside. */
+function output(w: World, id: number): number {
+  const kind = w.ents.kind[id];
+  return kind === EK.TURBINE ? perTurbine(w) : kind === EK.ENGINE && w.ents.timer[id] > 0 ? ENGINE_POWER : 0;
+}
+
+/** Power units all of a team's turbines and engines make. */
 export function powerOf(w: World, team: number): number {
-  return countOf(w, team, EK.TURBINE) * perTurbine(w);
+  const e = w.ents;
+  let n = 0;
+  for (let i = 0; i < w.entCount; i++) if (e.team[i] === team) n += output(w, i);
+  return n;
+}
+
+/**
+ * An engine takes a lump of coal from the store whenever the wind alone does
+ * not carry the machines that are switched on. It can be switched off itself.
+ */
+export function stepEngine(w: World, id: number): void {
+  const e = w.ents;
+  if (e.timer[id] > 0) {
+    e.timer[id]--;
+    return;
+  }
+  const team = e.team[id];
+  if (w.tick % 30 !== 0 || (w.off[team] & (1 << EK.ENGINE)) !== 0 || teamStock(w, team, CHUNK_KIND.COAL) < 1) return;
+  const g = gridOf(w, team);
+  const mine = g.net[g.nodes.indexOf(id)];
+  let need = 0;
+  for (let k = 0; k < g.nodes.length; k++) {
+    if (g.net[k] !== mine) continue;
+    const kind = e.kind[g.nodes[k]];
+    if (CONSUMERS.includes(kind) && (w.off[team] & (1 << kind)) === 0) need++;
+    need -= output(w, g.nodes[k]);
+  }
+  if (need <= 0) return;
+  addStock(w, team, CHUNK_KIND.COAL, -1);
+  e.timer[id] = ENGINE_COAL;
 }
 
 /** Consumers a team has switched on. */
@@ -333,14 +371,13 @@ export function powered(w: World, id: number): boolean {
   if ((w.off[team] & (1 << e.kind[id])) !== 0) return false;
   const g = gridOf(w, team);
   const mine = g.net[g.nodes.indexOf(id)];
-  const each = perTurbine(w);
   let left = 0;
   let ahead = 0;
   for (let k = 0; k < g.nodes.length; k++) {
     if (g.net[k] !== mine) continue;
     const kind = e.kind[g.nodes[k]];
-    if (kind === EK.TURBINE) left += each;
-    else if (kind === EK.BATTERY) left += w.charge[team] > 0 ? 2 : 0;
+    left += output(w, g.nodes[k]);
+    if (kind === EK.BATTERY) left += w.charge[team] > 0 ? 2 : 0;
     else if (g.nodes[k] < id && CONSUMERS.includes(kind) && (w.off[team] & (1 << kind)) === 0) ahead++;
   }
   return left > ahead;
@@ -353,7 +390,6 @@ export function powered(w: World, id: number): boolean {
 function stepPower(w: World, team: number): void {
   const e = w.ents;
   const g = gridOf(w, team);
-  const each = perTurbine(w);
   const made: number[] = [];
   const store: number[] = [];
   g.nodes.forEach((id, k) => {
@@ -361,8 +397,8 @@ function stepPower(w: World, team: number): void {
     const kind = e.kind[id];
     made[n] = made[n] ?? 0;
     store[n] = store[n] ?? 0;
-    if (kind === EK.TURBINE) made[n] += each;
-    else if (kind === EK.BATTERY) store[n]++;
+    made[n] += output(w, id);
+    if (kind === EK.BATTERY) store[n]++;
     else if (CONSUMERS.includes(kind) && (w.off[team] & (1 << kind)) === 0) made[n]--;
   });
   let net = 0;

@@ -47,7 +47,7 @@ const toolIcon = (i: number): string => {
 
 const BUILDING_ICON: Record<number, string> = {
   [EK.SAWMILL]: 'sawmill', [EK.FOUNDRY]: 'foundry', [EK.TURBINE]: 'rotor0', [EK.LAB]: 'lab', [EK.ELEVATOR]: 'lift',
-  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1', [EK.BOAT]: 'boat', [EK.CATAPULT]: 'catapult0', [EK.BALLOON]: 'balloon',
+  [EK.PUMP]: 'pump', [EK.BATTERY]: 'battery', [EK.ENGINE]: 'engine', [EK.MAST]: 'mast', [EK.LORRY]: 'lorry1', [EK.BOAT]: 'boat', [EK.CATAPULT]: 'catapult0', [EK.BALLOON]: 'balloon',
 };
 
 type Help = 'keys' | 'mouse' | 'touch';
@@ -704,7 +704,7 @@ export class GameOverlay {
     } else {
       body =
         `<div class="note">Wind ${p.wind}. Making ${p.made}, needing ${p.used}.` +
-        `${p.room ? ` Stored ${p.charge} of ${p.room}.` : ' A battery bridges lulls.'}</div>` +
+        `${p.room ? ` Stored ${p.charge} of ${p.room}.` : ' A battery bridges lulls, a steam engine burns coal through them.'}</div>` +
         (p.power
           .filter((c) => c.n > 0)
           .map((c) => `<div class="mr b">${sprite(BUILDING_ICON[c.kind])}<span>${c.name}<small>${c.n} standing${c.cut ? `, ${c.cut} without a line` : ''}</small></span>${btn('switch', c.kind, c.on ? 'On' : 'Off')}</div>`)

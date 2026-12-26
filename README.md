@@ -414,6 +414,12 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   the material lies about. A powder house explodes.
 - **Earthquakes**, when dangers are on: a rumble first, then loose earth falls from every
   roof without props.
+- **Day and night** pass over a settlement every six minutes (`src/render/daytime.ts`). Lamps
+  burn in the houses and on every helmet. It is light only: the rules do not change.
+- **The steam engine** burns coal from the store whenever the wind does not carry the
+  machines, three units for 40 seconds a lump. Bringing home 6 coal opens its plan.
+- **Buried flints go off in a blast**, one after the other, so look before you light a fuse.
+- **Cave mushrooms** glow in the dark, grow back out of sight and mend whoever is hurt.
 - **Swimming takes both arms.** Afloat nobody digs, chops or saws. Wading is fine.
 - **Hares can be hunted.** Anything thrown brings one down (`src/sim/animal.ts`). It lies
   there for a minute and a half and heals the first hurt worker who walks over it.
@@ -464,7 +470,7 @@ src/sim/       The simulation. Imports only fx and data. No floats, no clocks, n
   gen.ts         seeded island generator
   wires.ts       which machines hang on one power line, and the masts between them
   climate.ts     desert, frost and fire: what the land is made of and what falls on it
-  animal.ts      hares, fish and cave beetles in a settlement
+  animal.ts      hares, fish, cave beetles and mushrooms in a settlement
   sim.ts         tick orchestration and win conditions
   hash.ts        FNV-1a state hash
   snapshot.ts    full-state serialisation for resync

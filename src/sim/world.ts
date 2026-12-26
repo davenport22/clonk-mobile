@@ -59,6 +59,8 @@ export const EK = {
   FIND: 22,
   /** Flown by whoever stands in its basket (balloon.ts). */
   BALLOON: 23,
+  /** Burns coal from the store and makes power, wind or no wind. */
+  ENGINE: 24,
 } as const;
 
 export const EF = {

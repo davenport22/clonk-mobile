@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Fx from '../src/fx/fx';
 import { MODE } from '../src/data/config';
 import { CHUNK_KIND, LIQUID, MAT, SOLID } from '../src/data/materials';
-import { MEAL, SPECIES } from '../src/sim/animal';
+import { MEAL, SNACK, SPECIES } from '../src/sim/animal';
 import { explode } from '../src/sim/explode';
 import { at, setCell } from '../src/sim/grid';
 import { stateHash } from '../src/sim/hash';
@@ -191,5 +191,21 @@ describe('hunting', () => {
     tick(w, 1, { buttons: BTN.THROW, sel: TOOL.FLINT });
     expect(flying()).toBe(1);
     expect(hasGear(w, id, GEAR.FLINT)).toBe(false);
+  });
+
+  it('mushrooms grow in caves and mend whoever is hurt, and only them', () => {
+    let n = 0;
+    for (const seed of [1, 5, 12, 31, 77]) {
+      const w = settle(seed);
+      n += of(w, SPECIES.SHROOM).length;
+    }
+    expect(n).toBeGreaterThan(9);
+    const { w, id } = hall(SPECIES.SHROOM, 502);
+    tick(w, 30);
+    expect(of(w, SPECIES.SHROOM).length).toBe(1);
+    w.ents.hp[id] = 40;
+    tick(w, 2);
+    expect(of(w, SPECIES.SHROOM).length).toBe(0);
+    expect(w.ents.hp[id]).toBe(40 + SNACK);
   });
 });
