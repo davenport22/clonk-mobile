@@ -117,6 +117,8 @@ export const EV = {
   SAW: 35,
   /** A nugget came to light, or a chest was opened. */
   FIND: 36,
+  /** An animal brought down by a throw: species, player. */
+  HUNT: 37,
 };
 
 export interface Entities {

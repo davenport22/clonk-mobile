@@ -12,7 +12,8 @@ import { EK, EV, despawn, pushEvent, spawn, type World } from './world';
  *
  * Hares on the hills that bolt from people, fish in the lakes, glowing beetles
  * down in the caves. A fish caught with the shovel is a meal and mends the one
- * who caught it. Beetles mind their own business, unless dangers are on: then
+ * who caught it. A hare is too quick for the shovel, but not for a thrown stone:
+ * it stays lying, and feeds the first hurt worker to come by. Beetles mind their own business, unless dangers are on: then
  * they bite whoever comes close. A blast is the end of any of them.
  *
  * Fields: aux is the species, aux2 what it is doing, timer how long it keeps
@@ -37,6 +38,8 @@ const DART = Fx.ratio(11, 10);
 const CRAWL = Fx.ratio(22, 100);
 /** Ticks a fish lasts out of the water. */
 const DRY = 360;
+/** Ticks a hare that was hit stays lying there. */
+const LIES = 2700;
 
 /** Half sizes per species. */
 const HW = [2, 2, 2];
@@ -155,6 +158,16 @@ function stepHare(w: World, id: number): void {
   const e = w.ents;
   const x = Fx.floor(e.x[id]);
   const y = Fx.floor(e.y[id]);
+  if (e.aux2[id] === 1) {
+    if (e.timer[id] === 0) return despawn(w, id);
+    if (grounded(w, id, 2, 2) && e.vy[id] >= 0) e.vx[id] = 0;
+    fall(w, id, 2, 2);
+    for (let i = 0; i < w.entCount; i++) {
+      if (e.kind[i] !== EK.CLONK || e.hp[i] >= CLONK_HP) continue;
+      if (Fx.abs(Fx.floor(e.x[i]) - x) <= 5 && Fx.abs(Fx.floor(e.y[i]) - y) <= 9) return eat(w, i, id);
+    }
+    return;
+  }
   if (LIQUID[at(w, x, y)] === 1) {
     // Hares paddle: up, and on the way they were going.
     e.vx[id] = e.facing[id] * SWIM;
@@ -169,8 +182,9 @@ function stepHare(w: World, id: number): void {
   }
   e.vx[id] = 0;
   e.vy[id] = 0;
-  const who = nearest(w, x, y, 44);
-  if (who >= 0) {
+  // It lets people come within a throw, closer still if they keep quiet.
+  const who = nearest(w, x, y, 34);
+  if (who >= 0 && (Fx.abs(e.vx[who]) > Fx.ratio(3, 10) || Fx.ilen(Fx.floor(e.x[who]) - x, Fx.floor(e.y[who]) - y) < 22)) {
     // Away from people, and past them when there is no other way.
     const away = Fx.floor(e.x[who]) < x ? 1 : -1;
     const dir = footing(w, x + away * 14, y) ? away : -away;
@@ -290,15 +304,35 @@ function stepBeetle(w: World, id: number): void {
   }
 }
 
+function eat(w: World, id: number, animal: number): void {
+  const e = w.ents;
+  e.hp[id] = Math.min(CLONK_HP, e.hp[id] + MEAL);
+  pushEvent(w, EV.MEAL, Fx.floor(e.x[animal]), Fx.floor(e.y[animal]), e.aux[animal], e.player[id]);
+  despawn(w, animal);
+}
+
+/** Something thrown by `thrower` comes down on an animal. Returns whether it hit one that minds. */
+export function pelt(w: World, item: number, thrower: number, animal: number): boolean {
+  const e = w.ents;
+  const x = Fx.floor(e.x[animal]);
+  const y = Fx.floor(e.y[animal]);
+  if (e.aux[animal] === SPECIES.BEETLE) return thrower >= 0 && strike(w, thrower, animal);
+  if (e.aux[animal] !== SPECIES.HARE || e.aux2[animal] === 1) return false;
+  e.aux2[animal] = 1;
+  e.timer[animal] = LIES;
+  e.vx[animal] = e.vx[item] >> 1;
+  e.vy[animal] = -Fx.of(1);
+  pushEvent(w, EV.HUNT, x, y, SPECIES.HARE, thrower >= 0 ? e.player[thrower] : 255);
+  return true;
+}
+
 /** What the shovel does to an animal: a fish is caught and eaten, a beetle cracked. Hares are too quick. */
 export function strike(w: World, id: number, animal: number): boolean {
   const e = w.ents;
   const x = Fx.floor(e.x[animal]);
   const y = Fx.floor(e.y[animal]);
   if (e.aux[animal] === SPECIES.FISH) {
-    e.hp[id] = Math.min(CLONK_HP, e.hp[id] + MEAL);
-    pushEvent(w, EV.MEAL, x, y, MEAL, e.player[id]);
-    despawn(w, animal);
+    eat(w, id, animal);
     return true;
   }
   if (e.aux[animal] !== SPECIES.BEETLE || w.meta[0] === 0) return false;

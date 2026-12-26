@@ -545,3 +545,10 @@ body:not(.using-mouse) #crew:not(.alone) .crewbtn .i { width: 22px; height: 22px
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* The logo: the U dug into the ground, and the name lit by the gold in it. */
+.menu h1 { display: flex; align-items: center; justify-content: center; gap: 0.22em; text-shadow: none; }
+.menu h1 img { width: 1.25em; height: 1.25em; border-radius: 0.28em; border: 3px solid var(--oak-line); box-shadow: 0 5px 0 #1c10084d; }
+.menu h1 span { color: #ffd257; -webkit-text-stroke: 0.16em var(--oak-line); paint-order: stroke fill; filter: drop-shadow(0 5px 0 #1c10084d); }
+@media (max-width: 480px) { .menu h1 { font-size: 46px; } }
+@media (max-height: 480px) and (min-width: 640px) { .menu h1 { font-size: min(6.4vw, 60px); } }

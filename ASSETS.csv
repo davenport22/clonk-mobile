@@ -28,3 +28,6 @@ src/render/trees.ts,sprites,,this project,ISC,no,,"Trees, painted in code at sta
 public/icon.svg,icon,,this project,ISC,no,,"App icon, hand-written SVG"
 src/ui/fonts/fredoka.woff2,font,https://github.com/hafontia/Fredoka-One,The Fredoka Project Authors,OFL-1.1,yes,"Latin subset, variable weight, as packaged by @fontsource-variable/fredoka 5.3.1","Licence text beside it in src/ui/fonts/OFL.txt"
 src/ui/icons.ts,icons,,this project,ISC,no,,"Interface icons, hand-written SVG"
+public/icon-192.png,icon,,this project,ISC,no,,"Rendered from public/icon.svg"
+public/icon-512.png,icon,,this project,ISC,no,,"Rendered from public/icon.svg"
+public/apple-touch-icon.png,icon,,this project,ISC,no,,"Rendered from public/icon.svg"

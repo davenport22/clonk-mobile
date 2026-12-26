@@ -53,7 +53,8 @@ const K = (...k: string[]): string => k.map((x) => `<kbd>${x}</kbd>`).join('');
 const CREW_KEYS: Array<[string, string]> = [
   ['Pick a tool', `${K('1')} to ${K('7')}`],
   ['Throw, or put down in the base', K('Q')],
-  ['Take hold of a trunk, let go', K('Q')],
+  ['Throw a flint', `${K('7')} then ${K('Q')} or ${K('Space')}`],
+  ['Take hold of a trunk or stone, let go', K('Q')],
   ['Build, Base', K('B', 'E')],
   ['In a window', `arrows, ${K('Enter')}`],
   ['Ladder, costs wood', `hold ${K('R')}`],

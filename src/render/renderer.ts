@@ -220,8 +220,10 @@ export class Renderer {
         this.particles.burst(x, y - 12, 16, 48, 1.0, 2.5, GOLD_RGB, -22, BIT.SPARK);
       } else if (type === EV.RANK || type === EV.LEARN) {
         this.particles.burst(x, y - 6, 22, 46, 1.0, 2.4, GOLD_RGB, -14, BIT.SPARK);
+      } else if (type === EV.HUNT) {
+        this.particles.burst(x, y - 1, 12, 34, 0.7, 2.2, [196, 164, 120], 60);
       } else if (type === EV.MEAL) {
-        this.particles.burst(x, y, 10, 34, 0.7, 2.4, PALETTE[MAT.WATER], 80, BIT.DROP);
+        this.particles.burst(x, y, 10, 34, 0.7, 2.4, ev[i + 3] === SPECIES.FISH ? PALETTE[MAT.WATER] : WHITE, 80, ev[i + 3] === SPECIES.FISH ? BIT.DROP : BIT.SPARK);
       } else if (type === EV.BUILD) {
         this.particles.burst(x, y, 14, 42, 0.7, 3, WHITE, 40, BIT.SPARK);
       } else if (type === EV.SPLASH) {
@@ -1022,7 +1024,8 @@ export class Renderer {
         } else if (kind === EK.ANIMAL) {
           const flip = e.facing[i] < 0 ? -1 : 1;
           const f = Math.floor(this.time * (e.aux[i] === SPECIES.FISH && e.aux2[i] === 1 ? 12 : 5) + i) & 1;
-          if (e.aux[i] === SPECIES.HARE) this.batch.named(`hare${(e.flags[i] & EF.GROUNDED) === 0 && e.vy[i] !== 0 ? 1 : 0}`, x + 0.5, y - 1.2, flip);
+          if (e.aux[i] === SPECIES.HARE && e.aux2[i] === 1) this.batch.planted('hare1', x, y - 1.5, 1, flip, Math.PI, 0, 2, 1, 235, 225, 215, 255);
+          else if (e.aux[i] === SPECIES.HARE) this.batch.named(`hare${(e.flags[i] & EF.GROUNDED) === 0 && e.vy[i] !== 0 ? 1 : 0}`, x + 0.5, y - 1.2, flip);
           else if (e.aux[i] === SPECIES.FISH) this.batch.named(`fish${f}`, x + 0.5, y + 0.3, flip);
           else this.batch.named(`beetle${e.vx[i] !== 0 ? f : 0}`, x + 0.5, y - 0.6, flip);
         } else if (PLAIN[kind]) {

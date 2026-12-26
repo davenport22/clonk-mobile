@@ -192,3 +192,32 @@ describe('dig key and arrows together', () => {
     expect(both(open.w, open.id, 64, 60)).toBeGreaterThan(40);
   });
 });
+
+describe('water', () => {
+  const pool = (depth: number): { w: World; id: number } => {
+    const { w, id } = buried();
+    for (let y = 280; y < 312; y++) for (let x = 440; x < 481; x++) setCell(w, x, y, y >= 312 - depth ? MAT.WATER : MAT.SKY);
+    for (let i = 0; i < 30; i++) tickWorld(w, [makeInput()]);
+    return { w, id };
+  };
+  const earth = (w: World): number => {
+    let n = 0;
+    for (let y = 270; y < 330; y++) for (let x = 420; x < 500; x++) if (at(w, x, y) === MAT.EARTH) n++;
+    return n;
+  };
+
+  it.each([['sideways', 64, 0], ['down', 0, 64], ['up', 0, -64]])('nobody digs %s while swimming', (_name, ax, ay) => {
+    const { w, id } = pool(26);
+    const before = earth(w);
+    for (let t = 0; t < 90; t++) tickWorld(w, [{ ...makeInput(), dx: ax, ax, ay, buttons: BTN.ACTION }]);
+    expect(earth(w)).toBe(before);
+    expect(w.ents.kind[id]).toBe(EK.CLONK);
+  });
+
+  it('wading does not keep anybody from it', () => {
+    const { w } = pool(5);
+    const before = earth(w);
+    for (let t = 0; t < 90; t++) tickWorld(w, [{ ...makeInput(), dx: 64, ax: 64, buttons: BTN.ACTION }]);
+    expect(earth(w)).toBeLessThan(before - 60);
+  });
+});

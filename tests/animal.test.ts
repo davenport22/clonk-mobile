@@ -6,10 +6,11 @@ import { MEAL, SPECIES } from '../src/sim/animal';
 import { explode } from '../src/sim/explode';
 import { at, setCell } from '../src/sim/grid';
 import { stateHash } from '../src/sim/hash';
-import { BTN, makeInput, type InputFrame } from '../src/sim/input';
+import { GEAR, giveGear, hasGear } from '../src/sim/gear';
+import { BTN, TOOL, makeInput, type InputFrame } from '../src/sim/input';
 import { startRound, tickWorld } from '../src/sim/sim';
 import { deserialize, serialize } from '../src/sim/snapshot';
-import { EK, spawn, type World } from '../src/sim/world';
+import { EF, EK, spawn, type World } from '../src/sim/world';
 
 const settle = (seed: number, hazards = false): World =>
   startRound({ seed, playerCount: 1, teamCount: 1, mode: MODE.SETTLE, scenario: 0, hazards }).world;
@@ -124,5 +125,71 @@ describe('animals', () => {
     w.ents.hp[id] = 50;
     tick(w, 300);
     expect(w.ents.hp[id]).toBe(60);
+  });
+});
+
+describe('hunting', () => {
+  const stone = (w: World, id: number): number => {
+    const s = spawn(w, EK.ITEM);
+    w.ents.item[s] = CHUNK_KIND.STONE;
+    w.ents.carry[id] = s;
+    w.ents.flags[s] |= EF.CARRIED;
+    return s;
+  };
+
+  it('brings a hare down with a thrown stone, and the hare feeds whoever is hurt', () => {
+    let hits = 0;
+    for (let x = 524; x < 548; x += 2) {
+      const { w, id, a } = hall(SPECIES.HARE, x);
+      stone(w, id);
+      tick(w, 2);
+      tick(w, 1, { buttons: BTN.THROW });
+      tick(w, 60);
+      if (w.ents.kind[a] !== EK.ANIMAL || w.ents.aux2[a] !== 1) continue;
+      hits++;
+      // It lies still, and nobody who is well eats it.
+      const at0 = px(w, a);
+      tick(w, 60);
+      expect(px(w, a)).toBe(at0);
+      w.ents.x[id] = w.ents.x[a];
+      tick(w, 5);
+      expect(w.ents.kind[a]).toBe(EK.ANIMAL);
+      w.ents.hp[id] = 40;
+      tick(w, 2);
+      expect(w.ents.hp[id]).toBe(40 + MEAL);
+      expect(w.ents.kind[a]).toBe(EK.NONE);
+    }
+    expect(hits).toBeGreaterThanOrEqual(3);
+  });
+
+  it('leaves alone what a dropped or resting stone touches', () => {
+    const { w, a } = hall(SPECIES.HARE, 600);
+    const s = spawn(w, EK.ITEM);
+    w.ents.item[s] = CHUNK_KIND.STONE;
+    w.ents.x[s] = w.ents.x[a];
+    w.ents.y[s] = w.ents.y[a] - Fx.of(20);
+    tick(w, 60);
+    expect(w.ents.aux2[a]).toBe(0);
+  });
+
+  it('throws a flint with the same key, once the flint is picked, but not at the base', () => {
+    const { w, id } = hall(SPECIES.HARE, 650);
+    const flying = (): number => Array.from(w.ents.kind).filter((k, i) => k === EK.DYNAMITE && w.ents.item[i] === GEAR.FLINT).length;
+    giveGear(w, id, GEAR.FLINT);
+    tick(w, 1, { buttons: BTN.THROW });
+    expect(flying()).toBe(0);
+    tick(w, 1);
+    const flag = w.teamFlag[0];
+    const [x, y] = [w.ents.x[id], w.ents.y[id]];
+    w.ents.x[id] = w.ents.x[flag];
+    w.ents.y[id] = w.ents.y[flag];
+    tick(w, 1, { buttons: BTN.THROW, sel: TOOL.FLINT });
+    expect(flying()).toBe(0);
+    tick(w, 1);
+    w.ents.x[id] = x;
+    w.ents.y[id] = y;
+    tick(w, 1, { buttons: BTN.THROW, sel: TOOL.FLINT });
+    expect(flying()).toBe(1);
+    expect(hasGear(w, id, GEAR.FLINT)).toBe(false);
   });
 });
