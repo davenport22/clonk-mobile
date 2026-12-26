@@ -1,3 +1,4 @@
+import { SPECIES } from '../sim/animal';
 import { CHEST_COINS, GOLD_COINS } from '../data/config';
 import { FIND } from '../sim/finds';
 import { trunkAt } from '../sim/trunk';
@@ -105,6 +106,7 @@ function surfaceFrom(w: World): Int32Array {
 const ready = (k: number) => (k === EK.BOAT ? BOAT_COST : WHEELED[k]);
 
 function denyReason(code: number): string {
+  if (code === 14) return 'You need your arms to swim. Get your feet on the ground to dig';
   if (code === 0) return 'Not enough material. Chop wood, mine coal';
   if (code === 1) return 'No room here';
   if (code === 2) return 'Needs solid ground';
@@ -665,8 +667,12 @@ export class Game {
           }
         }
       } else if (type === EV.MEAL) {
-        this.sfx.splash();
-        if (ev[i + 4] === this.opts.you) this.overlay.hint('A fresh fish. That does you good.', 2000);
+        if (ev[i + 3] === SPECIES.FISH) this.sfx.splash();
+        else this.sfx.load();
+        if (ev[i + 4] === this.opts.you) this.overlay.hint(ev[i + 3] === SPECIES.FISH ? 'A fresh fish. That does you good.' : 'Roast hare. That does you good.', 2000);
+      } else if (type === EV.HUNT) {
+        this.sfx.clang();
+        if (ev[i + 4] === this.opts.you) this.overlay.hint('Got it! Walk over the hare when you are hurt, it heals you.', 3500);
       } else if (type === EV.BUILD) {
         this.sfx.build();
         if (ev[i + 4] === this.world.playerTeam[this.opts.you] && this.standsAlone(ev[i + 3], ev[i + 1])) {
@@ -739,7 +745,8 @@ export class Game {
       } else if (type === EV.FLINT) {
         if (ev[i + 4] === this.opts.you) {
           this.sfx.build();
-          this.overlay.hint(this.controls.desktop ? 'A flint! Pick it with 7 and throw it with Space. It goes off where it hits.' : 'A flint! Pick it under Tools and throw it. It goes off where it hits.', 5000);
+          if (this.controls.desktop && this.controls.scheme === 'keys') this.controls.selectTool(TOOL.FLINT);
+          this.overlay.hint(this.controls.desktop ? (this.controls.scheme === 'keys' ? 'A flint! Q or Space throws it. It goes off where it hits.' : 'A flint! Pick it with 7, Q throws it. It goes off where it hits.') : 'A flint! Pick it under Tools and throw it. It goes off where it hits.', 5000);
         }
       } else if (type === EV.TRADE) {
         this.sfx.deposit();

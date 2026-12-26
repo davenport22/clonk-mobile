@@ -390,6 +390,9 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
   standing. An explosion sets it alight, and it chars and burns down without leaving wood.
 - **Things in the ground.** Flints, gold nuggets and a few chests of coins lie buried
   where they can be seen (`src/sim/finds.ts`). Dig one free and it is yours.
+- **Swimming takes both arms.** Afloat nobody digs, chops or saws. Wading is fine.
+- **Hares can be hunted.** Anything thrown brings one down (`src/sim/animal.ts`). It lies
+  there for a minute and a half and heals the first hurt worker who walks over it.
 - **Every material gives something.** Coal, ore, clay and brimstone drop pieces that are
   picked up in passing. Rock drops a stone now and then, which stays where it falls until
   it is taken with `Q` (tap Dig on a phone): a sawmill needs two. Gold still has to be

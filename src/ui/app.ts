@@ -159,7 +159,7 @@ export class App {
       </div>
       <div class="menu">
         <header>
-          <h1>Undermine</h1>
+          <h1><img src="/icon.svg" alt=""><span>Undermine</span></h1>
           <p>Dig, build, blast. Take your time.</p>
         </header>
         <div class="card">

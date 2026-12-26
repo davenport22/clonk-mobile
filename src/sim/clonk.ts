@@ -32,7 +32,7 @@ import {
   elevatorAt,
   placeLorry,
 } from './build';
-import { strike } from './animal';
+import { pelt, strike } from './animal';
 import { boatUnder, deckOf, sail } from './boat';
 import { catapultAt, fling, wound } from './catapult';
 import { clearBore, glide, planBore, type Bore } from './bore';
@@ -152,22 +152,31 @@ export function aimsShot(w: World, id: number, inp: InputFrame): boolean {
   return catapultAt(w, id) >= 0;
 }
 
+/** Afloat, or with the head under: both arms are busy then. Wading is not swimming. */
+export function swims(w: World, id: number): boolean {
+  if (!inWater(w, id)) return false;
+  const x = Fx.floor(w.ents.x[id]);
+  const y = Fx.floor(w.ents.y[id]);
+  if (onLadder(w, x, y)) return false;
+  return !grounded(w, id, HW, HH) || LIQUID[at(w, x, y - HH + 1)] === 1;
+}
+
 /** Whether this player has told the worker to fell the tree it stands at. */
 function fells(w: World, id: number, inp: InputFrame): boolean {
-  if ((inp.buttons & BTN.CHOP) === 0 || inp.sel !== TOOL.SHOVEL || !byHand(w, id)) return false;
+  if ((inp.buttons & BTN.CHOP) === 0 || inp.sel !== TOOL.SHOVEL || !byHand(w, id) || swims(w, id)) return false;
   const e = w.ents;
   return treeInFront(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]) + HH, e.facing[id], 0) >= 0;
 }
 
 /** The felled trunk a worker means to saw up where it stands, or -1. */
 function sawing(w: World, id: number, inp: InputFrame): number {
-  if ((inp.buttons & BTN.CHOP) === 0 || inp.sel !== TOOL.SHOVEL || (w.ents.flags[id] & EF.GROUNDED) === 0) return -1;
+  if ((inp.buttons & BTN.CHOP) === 0 || inp.sel !== TOOL.SHOVEL || (w.ents.flags[id] & EF.GROUNDED) === 0 || swims(w, id)) return -1;
   return trunkAt(w, id);
 }
 
 /** How a worker steered by hand digs this tick, or null. Aim first, stick second, facing last. */
 function boring(w: World, id: number, inp: InputFrame): Bore | null {
-  if (inp.sel !== TOOL.SHOVEL || (inp.buttons & BTN.ACTION) === 0 || !byHand(w, id) || fells(w, id, inp) || sawing(w, id, inp) >= 0) return null;
+  if (inp.sel !== TOOL.SHOVEL || (inp.buttons & BTN.ACTION) === 0 || !byHand(w, id) || swims(w, id) || fells(w, id, inp) || sawing(w, id, inp) >= 0) return null;
   const e = w.ents;
   let dx = stickDir(inp.ax);
   let dy = stickDir(inp.ay);
@@ -457,7 +466,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
   const actionHeld = (inp.buttons & BTN.ACTION) !== 0;
   const actionEdge = actionHeld && (prevBtn & BTN.ACTION) === 0;
   const throwEdge = (inp.buttons & BTN.THROW) !== 0 && (prevBtn & BTN.THROW) === 0;
-  if (throwEdge) throwCarried(w, id, sx, sy);
+  if (throwEdge) throwCarried(w, id, sx, sy, inp.sel);
   if ((inp.buttons & BTN.TAKE) !== 0 && !takeSupply(w, id) && !hasGear(w, id, GEAR.STICK)) equip(w, id, GEAR.STICK);
   if ((inp.buttons & BTN.LADDER) !== 0) {
     const edge = (prevBtn & BTN.LADDER) === 0;
@@ -492,11 +501,17 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
       // front, dig, and failing all three, throw what is being carried.
       const facing = sx !== 0 ? sx : e.facing[id];
       const feet = Fx.floor(e.y[id]) + HH;
-      if (
+      if (human && swims(w, id)) {
+        // The shovel still catches fish, but nobody digs afloat.
+        e.aux[id] = 0;
+        setFlag(w, id, EF.DIGGING, false);
+        if (!swing(w, id, sx, sy, inp) && actionEdge) pushEvent(w, EV.DENY, Fx.floor(e.x[id]), Fx.floor(e.y[id]), 14, owner);
+      } else if (
         !swing(w, id, sx, sy, inp) &&
         // A tree takes a double tap from somebody steered by hand (BTN.CHOP).
-        (human || !chopTree(w, id, Fx.floor(e.x[id]), feet, facing, inp.ay)) &&
-        !dig(w, id, sx, sy, inp, human) &&
+        (swims(w, id) || human || !chopTree(w, id, Fx.floor(e.x[id]), feet, facing, inp.ay)) &&
+        // Nobody digs afloat, except a worker on its own that is about to drown.
+        ((swims(w, id) && e.breath[id] * 2 > MAX_BREATH) || !dig(w, id, sx, sy, inp, human)) &&
         actionEdge &&
         // Only a person means it as a throw. A worker on its own that swings
         // at nothing must not fling away the gold it is bringing home.
@@ -504,7 +519,7 @@ export function stepClonk(w: World, id: number, inp: InputFrame): void {
         // Whoever aims has a throw button; a stroke at thin air is only that.
         inp.ax === 0 && inp.ay === 0
       ) {
-        throwCarried(w, id, sx, sy);
+        throwCarried(w, id, sx, sy, inp.sel);
       }
     } else {
       e.aux[id] = 0;
@@ -874,11 +889,15 @@ function deposit(w: World, id: number): boolean {
 }
 
 /** Lets go of the load: into the store at home, through the air anywhere else. */
-function throwCarried(w: World, id: number, sx: number, sy: number): void {
+function throwCarried(w: World, id: number, sx: number, sy: number, sel: number): void {
   const e = w.ents;
   const item = e.carry[id];
   if (item < 0) {
-    if (byHand(w, id) && !grab(w, id, trunkAt(w, id))) pickup(w, id, true);
+    if (!byHand(w, id) || grab(w, id, trunkAt(w, id))) return;
+    pickup(w, id, true);
+    // With the flint picked and nothing to take hold of, the throw key throws
+    // one. Not at home, where the same key puts goods down.
+    if (e.carry[id] < 0 && sel === TOOL.FLINT && hasGear(w, id, GEAR.FLINT) && !atHome(w, e.team[id], Fx.floor(e.x[id]), Fx.floor(e.y[id]))) setCharge(w, id, GEAR.FLINT, 0, sx, sy);
     return;
   }
   if (letGo(w, id)) return;
@@ -933,7 +952,8 @@ function thrownImpact(w: World, id: number): void {
   // digger with its own spoil.
   if ((e.flags[id] & EF.THROWN) === 0) return;
   const speed = Fx.abs(e.vx[id]) + Fx.abs(e.vy[id]);
-  if (speed < Fx.of(2)) {
+  // Slow is not enough: at the top of its arc everything is slow for a moment.
+  if (speed < Fx.of(2) && (speed < Fx.ratio(1, 4) || grounded(w, id, 2, 2) || LIQUID[at(w, Fx.floor(e.x[id]), Fx.floor(e.y[id]))] === 1)) {
     setFlag(w, id, EF.THROWN, false);
     return;
   }
@@ -945,6 +965,12 @@ function thrownImpact(w: World, id: number): void {
   // teammate first.
   const throwerTeam = thrower >= 0 && e.kind[thrower] === EK.CLONK ? e.team[thrower] : -1;
   for (let i = 0; i < w.entCount; i++) {
+    if (e.kind[i] === EK.ANIMAL && Fx.ilen(Fx.floor(e.x[i]) - x, Fx.floor(e.y[i]) - y) <= 8 && pelt(w, id, throwerTeam >= 0 ? thrower : -1, i)) {
+      e.vx[id] = Fx.mul(e.vx[id], -Fx.ratio(30, 100));
+      e.vy[id] = -Fx.of(1);
+      setFlag(w, id, EF.THROWN, false);
+      return;
+    }
     if (e.kind[i] !== EK.CLONK || i === thrower || e.team[i] === throwerTeam) continue;
     const dx = Fx.floor(e.x[i]) - x;
     const dy = Fx.floor(e.y[i]) - y;
