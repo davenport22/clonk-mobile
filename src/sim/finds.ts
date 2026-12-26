@@ -1,9 +1,13 @@
 /**
- * What lies in the ground: flints, nuggets of gold, and now and then a chest.
+ * What lies in the ground: flints, stones, loam, lumps of coal and ore, nuggets
+ * of gold, and now and then a chest.
+ *
+ * As in Clonk the whole of the earth is sown with single things, at any depth
+ * and in an even mix, so that a tunnel through plain earth turns something up.
  *
  * They are put there with the island and can be seen in the earth, so digging
  * is going after something. Each sits tight until the earth around it is gone.
- * Then a nugget is gold like any other, a flint goes into the pack of whoever
+ * Then a nugget is gold like any other, a stone a stone and so on, a flint goes into the pack of whoever
  * walks over it, and a chest gives up its coins.
  *
  * A flint dug loose by somebody whose pack is full slips through their hands.
@@ -23,16 +27,25 @@ import { at } from './grid';
 import { grounded, stepLooseBody } from './physics';
 import { EF, EK, EV, byHand, despawn, pushEvent, spawn, type World } from './world';
 
-export const FIND = { FLINT: 0, NUGGET: 1, CHEST: 2 } as const;
+export const FIND = { FLINT: 0, NUGGET: 1, CHEST: 2, STONE: 3, LOAM: 4, COAL: 5, ORE: 6 } as const;
+
+/** What a find turns into once it is dug loose. The rest stay what they are. */
+export const LOOSE: Record<number, number> = {
+  [FIND.NUGGET]: CHUNK_KIND.GOLD,
+  [FIND.STONE]: CHUNK_KIND.STONE,
+  [FIND.LOAM]: CHUNK_KIND.LOAM,
+  [FIND.COAL]: CHUNK_KIND.COAL,
+  [FIND.ORE]: CHUNK_KIND.ORE,
+};
 
 /** How far a flint has to drop to light, and the ticks to get away in. */
 const SLIP = 3;
 const SLIP_FUSE = 45;
 
 /** How many of each the island holds. */
-const MANY = [18, 9, 3];
+const MANY = [28, 15, 4, 34, 22, 14, 14];
 /** How far they keep from each other, and from the ground under a base. */
-const APART = 22;
+const APART = 14;
 const BASE_X = 38;
 
 /** Whether it would lie in earth all round, with a roof of it overhead. */
@@ -52,7 +65,7 @@ function lone(w: World, x: number, y: number): boolean {
 }
 
 function bury(w: World, rng: Rng, kind: number, n: number, x0: number, x1: number, y0: number, y1: number): void {
-  for (let tries = 0; tries < 400 && n > 0; tries++) {
+  for (let tries = 0; tries < 900 && n > 0; tries++) {
     const x = rng.range(x0, x1);
     const y = rng.range(y0, y1);
     if (!snug(w, x, y) || !lone(w, x, y)) continue;
@@ -78,8 +91,9 @@ export function buryFinds(w: World): void {
     const to = Math.min(GRID_W - 16, x + 120);
     bury(w, rng, FIND.FLINT, 2, from, to, y + 14, y + 60);
     bury(w, rng, FIND.NUGGET, 1, from, to, y + 24, y + 80);
+    bury(w, rng, FIND.STONE, 2, from, to, y + 14, y + 60);
   }
-  for (let k = 0; k < MANY.length; k++) bury(w, rng, k, MANY[k], 16, GRID_W - 16, k === FIND.FLINT ? 130 : 200, 460);
+  for (let k = 0; k < MANY.length; k++) bury(w, rng, k, MANY[k], 16, GRID_W - 16, k === FIND.NUGGET || k === FIND.CHEST ? 200 : 110, 470);
 }
 
 export function stepFind(w: World, id: number): void {
@@ -88,10 +102,10 @@ export function stepFind(w: World, id: number): void {
   const y = Fx.floor(e.y[id]);
   const kind = e.item[id];
   if (SOLID[at(w, x, y)] === 1) return;
-  if (kind === FIND.NUGGET) {
+  if (LOOSE[kind] !== undefined) {
     despawn(w, id);
-    spawnChunk(w, x, y, CHUNK_KIND.GOLD);
-    pushEvent(w, EV.FIND, x, y, kind, 255);
+    spawnChunk(w, x, y, LOOSE[kind]);
+    if (kind === FIND.NUGGET) pushEvent(w, EV.FIND, x, y, kind, 255);
     return;
   }
   if (e.timer[id] > 0) {

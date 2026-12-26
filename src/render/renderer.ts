@@ -3,7 +3,7 @@ import { coldness } from '../sim/season';
 import { burnOf } from '../sim/skill';
 import { SIZE } from '../sim/settle';
 import { BURNS } from '../sim/explode';
-import { FIND } from '../sim/finds';
+import { FIND, LOOSE } from '../sim/finds';
 import { dragged, onSaw, trunkAt, trunkLength } from '../sim/trunk';
 import * as Fx from "../fx/fx";
 import {
@@ -1175,9 +1175,15 @@ export class Renderer {
             this.particles.spawn(x, y - 2, (Math.random() - 0.5) * 40, -24 - Math.random() * 24, 0.45, 2.2, EMBER, 60, BIT.SPARK);
             continue;
           }
-          this.batch.named(what === FIND.FLINT ? "flint" : what === FIND.NUGGET ? "item2" : "chest", x, y, 1);
+          const loose = LOOSE[what];
+          if (loose !== undefined) {
+            // Every one lies its own way in the ground, and a little in its shade.
+            const s = this.batch.atlas.sprites[`item${loose}`];
+            const big = 0.86 + ((i * 7) % 5) * 0.07;
+            this.batch.turned(s, x, y, 7.33 * big, 6 * big, (i * 2.4) % 6.283, 232, 224, 216);
+          } else this.batch.named(what === FIND.FLINT ? "flint" : "chest", x, y, 1);
           // A glint now and then, or it is lost among the pebbles.
-          if (Math.random() < 0.006) this.particles.spawn(x + (Math.random() - 0.5) * 4, y - 1, 0, -3, 0.5, 2.2, what === FIND.FLINT ? EMBER : GOLD_RGB, 0, BIT.SPARK);
+          if (what <= FIND.CHEST && Math.random() < 0.006) this.particles.spawn(x + (Math.random() - 0.5) * 4, y - 1, 0, -3, 0.5, 2.2, what === FIND.FLINT ? EMBER : GOLD_RGB, 0, BIT.SPARK);
         } else if (kind === EK.ITEM) {
           // What somebody carries is drawn with them.
           if ((e.flags[i] & EF.CARRIED) !== 0) continue;

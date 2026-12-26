@@ -91,11 +91,19 @@ function deny(w: World, id: number, why: number): boolean {
   return false;
 }
 
-/** Packs one piece of gear from the base's store. */
+/** Packs one piece of gear from the base's store. In a full pack a flint makes room for it. */
 export function equip(w: World, id: number, g: number): boolean {
   if (g <= GEAR.NONE || g >= GEAR_COUNT || id < 0) return false;
   const slot = w.ents.team[id] * GEAR_COUNT + g;
-  if (!home(w, id) || w.gear[slot] < 1 || !giveGear(w, id, g)) return deny(w, id, 6);
+  if (!home(w, id) || w.gear[slot] < 1) return deny(w, id, 6);
+  if (g !== GEAR.FLINT && !hasGear(w, id, GEAR.NONE)) {
+    for (let k = PACK - 1; k >= 0; k--) {
+      if (w.pack[id * PACK + k] !== GEAR.FLINT) continue;
+      stow(w, id, k);
+      break;
+    }
+  }
+  if (!giveGear(w, id, g)) return deny(w, id, 6);
   w.gear[slot]--;
   pushEvent(w, EV.PICKUP, Fx.floor(w.ents.x[id]), Fx.floor(w.ents.y[id]), CHUNK_KIND.METAL, w.ents.team[id]);
   return true;

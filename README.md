@@ -392,8 +392,9 @@ The mechanics that carry the feeling, rather than the ones that were cheapest to
 - **Oil burns long.** Flames run along the top of a pool and eat their way down slowly.
 - **Trees burn.** Only the axe fells a tree: digging past it or under it leaves it
   standing. An explosion sets it alight, and it chars and burns down without leaving wood.
-- **Things in the ground.** Flints, gold nuggets and a few chests of coins lie buried
-  where they can be seen (`src/sim/finds.ts`). Dig one free and it is yours.
+- **Things in the ground.** Flints, stones, loam, coal, ore, gold nuggets and a few chests
+  of coins are sown through all the earth, where they can be seen (`src/sim/finds.ts`). Dig
+  one free and it is yours; stones and loam are picked up with the throw key.
 - **The base is a house.** Up at its door goes in: goods are put away, nothing can hit you,
   and a coin heals 20. Stepping aside or down goes out again.
 - **Plans.** A settlement starts with the simple buildings. Every other one opens through a
