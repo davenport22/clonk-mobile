@@ -1,3 +1,4 @@
+import { noteGoods } from './plans';
 import * as Fx from '../fx/fx';
 import {
   GRID_W,
@@ -83,6 +84,7 @@ export function stepLorry(w: World, id: number): void {
       w.lorryStore[id * CHUNK_KIND_COUNT + k]--;
       if (k === CHUNK_KIND.GOLD) bankGold(w, t);
       addStock(w, t, k, 1);
+      noteGoods(w, t, k, 1);
       pushEvent(w, EV.UNLOAD, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]), k, t);
       return;
     }

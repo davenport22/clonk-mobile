@@ -77,14 +77,18 @@ describe('flints', () => {
     const from = 80 + (w.gold.length + w.coins.length) * 4 + w.pack.length;
     const size = w.gear.length * 8;
     // Behind the gear: seven kinds of chunk, not eight, in lorries, stock and spoil.
-    const rest = from + size + (w.bench.length + w.charge.length + w.off.length) * 4 + w.meta.length + w.kills.length * 4;
+    const rest = from + size + (w.bench.length + w.charge.length + w.off.length) * 4 + w.meta.length + w.plans.length + w.kills.length * 4;
+    const plansAt = rest - w.kills.length * 4 - w.plans.length;
+    // Old rounds had everything open.
+    now.fill(255, plansAt, plansAt + w.plans.length);
     const less = (at0: number, n: number): number[] => Array.from({ length: n }, (_, i) => i).filter((i) => i % 8 < 7).flatMap((i) => [...now.subarray(at0 + i * 4, at0 + i * 4 + 4)]);
     const stock = rest + w.lorryStore.length * 4 + w.isBot.length;
     const tail = stock + (w.stock.length + w.digRemainder.length) * 4;
     for (const kinds of [9, 8, 7]) {
       const old: number[] = [...now.subarray(0, from)];
       for (let i = 0; i < w.gear.length * 2; i++) if (i % 9 < kinds) old.push(...now.subarray(from + i * 4, from + i * 4 + 4));
-      for (const b of now.subarray(from + size, rest)) old.push(b);
+      for (const b of now.subarray(from + size, plansAt)) old.push(b);
+      for (const b of now.subarray(plansAt + w.plans.length, rest)) old.push(b);
       for (const b of less(rest, w.lorryStore.length)) old.push(b);
       for (const b of now.subarray(rest + w.lorryStore.length * 4, stock)) old.push(b);
       for (const b of less(stock, w.stock.length + w.digRemainder.length)) old.push(b);

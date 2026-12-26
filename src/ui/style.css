@@ -552,3 +552,8 @@ body:not(.using-mouse) #crew:not(.alone) .crewbtn .i { width: 22px; height: 22px
 .menu h1 span { color: #ffd257; -webkit-text-stroke: 0.16em var(--oak-line); paint-order: stroke fill; filter: drop-shadow(0 5px 0 #1c10084d); }
 @media (max-width: 480px) { .menu h1 { font-size: 46px; } }
 @media (max-height: 480px) and (min-width: 640px) { .menu h1 { font-size: min(6.4vw, 60px); } }
+
+/* A building whose plan is still missing. */
+.mr.b.lock canvas, .mr.b.lock img { filter: grayscale(1) opacity(0.55); }
+.deed { display: block; height: 6px; margin-top: 5px; border-radius: 3px; background: var(--paper-2); overflow: hidden; }
+.deed i { display: block; height: 100%; background: #a86f12; }

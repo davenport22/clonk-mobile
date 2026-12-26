@@ -12,6 +12,7 @@
  * the saw is through. In a
  * worker's hands it hangs on the carry field like any other load.
  */
+import { noteGoods } from './plans';
 import * as Fx from '../fx/fx';
 import { CLONK_H, HAND_SAW_TICKS, SAW_PERIOD, TREE_FALL_TICKS } from '../data/config';
 import { CELLS_PER_ITEM, CHUNK_KIND, CHUNK_KIND_COUNT, MAT } from '../data/materials';
@@ -253,5 +254,6 @@ export function stepSawmill(w: World, id: number): void {
   e.timer[id] = 0;
   w.lorryStore[slot]--;
   addStock(w, e.team[id], CHUNK_KIND.WOOD, 1);
+  noteGoods(w, e.team[id], CHUNK_KIND.WOOD, 1);
   pushEvent(w, EV.UNLOAD, Fx.floor(e.x[id]), Fx.floor(e.y[id]), CHUNK_KIND.WOOD, e.team[id]);
 }

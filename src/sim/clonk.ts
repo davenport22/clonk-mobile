@@ -34,6 +34,8 @@ import {
   placeLorry,
 } from './build';
 import { pelt, strike } from './animal';
+import { balloonUnder, fly } from './balloon';
+import { noteGoods } from './plans';
 import { beatFire } from './burn';
 import { boatUnder, deckOf, sail } from './boat';
 import { catapultAt, fling, wound } from './catapult';
@@ -360,6 +362,20 @@ export function moveClonk(w: World, id: number, inp: InputFrame): void {
     const jumps = !wet && ((sy < 0 && prevDy > -STICK_DEAD) || ((inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0));
     if (jumps) e.vy[id] = JUMP;
     setFlag(w, id, EF.IN_WATER | EF.IN_LIFT | EF.CLIMBING | EF.HANGING, false);
+    setFlag(w, id, EF.GROUNDED, !jumps);
+    return;
+  }
+
+  const stands = grounded(w, id, HW, HH);
+  const balloon = human && !wet ? balloonUnder(w, id, sx, sy, stands) : -1;
+  if (balloon >= 0) {
+    const jumps = (inp.buttons & BTN.JUMP) !== 0 && (prevBtn & BTN.JUMP) === 0;
+    fly(w, id, sx, sy, stands);
+    if (jumps) e.vy[id] = JUMP;
+    moveX(w, id, HW, HH, 0);
+    moveY(w, id, HW, HH);
+    setFlag(w, id, EF.IN_LIFT | EF.CLIMBING | EF.HANGING, false);
+    // On its feet in the basket, not falling.
     setFlag(w, id, EF.GROUNDED, !jumps);
     return;
   }
@@ -929,6 +945,7 @@ function deposit(w: World, id: number): boolean {
   const kind = e.item[item];
   if (kind === CHUNK_KIND.GOLD) bankGold(w, team);
   addStock(w, team, kind, 1);
+  noteGoods(w, team, kind, 1);
   pushEvent(w, EV.DEPOSIT, Fx.floor(e.x[flag]), Fx.floor(e.y[flag]), kind, team);
   unload(w, id, item);
   despawn(w, item);

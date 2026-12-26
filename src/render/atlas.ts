@@ -28,7 +28,7 @@ export const TEAM_COLORS_RGB: readonly number[][] = [
 /** Atlas pixels per world pixel. */
 export const S = 3;
 export const ATLAS_SIZE = 2048;
-const ATLAS_H = 3072;
+const ATLAS_H = 3584;
 const CELL = 96;
 const COLS = ATLAS_SIZE / CELL;
 
@@ -265,6 +265,7 @@ function drawAtlas(): Atlas {
 
   Object.assign(sprites, packObjects(g, ATLAS_SIZE, OBJECT_Y, objectSpecs(TEAM_COLORS)));
 
+  for (const n in sprites) if (sprites[n].y + sprites[n].h + 3 > ATLAS_H) throw new Error(`no room in the atlas for ${n}`);
   return { canvas, sprites };
 }
 

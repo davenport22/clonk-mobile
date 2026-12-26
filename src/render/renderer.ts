@@ -792,6 +792,12 @@ export class Renderer {
     }
   }
 
+  /** Whether a worker is up in a balloon. */
+  private flies(w: World, id: number): boolean {
+    for (let i = 0; i < w.entCount; i++) if (w.ents.kind[i] === EK.BALLOON && w.ents.aux[i] === id + 1) return true;
+    return false;
+  }
+
   private easeStep(id: number, y: number, grounded: boolean, dt: number): number {
     let off = this.stepOff[id];
     if (grounded) {
@@ -1035,6 +1041,14 @@ export class Renderer {
     this.drawBombs(w);
     this.drawShadows(w, view);
 
+    // A balloon hangs over whoever flies it, also where that is a prediction.
+    const balloonPos = (id: number): [number, number] => {
+      const p = lerpPos(id);
+      const who = e.aux[id] - 1;
+      if (who < 0 || who !== view.localEnt || !view.usePredicted) return p;
+      return [view.predictX + (e.x[id] - e.x[who]) / 65536, view.predictY + (e.y[id] - e.y[who]) / 65536];
+    };
+
     // Two passes: scenery first, then clonks and live charges on top. A player
     // must never lose their own figure behind a building they just put up.
     for (let pass = 0; pass < 2; pass++) {
@@ -1050,7 +1064,7 @@ export class Renderer {
           x = view.predictX;
           y = view.predictY;
         } else {
-          const p = lerpPos(i);
+          const p = kind === EK.BALLOON ? balloonPos(i) : lerpPos(i);
           x = p[0];
           y = p[1];
         }
@@ -1112,6 +1126,11 @@ export class Renderer {
           this.batch.named(`lorry${loaded}`, x, y - 1, e.facing[i] < 0 ? -1 : 1);
         } else if (kind === EK.CATAPULT) {
           this.batch.named(`catapult${e.timer[i] > 24 ? 1 : 0}`, x, y - 3.5, e.facing[i] < 0 ? -1 : 1);
+        } else if (kind === EK.BALLOON) {
+          this.batch.named('balloon', x, y - 22, 1);
+          if (e.aux[i] > 0 && w.frames[e.player[e.aux[i] - 1]]?.dy < 0) {
+            this.particles.burst(x, y - 17, 1, 3, 0.2, 4.5, Math.random() < 0.5 ? [255, 214, 110] : [255, 140, 40], -60, BIT.PUFF);
+          }
         } else if (kind === EK.BOAT) {
           this.batch.named('boat', x, y - 7.2 + Math.sin(this.time * 1.7 + i) * 0.25, e.facing[i] < 0 ? -1 : 1);
         } else if (kind === EK.TRUNK) {
@@ -1151,7 +1170,7 @@ export class Renderer {
             );
           }
         } else if (kind === EK.CLONK) {
-          y = this.easeStep(i, y, (e.flags[i] & EF.GROUNDED) !== 0, dt);
+          y = this.easeStep(i, y, (e.flags[i] & EF.GROUNDED) !== 0 && !this.flies(w, i), dt);
           const frame = this.clonkFrame(w, i, x, y);
           // Round in a few frames instead of a snap from one side to the other.
           const want = e.facing[i] < 0 ? -1 : 1;
@@ -1193,6 +1212,11 @@ export class Renderer {
     }
 
 
+    // The near side of a basket, in front of whoever stands in it.
+    for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.BALLOON) {
+      const [bx, by] = balloonPos(i);
+      this.batch.named('basket', bx, by - 2.6, 1);
+    }
     this.drawLines(w);
     for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.PUMP) this.drawHoses(w, i, lerpPos, view);
     this.drawLoam(w, view);

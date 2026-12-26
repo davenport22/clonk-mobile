@@ -1,3 +1,4 @@
+import { noteBuilt } from './plans';
 import { loadOf, roomFor, shoulder, unload } from './load';
 import { XP, gain } from './skill';
 import * as Fx from '../fx/fx';
@@ -57,6 +58,7 @@ export const BUILDING_NAMES: Record<number, string> = {
   [EK.MAST]: 'Power mast',
   [EK.LORRY]: 'Lorry',
   [EK.BOAT]: 'Boat',
+  [EK.BALLOON]: 'Balloon',
   [EK.CATAPULT]: 'Catapult',
 };
 /** The ones that run on power. */
@@ -176,6 +178,7 @@ function finish(w: World, site: number): void {
   const cy = Fx.floor(e.y[site]);
   for (let k = 0; k < CHUNK_KIND_COUNT; k++) w.lorryStore[site * CHUNK_KIND_COUNT + k] = 0;
   e.kind[site] = kind;
+  noteBuilt(w, e.team[site], kind);
   e.aux2[site] = 0;
   e.timer[site] = 0;
   if (kind === EK.ELEVATOR) {

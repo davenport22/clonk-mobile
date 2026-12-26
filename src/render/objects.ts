@@ -817,6 +817,86 @@ function catapult(g: CanvasRenderingContext2D, loose: number): void {
   }
 }
 
+/** Envelope, net and the far side of the basket. 26 by 48, the basket's floor at 46. */
+function balloon(g: CanvasRenderingContext2D): void {
+  const bag = (): void => {
+    g.beginPath();
+    g.moveTo(9.4, 27.6);
+    g.bezierCurveTo(5.5, 22.5, 1, 18.5, 1, 12.6);
+    g.bezierCurveTo(1, 5.6, 6.4, 0.8, 13, 0.8);
+    g.bezierCurveTo(19.6, 0.8, 25, 5.6, 25, 12.6);
+    g.bezierCurveTo(25, 18.5, 20.5, 22.5, 16.6, 27.6);
+    g.closePath();
+  };
+  g.strokeStyle = '#5a4126';
+  g.lineWidth = 0.45;
+  g.beginPath();
+  for (const [a, b] of [[9.6, 8.6], [16.4, 17.4], [11.8, 11.4], [14.2, 14.6]]) {
+    g.moveTo(a, 27.4);
+    g.lineTo(b, 40);
+  }
+  g.stroke();
+  g.save();
+  bag();
+  g.clip();
+  g.fillStyle = '#efe2c0';
+  g.fillRect(0, 0, 26, 28);
+  // Gores in red, narrowing towards the mouth.
+  g.fillStyle = '#c4472e';
+  for (const [a, b] of [[-0.2, 0.34], [0.66, 0.9]]) {
+    for (const s of [1, -1]) {
+      g.beginPath();
+      g.moveTo(13, 0);
+      g.bezierCurveTo(13 + s * a * 13, 4, 13 + s * a * 14, 18, 13 + s * a * 3.6, 28);
+      g.lineTo(13 + s * b * 3.6, 28);
+      g.bezierCurveTo(13 + s * b * 14, 18, 13 + s * b * 13, 4, 13, 0);
+      g.fill();
+    }
+  }
+  const lit = g.createRadialGradient(8.6, 7.4, 1, 13, 13, 16);
+  lit.addColorStop(0, 'rgba(255,250,228,0.55)');
+  lit.addColorStop(0.4, 'rgba(255,240,210,0.06)');
+  lit.addColorStop(0.72, 'rgba(70,24,16,0.18)');
+  lit.addColorStop(1, 'rgba(46,16,14,0.6)');
+  g.fillStyle = lit;
+  g.fillRect(0, 0, 26, 28);
+  g.restore();
+  bag();
+  g.strokeStyle = 'rgba(60,24,16,0.8)';
+  g.lineWidth = 0.5;
+  g.stroke();
+  g.fillStyle = '#6c4a2a';
+  g.fillRect(9.2, 27, 7.6, 1.1);
+  g.fillStyle = '#4a3420';
+  g.fillRect(8.6, 39.6, 8.8, 6);
+}
+
+/** The near side of the basket. */
+function basket(g: CanvasRenderingContext2D): void {
+  g.beginPath();
+  g.moveTo(0.6, 0.8);
+  g.lineTo(11.4, 0.8);
+  g.lineTo(10.4, 6.8);
+  g.lineTo(1.6, 6.8);
+  g.closePath();
+  g.fillStyle = lin(g, 0.6, 0, 11.4, 0, [[0, '#c99a5c'], [0.45, '#a87840'], [1, '#6a4623']]);
+  g.fill();
+  g.strokeStyle = 'rgba(66,40,16,0.6)';
+  g.lineWidth = 0.35;
+  g.beginPath();
+  for (let y = 2.4; y < 6.8; y += 1.3) {
+    g.moveTo(1, y);
+    g.lineTo(11, y);
+  }
+  for (let x = 2.4; x < 11; x += 1.5) {
+    g.moveTo(x, 1);
+    g.lineTo(x, 6.6);
+  }
+  g.stroke();
+  g.fillStyle = '#dcb478';
+  g.fillRect(0.2, 0.2, 11.6, 1.1);
+}
+
 function boat(g: CanvasRenderingContext2D): void {
   // Mast and a patched sail, filled from behind.
   g.fillStyle = lin(g, 9.4, 0, 10.6, 0, [[0, '#b98a55'], [1, '#6c4a2a']]);
@@ -1099,6 +1179,8 @@ export function objectSpecs(teamColors: readonly string[]): ObjectSpec[] {
   specs.push({ name: 'scaffold5', w: 14, h: 20, draw: (g) => scaffold(g, 14, 20) });
   specs.push({ name: 'lift', w: 15.33, h: 8.67, draw: lift });
   for (let l = 0; l < 2; l++) specs.push({ name: `catapult${l}`, w: 23, h: 19.2, draw: (g) => catapult(g, l) });
+  specs.push({ name: 'balloon', w: 26, h: 48, draw: (g) => balloon(g) });
+  specs.push({ name: 'basket', w: 12, h: 7, draw: (g) => basket(g) });
   specs.push({ name: 'boat', w: 24, h: 19, draw: (g) => boat(g) });
   for (let l = 0; l < 2; l++) specs.push({ name: `lorry${l}`, w: 18, h: 14.67, draw: (g) => lorry(g, l) });
   specs.push({ name: 'rail', w: 1.33, h: 32, draw: (g) => rail(g, 32), outline: false });
