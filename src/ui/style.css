@@ -501,10 +501,27 @@ body:not(.using-mouse) #keys.show { display: block; }
 
 #banner { position: absolute; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: #1c100880; pointer-events: auto; padding: 20px; }
 #banner.show { display: flex; }
-#rotate { position: absolute; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; background: #a9d3f2; pointer-events: auto; text-align: center; padding: 24px; font-size: 20px; font-weight: 600; }
+#rotate { position: absolute; z-index: 70; left: 12px; right: 12px; top: 40%; display: none; align-items: center; gap: 12px; background: var(--paper); color: var(--ink); border: 3px solid var(--oak); border-radius: 16px; box-shadow: 0 6px 20px #0005; pointer-events: auto; padding: 12px 12px 12px 16px; font-size: 16px; line-height: 1.35; }
+#rotate button { width: auto; flex: none; min-height: 44px; margin: 0; padding: 0 14px; white-space: nowrap; }
 #rotate.show { display: flex; }
 /* Never ask someone with a mouse to rotate their phone. */
 .using-mouse #rotate { display: none !important; }
+
+/* A phone held upright: the pack below, the thumbs above it. */
+@media (orientation: portrait) {
+  body:not(.using-mouse) #btnA { bottom: calc(84px + var(--safe-b)); }
+  body:not(.using-mouse) #btnB { bottom: calc(88px + var(--safe-b)); }
+  body:not(.using-mouse) #hint { bottom: calc(192px + var(--safe-b)); width: calc(100% - 24px); }
+  body:not(.using-mouse) #hud { flex-wrap: wrap; row-gap: 6px; }
+  body:not(.using-mouse) #stock { gap: 6px; padding: 2px 8px; }
+  body:not(.using-mouse) #stock .i { width: 18px; height: 18px; }
+  body:not(.using-mouse) #stock b { font-size: 14px; }
+  body:not(.using-mouse) #crew { top: calc(108px + var(--safe-t)); gap: 4px; }
+  body:not(.using-mouse) #crew .crewbtn { flex-direction: column; justify-content: center; gap: 0; width: 44px; height: 46px; padding: 0; font-size: 11px; line-height: 1.1; }
+  body:not(.using-mouse) #crew { gap: 2px; left: calc(6px + var(--safe-l)); }
+  body:not(.using-mouse) #town { top: calc(162px + var(--safe-t)); right: 116px; }
+  body:not(.using-mouse) #menuBtn, body:not(.using-mouse) #helpBtn { top: calc(162px + var(--safe-t)); }
+}
 
 /* A phone on its side: every button keeps its height, words give way. */
 @media (max-height: 480px) {
@@ -562,3 +579,7 @@ body:not(.using-mouse) #crew:not(.alone) .crewbtn .i { width: 22px; height: 22px
 .pips { display: flex; gap: 6px; }
 .pips i { width: 14px; height: 14px; border-radius: 7px; background: var(--paper-2); border: 1px solid #a88f5f; }
 .pips i.on { background: #a86f12; border-color: #7c5010; }
+
+@media (orientation: portrait) {
+  body:not(.using-mouse) #crew:not(.alone) .crewbtn { width: 44px; font-size: 11px; }
+}
