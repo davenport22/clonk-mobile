@@ -1,3 +1,4 @@
+import { burnOf, practised } from '../sim/skill';
 import { PLANS, PLAN_COINS, knowsPlan, planDone, planOf } from '../sim/plans';
 import { SPECIES } from '../sim/animal';
 import { CHEST_COINS, GOLD_COINS } from '../data/config';
@@ -742,6 +743,15 @@ export class Game {
           this.sfx.goal();
           this.overlay.cheer(`New plan: ${BUILDING_NAMES[ev[i + 3]]}. ${ev[i + 3] === EK.BALLOON ? 'Up beside it climbs in' : 'You can build it now'}`);
         }
+      } else if (type === EV.ALIGHT) {
+        this.sfx.hurt();
+        const me = this.world.playerEnt[this.opts.you];
+        if (me >= 0 && ev[i + 4] === this.opts.you && burnOf(this.world, me) > 0) this.overlay.hint('You are on fire! Jump into water or run into the base', 3500);
+      } else if (type === EV.TRAIN) {
+        if (ev[i + 4] === this.opts.you) {
+          this.sfx.build();
+          this.overlay.cheer(['Practice pays: climbs faster', 'Practice pays: swims faster', 'Practice pays: digs faster'][ev[i + 3]]);
+        }
       } else if (type === EV.QUAKE) {
         this.sfx.timber();
       } else if (type === EV.BURN) {
@@ -766,8 +776,8 @@ export class Game {
           this.sfx.goal();
           this.overlay.cheer(
             mine
-              ? `${nameOf(this.world, me)} is a ${RANK_NAMES[ev[i + 3]].toLowerCase()} now. ${this.controls.desktop ? 'Press K' : 'Tap the portrait'} to pick a skill`
-              : `One of your crew is a ${RANK_NAMES[ev[i + 3]].toLowerCase()} now. Take over and pick a skill`,
+              ? `${nameOf(this.world, me)} is a ${RANK_NAMES[ev[i + 3]].toLowerCase()} now. ${(ev[i + 3] & 1) === 0 ? 'Fresh as new. The next rank brings a skill' : `${this.controls.desktop ? 'Press K' : 'Tap the portrait'} to pick a skill`}`
+              : `One of your crew is a ${RANK_NAMES[ev[i + 3]].toLowerCase()} now${(ev[i + 3] & 1) === 0 ? '' : '. Take over and pick a skill'}`,
           );
         }
       } else if (type === EV.LEARN) {
@@ -869,6 +879,8 @@ export class Game {
       from: RANK_XP[rank],
       next: RANK_XP[rank + 1] ?? 0,
       points: toLearn(w, id),
+      level: rank,
+      practice: [0, 1, 2].map((k) => practised(w, id, k)),
       known: Array.from({ length: SKILL_COUNT }, (_, k) => knows(w, id, k)),
     };
   }

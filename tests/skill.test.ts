@@ -8,7 +8,7 @@ import { setCell } from '../src/sim/grid';
 import { BTN, makeInput, type InputFrame } from '../src/sim/input';
 import { loadOf } from '../src/sim/load';
 import { startRound, tickWorld } from '../src/sim/sim';
-import { NAMES, RANK_XP, SKILL, gain, knows, learn, nameOf, rankOf, toLearn, xpOf } from '../src/sim/skill';
+import { NAMES, RANK_XP, SKILL, SKILL_RANK, PRACTICE, PRACTICE_AT, practise, practised, gain, knows, learn, nameOf, rankOf, toLearn, xpOf } from '../src/sim/skill';
 import { deserialize, serialize } from '../src/sim/snapshot';
 import { stateHash } from '../src/sim/hash';
 import { EF, EK, EV, type World } from '../src/sim/world';
@@ -26,13 +26,13 @@ const tick = (w: World, n: number, o: Partial<InputFrame> = {}): void => {
   for (let i = 0; i < n; i++) tickWorld(w, [{ ...makeInput(), ...o }]);
 };
 const teach = (w: World, id: number, skill: number): void => {
-  gain(w, id, RANK_XP[rankOf(w, id) + 1] - xpOf(w, id));
+  gain(w, id, RANK_XP[Math.max(SKILL_RANK[skill], rankOf(w, id) + 1)] - xpOf(w, id));
   expect(learn(w, id, skill)).toBe(true);
 };
 const py = (w: World, id: number): number => Fx.floor(w.ents.y[id]);
 
 describe('ranks', () => {
-  it('come from work, give one skill each, and only the ones earned', () => {
+  it('come from work, every other one gives a skill, and the strong ones come late', () => {
     const { w, id } = room();
     expect([rankOf(w, id), toLearn(w, id), learn(w, id, SKILL.DIG)]).toEqual([0, 0, false]);
     expect(NAMES).toContain(nameOf(w, id));
@@ -44,8 +44,12 @@ describe('ranks', () => {
     expect([knows(w, id, SKILL.RUN), toLearn(w, id)]).toEqual([true, 0]);
     tick(w, 1, { cmd: CMD.LEARN, seq: 10, cx: SKILL.DIG });
     expect(knows(w, id, SKILL.DIG)).toBe(false);
+    gain(w, id, RANK_XP[3] - xpOf(w, id));
+    expect([toLearn(w, id), learn(w, id, SKILL.BACK), learn(w, id, SKILL.HANG)]).toEqual([1, false, true]);
+    w.ents.hp[id] = 20;
     gain(w, id, 100000);
-    expect(toLearn(w, id)).toBe(6);
+    expect(w.ents.hp[id]).toBe(100);
+    expect(toLearn(w, id)).toBe(2);
     expect(learn(w, id, 7)).toBe(false);
   });
 
@@ -59,7 +63,7 @@ describe('ranks', () => {
     expect([xpOf(w, mate), knows(w, mate, SKILL.BACK)]).toEqual([0, false]);
     const back = deserialize(serialize(w));
     expect(stateHash(back)).toBe(stateHash(w));
-    expect([rankOf(back, id), knows(back, id, SKILL.BACK), nameOf(back, id)]).toEqual([1, true, nameOf(w, id)]);
+    expect([rankOf(back, id), knows(back, id, SKILL.BACK), nameOf(back, id)]).toEqual([5, true, nameOf(w, id)]);
   });
 });
 
@@ -142,5 +146,24 @@ describe('skills', () => {
     teach(w, id, SKILL.TOUGH);
     hurt(w, id, 40, 255);
     expect(w.ents.hp[id]).toBe(80);
+  });
+});
+
+describe('practice', () => {
+  it('comes by doing and makes one faster', () => {
+    const { w, id } = room(390, 550);
+    for (let y = 300; y < 400; y++) for (let x = 391; x < 549; x++) setCell(w, x, y, MAT.WATER);
+    const swim = (): number => {
+      w.ents.x[id] = Fx.of(400);
+      w.ents.y[id] = Fx.of(320);
+      w.ents.breath[id] = 1000;
+      tick(w, 60, { dx: 64 });
+      return Fx.floor(w.ents.x[id]) - 400;
+    };
+    const before = swim();
+    expect(practised(w, id, PRACTICE.SWIM)).toBe(0);
+    practise(w, id, PRACTICE.SWIM, PRACTICE_AT[PRACTICE.SWIM][2]);
+    expect(practised(w, id, PRACTICE.SWIM)).toBe(3);
+    expect(swim()).toBeGreaterThan(before + 10);
   });
 });

@@ -557,3 +557,8 @@ body:not(.using-mouse) #crew:not(.alone) .crewbtn .i { width: 22px; height: 22px
 .mr.b.lock canvas, .mr.b.lock img { filter: grayscale(1) opacity(0.55); }
 .deed { display: block; height: 6px; margin-top: 5px; border-radius: 3px; background: var(--paper-2); overflow: hidden; }
 .deed i { display: block; height: 100%; background: #a86f12; }
+
+.known.later { color: var(--ink-soft); font-weight: 600; }
+.pips { display: flex; gap: 6px; }
+.pips i { width: 14px; height: 14px; border-radius: 7px; background: var(--paper-2); border: 1px solid #a88f5f; }
+.pips i.on { background: #a86f12; border-color: #7c5010; }

@@ -17,7 +17,7 @@ function hall(ceil: (x: number) => number = () => 239, x = 400, y = 294): { w: W
   w.ents.x[id] = Fx.of(x);
   w.ents.y[id] = Fx.of(y);
   w.ents.facing[id] = 1;
-  gain(w, id, RANK_XP[1]);
+  gain(w, id, RANK_XP[3]);
   learn(w, id, SKILL.HANG);
   return { w, id };
 }

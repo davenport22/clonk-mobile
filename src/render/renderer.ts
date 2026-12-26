@@ -1,3 +1,4 @@
+import { burnOf } from '../sim/skill';
 import { SIZE } from '../sim/settle';
 import { BURNS } from '../sim/explode';
 import { FIND } from '../sim/finds';
@@ -766,10 +767,27 @@ export class Renderer {
   }
 
   /** Eases a walker over one-cell steps in the ground instead of popping up them. */
+  /** Somebody or a trunk on fire: tongues over the whole length of it. */
+  private blazeAt(x: number, y: number, hw: number, hh: number, n: number): void {
+    for (let k = 0; k < n * 2; k++) {
+      const at = Math.floor(this.time * 5 + k * 0.29);
+      const u = (k * 0.618 + at * 0.383) % 1;
+      const cy = Math.floor(y + hh * 0.6 - ((k * 0.37 + at * 0.21) % 1) * hh * 1.6);
+      if (cy > 12 && cy < GRID_H - 2) this.forest.flames.push(cy * GRID_W + Math.floor(x + (u - 0.5) * 2 * hw));
+    }
+    for (let k = 0; k < n; k++) {
+      const hot = Math.random();
+      this.particles.burst(x + (Math.random() - 0.5) * 2 * hw, y + (Math.random() - 0.35) * 2 * hh, 1, 4, 0.4, 5 + hot * 2.4, hot < 0.3 ? [255, 226, 130] : hot < 0.7 ? [255, 160, 48] : [240, 84, 24], -48, BIT.PUFF);
+    }
+    if (Math.random() < 0.16) this.particles.burst(x, y - hh - 3, 1, 5, 1.2, 4.5, SMOKE, -30, BIT.PUFF);
+  }
+
   /** Flames and smoke about the roofs of burning buildings. */
   private flamesOn(w: World): void {
     const e = w.ents;
     for (let i = 0; i < w.entCount; i++) {
+      if (e.kind[i] === EK.CLONK && burnOf(w, i) > 0) this.blazeAt(e.x[i] / 65536, e.y[i] / 65536, 2.8, 4.5, 3);
+      if (e.kind[i] === EK.TRUNK && e.breath[i] > 0) this.blazeAt(e.x[i] / 65536, e.y[i] / 65536 - 1.5, trunkLength(e.hp[i]) / 2, 1.6, 5);
       if (!BURNS[e.kind[i]] || e.breath[i] <= 0) continue;
       const [bw, bh] = SIZE[e.kind[i]];
       const x = e.x[i] / 65536;

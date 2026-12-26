@@ -9,9 +9,12 @@
  *
  * Fields: hp is the wood in it, facing the side its top points to, timer the
  * fall (it lies once that is over), aux how long it has lain about, aux2 how far
- * the saw is through. In a
+ * the saw is through, breath how long it has been burning. In a
  * worker's hands it hangs on the carry field like any other load.
  */
+import { openSky } from './alight';
+import { at, ignite, setCell } from './grid';
+import { hash2 } from './rng';
 import { noteGoods } from './plans';
 import * as Fx from '../fx/fx';
 import { CLONK_H, HAND_SAW_TICKS, SAW_PERIOD, TREE_FALL_TICKS } from '../data/config';
@@ -20,7 +23,7 @@ import { spawnChunk } from './clonk';
 import { GEAR, hasGear } from './gear';
 import { roomFor, shoulder, unload } from './load';
 import { boxSolid, stepLooseBody } from './physics';
-import { powered } from './settle';
+import { powered, raining } from './settle';
 import { EF, EK, EV, addStock, despawn, pushEvent, spawn, type World } from './world';
 
 /** What a trunk has in its item field, one past the chunks. */
@@ -71,6 +74,7 @@ export function layTrunk(w: World, x: number, foot: number, dir: number): number
 
 export function stepTrunk(w: World, id: number): void {
   const e = w.ents;
+  if (burns(w, id)) return;
   if ((e.flags[id] & EF.CARRIED) !== 0) {
     e.aux[id] = 0;
     return;
@@ -88,6 +92,46 @@ export function stepTrunk(w: World, id: number): void {
   stepLooseBody(w, id, HW, HH, 2);
 }
 
+/** Ticks one log's worth burns for. */
+const LOG_BURNS = 150;
+
+/** Catches fire from flames along it and burns away, log by log, to a lump of coal. Returns whether it is gone. */
+function burns(w: World, id: number): boolean {
+  const e = w.ents;
+  const x = Fx.floor(e.x[id]);
+  const y = Fx.floor(e.y[id]);
+  const half = trunkLength(e.hp[id]) >> 1;
+  if ((w.tick + id) % 15 === 0) {
+    let flames = 0;
+    let water = 0;
+    for (let dx = -half; dx <= half; dx++) {
+      for (let dy = -4; dy <= 2; dy++) {
+        const m = at(w, x + dx, y + dy);
+        if (m === MAT.FIRE || m === MAT.LAVA) flames++;
+        else if (m === MAT.WATER) water++;
+      }
+    }
+    if (e.breath[id] === 0 && flames > 0 && water === 0 && (hash2(w.tick, id, w.seed) & 1) === 0) e.breath[id] = 1;
+    else if (e.breath[id] > 0 && (water > 2 || (raining(w) && openSky(w, x, y - 5) && (hash2(w.tick, id, 89) & 3) === 0))) {
+      e.breath[id] = 0;
+      for (let dx = -half; dx <= half; dx++) for (let dy = -6; dy <= 2; dy++) if (at(w, x + dx, y + dy) === MAT.FIRE) setCell(w, x + dx, y + dy, MAT.SKY);
+      pushEvent(w, EV.QUENCH, x, y, EK.TRUNK, 255);
+    } else if (e.breath[id] > 0) ignite(w, x - half + (hash2(w.tick, id, 97) % (half * 2 + 1)), y - 3);
+  }
+  if (e.breath[id] === 0) return false;
+  if ((e.flags[id] & EF.CARRIED) !== 0) {
+    // Nobody holds on to that.
+    for (let i = 0; i < w.entCount; i++) if (e.kind[i] === EK.CLONK && e.carry[i] === id) unload(w, i, id);
+  }
+  e.breath[id]++;
+  if (e.breath[id] % LOG_BURNS !== 0) return false;
+  e.hp[id]--;
+  if (e.hp[id] > 0) return false;
+  spawnChunk(w, x, y, CHUNK_KIND.COAL);
+  despawn(w, id);
+  return true;
+}
+
 /** The trunk a worker is dragging, or -1. */
 export function dragged(w: World, id: number): number {
   const item = w.ents.carry[id];
@@ -97,7 +141,7 @@ export function dragged(w: World, id: number): number {
 /** Whether a trunk lies there for the taking. */
 export function lies(w: World, i: number): boolean {
   const e = w.ents;
-  return e.kind[i] === EK.TRUNK && (e.flags[i] & EF.CARRIED) === 0 && e.timer[i] >= TREE_FALL_TICKS;
+  return e.kind[i] === EK.TRUNK && (e.flags[i] & EF.CARRIED) === 0 && e.timer[i] >= TREE_FALL_TICKS && e.breath[i] === 0;
 }
 
 /** Whether it lies there with nobody seeing to it: not in line at a sawmill already. */
